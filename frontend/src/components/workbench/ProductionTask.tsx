@@ -124,6 +124,7 @@ export type ProductionControl = {
     | "cancel"
     | "retry"
     | "resume_receipt"
+    | "recheck_media"
     | "steer"
     | "approve_plan"
     | "revise_cut"
@@ -288,6 +289,8 @@ export function productionBriefStatus(run: ProductionRun): { status: string; lab
   if (needsModelConfirmation(run)) return { status: "paused", label: uiText("workbench:modelPaused") };
   if (blockedByLimit(run)) return { status: "paused", label: uiText("workbench:usageLimitPaused") };
   if (run.status === "succeeded") return { status: run.status, label: uiText("workbench:executionRecord") };
+  if (run.status === "failed" && tasks.some(task => task.error?.code === "TECHNICAL_VALIDATION_FAILED"))
+    return { status: run.status, label: uiText("workbench:checkDetails") };
   if (run.status === "needs_attention") {
     if (tasks.some(task => ["failed", "uncertain"].includes(task.status)))
       return { status: "needs_attention", label: uiText("workbench:theRunEncounteredAProblem") };
@@ -636,6 +639,8 @@ export function ProductionTask({
   }
 
   const brief = productionBriefStatus(run);
+  const clipRecheck = run.status === "failed" && tasks.length === 1 &&
+    tasks[0].error?.recovery === "recheck_media";
   const nextRetry = ["queued", "running"].includes(run.status)
     ? tasks.reduce<ModelRetry | undefined>((earliest, task) => {
         const retry = scheduledRetry(task);
@@ -651,7 +656,8 @@ export function ProductionTask({
           <StatusIcon status={run.status} />
         </span>
         <div>
-          <strong>{labels[run.status] || uiText("workbench:productionTask")}</strong>
+          <strong>{clipRecheck ? uiText("workbench:clipAvailableForRecheck")
+            : labels[run.status] || uiText("workbench:productionTask")}</strong>
           {!compact && <p>{run.goal}</p>}
         </div>
         <div className="production-controls">
@@ -673,7 +679,7 @@ export function ProductionTask({
                 <Pause size={14} />{uiText("workbench:pause")}</button>
             )
           )}
-          {!ended && (
+          {!ended && !clipRecheck && (
             <button
               type="button"
               disabled={update.isPending}
@@ -842,7 +848,7 @@ export function ProductionTask({
             {displayed.map((task) => {
               const retry = nextRetry && scheduledRetry(task);
               return (
-              <li key={task.id} data-status={task.status}>
+              <li key={task.id} data-status={task.status} data-recheck={clipRecheck || undefined}>
                 <span className="production-step-icon">
                   <StatusIcon status={task.status} />
                 </span>
@@ -850,10 +856,10 @@ export function ProductionTask({
                   <span className="production-step-goal" title={task.role === "impact" ? undefined : task.goal}>
                     {task.role === "impact" ? uiText("workbench:processingSupplementaryComments") : task.goal}
                   </span>
-                  <span className="production-step-status">
+                  {!clipRecheck && <span className="production-step-status">
                     {retry ? uiText("workbench:waitingModelRetry")
                       : task.validation ? uiText("workbench:fileChecks", task.validation) : labels[task.status] || task.status}
-                  </span>
+                  </span>}
                   {task.state?.question && task.status === "waiting_input" && (
                     <p className="production-question">{task.state.question}</p>
                   )}
@@ -879,6 +885,11 @@ export function ProductionTask({
                     )}
                   {retry ? (
                     <p><ModelRetryNotice retry={retry} /></p>
+                  ) : clipRecheck ? (
+                    <>
+                      <p className="production-question">{task.error?.message}</p>
+                      <p>{uiText("workbench:recheckClipHint")}</p>
+                    </>
                   ) : task.error?.message && (
                     <p className="production-error">{task.error.detail?.run_limits
                       ? uiText(task.error.retryable ? "workbench:usageReadyToRetry" : "workbench:usageStepBlocked")
@@ -924,6 +935,11 @@ export function ProductionTask({
                     )}
                 </div>
                 <div className="production-step-actions">
+                  {clipRecheck && (
+                    <button type="button" className="production-primary" disabled={update.isPending}
+                      onClick={() => send("recheck_media", [task.id])}>
+                      <RotateCcw size={14} />{uiText("workbench:recheckClip")}</button>
+                  )}
                   {task.status === "failed" && task.error?.recovery === "resume_receipt" && !ended && (
                     <button type="button" disabled={update.isPending}
                       onClick={() => send("resume_receipt", [task.id])}>

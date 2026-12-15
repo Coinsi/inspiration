@@ -78,6 +78,40 @@ try {
   await page.locator('.production-brief').getByRole('button', { name: '重试', exact: true }).click();
   assert.equal(controls.at(-1).action, 'retry');
   assert.deepEqual(controls.at(-1).task_ids, ['task']);
+  scenario('failed', 'failed', {
+    code: 'TECHNICAL_VALIDATION_FAILED', retryable: false, recovery: 'recheck_media',
+    message: '预设 4 秒，实测 4.46 秒。上次允许偏差 0.25 秒，现在可按 0.5 秒复查。',
+  });
+  const clip = conversation.messages[1];
+  clip.content = '';
+  clip.status = 'failed';
+  clip.context.production.event_sequence = run.event_sequence;
+  clip.progress = [{id:'task',status:'failed',tool:'media.generate',message:'生成一段转头回眸的视频',error:{code:'TECHNICAL_VALIDATION_FAILED',retryable:false}}];
+  clip.error = '成果未通过技术验收，请查看检查记录。';
+  run.tasks[0].goal = clip.progress[0].message;
+  const beforeRecheck = controls.length;
+  await load();
+  await page.getByRole('button', { name: '查看验收详情', exact: true }).click();
+  const recheck = page.getByRole('button', {name:'复查原视频',exact:true});
+  await recheck.waitFor();
+  await page.getByText(run.tasks[0].error.message, {exact:true}).waitFor();
+  await page.getByText('只检查已保存的视频，不会重新生成或扣费。', {exact:true}).waitFor();
+  assert.equal(await page.getByRole('button', {name:'重试',exact:true}).count(), 0);
+  assert.equal(await page.getByRole('button', {name:'停止',exact:true}).count(), 0);
+  assert.equal(controls.length, beforeRecheck);
+  await page.screenshot({path:resolve(out, 'recheck-clip.png'), animations:'disabled'});
+  await page.setViewportSize({width:390,height:844});
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await recheck.scrollIntoViewIfNeeded();
+  assert.ok((await recheck.boundingBox()).height >= 44);
+  await page.screenshot({path:resolve(out, 'recheck-clip-mobile.png')});
+  await recheck.evaluate(button => { button.click(); button.click(); });
+  await page.waitForLoadState('networkidle');
+  assert.equal(controls.length, beforeRecheck + 1);
+  assert.equal(controls.at(-1).action, 'recheck_media');
+  assert.deepEqual(controls.at(-1).task_ids, ['task']);
+  assert.equal(controls.at(-1).expected_revision, 7);
+  await page.setViewportSize({width:1440,height:1000});
   scenario('needs_attention', 'failed', { code: 'QUOTA_EXCEEDED', message: '当前个人积分不足，请补充积分后重试', retryable: true, detail: { reason: 'insufficient_personal_credits', required_units: 125, available_units: 100, shortfall_units: 25 } }); await load();
   const beforeRetry = controls.length;
   await page.locator('.production-brief-toggle').click();

@@ -11,8 +11,7 @@ from app.core.errors import Conflict
 from app.core.localization import msg
 from app.models.generation import GenerationJob
 from app.models.harness import ProductionRun, ProductionTask
-from app.modules.harness import service
-from app.modules.harness.error_copy import error_fields
+from app.modules.harness import service, validation_feedback, video_timing
 from app.modules.harness.technical_validation import (
     MAX_SECONDS,
     matching_receipts,
@@ -143,7 +142,7 @@ def execute_finish_validation(ticket, sessions, *, deadline):
             if passed
             else {
                 "code": "TECHNICAL_VALIDATION_FAILED",
-                **error_fields(msg("worker.TECHNICAL_VALIDATION_FAILED.delivery")),
+                **validation_feedback.failure(checks[-1], index=len(checks)),
                 "retryable": False,
             }
         )
@@ -157,6 +156,56 @@ def execute_finish_validation(ticket, sessions, *, deadline):
             error=error,
         )
         db.commit()
+
+
+def recheck_clip(db, run, rows):
+    """Reopen one failed direct clip for decoding only, under the run control lock."""
+    from app.modules.harness.media_tools import output_records
+
+    unavailable = msg("harness.recheckUnavailable")
+    # No coordinator, siblings or dependents can run after this check.
+    if (
+        run.status != "failed" or len(rows) != 1 or not run.conversation_id
+        or run.context.get("direct_request") is not True or run.context.get("guidance_pending")
+    ):
+        raise Conflict(unavailable)
+    task = rows[0]
+    checks = task.state.get("technical_checks") or []
+    receipt = (task.state.get("job_receipt") or {}).get("data") or {}
+    outputs = receipt.get("outputs") or []
+    job_id = task.error.get("job_id")
+    if (
+        task.status != "failed" or task.kind != "tool" or task.parent_id
+        or task.error.get("code") != "TECHNICAL_VALIDATION_FAILED"
+        or not job_id or receipt.get("job_id") != job_id or len(outputs) != 1
+        or len(checks) != 1 or not validation_feedback.recheckable(checks[0])
+        or task.state.get("validation_finish") or task.state.get("sandbox_execution_id")
+    ):
+        raise Conflict(unavailable)
+
+    job = db.get(GenerationJob, uuid.UUID(job_id))
+    origin = (job.input_snapshot.get("harness_origin") or {}) if job else {}
+    if (
+        not job or job.project_id != run.project_id or job.created_by != run.created_by
+        or job.status != "succeeded" or job.request_type != "video"
+        or origin.get("run_id") != str(run.id) or origin.get("task_id") != str(task.id)
+    ):
+        raise Conflict(unavailable)
+    expected = video_timing.job_acceptance(run, task, job)
+    refs = [outputs[0].get("reference") or {}]
+    current = output_records(db, run.project_id, [job.id]).get(job.id, [])
+    if (
+        expected.get("duration_tolerance_ms") != video_timing.CHAT_MS
+        or expected.get("duration_ms") != checks[0]["expected"]["duration_ms"]
+        or refs[0].get("expected_blob_hash") != checks[0].get("blob_hash")
+        or refs != [r["reference"] for r in current] or not current[0]["record_ready"]
+    ):
+        raise Conflict(unavailable)
+    # Never rebuild the original media.generate action. A repeated request is
+    # deduplicated by the control event. The new expectation has its own cache key.
+    task.state = {**task.state, "validation_job_id": job_id, "recheck_refs": refs}
+    task.status, task.error = "validating_job", {}
+    run.status, run.error = "running", {}
 
 
 def execute_validation(ticket, sessions, *, deadline):
@@ -184,14 +233,12 @@ def execute_validation(ticket, sessions, *, deadline):
 
             required = output_requirements(job.input_snapshot, required)
         elif job.request_type == "video":
-            from app.modules.harness import video_timing
-
-            required = video_timing.acceptance(
-                job.request_type, job.input_snapshot.get("provider_params") or {}, required
-            )
+            required = video_timing.job_acceptance(run, task, job)
+        refs = [r["reference"] for r in data["outputs"]]
+        if task.state.get("recheck_refs") is not None and task.state["recheck_refs"] != refs:
+            raise Conflict(msg("harness.recheckUnavailable"))
         prepared = prepare_validations(db, ctx, data["outputs"], expected=required)
         job_id = str(job.id)
-        refs = [r["reference"] for r in data["outputs"]]
         key = fingerprint([job_id, refs, required])
         prior = _prior_checks(task, key)
 
@@ -237,7 +284,8 @@ def execute_validation(ticket, sessions, *, deadline):
         if checks is None:
             db.commit()
             return
-        settle_media(db, run, ident, outputs=fresh)
+        if "recheck_refs" not in task.state:
+            settle_media(db, run, ident, outputs=fresh)
         passed = len(checks) == len(prepared) and all(c["status"] == "passed" for c in checks)
         for output, check in zip(data["outputs"][:len(checks)], checks, strict=True):
             output["technical_validation"] = check
@@ -251,12 +299,16 @@ def execute_validation(ticket, sessions, *, deadline):
         state.pop("validation_progress", None)
         state.pop("validation_job_id", None)
         state.pop("waiting_job_id", None)
+        state.pop("recheck_refs", None)
+        state.pop("clip_timing", None)
         state["job_receipt"] = receipt
         state["technical_checks"] = checks
         from app.modules.harness.checkpoint import effective_steps, record
 
         state["steps"] = effective_steps([*state.get("steps", []), {"receipt": receipt}])[-20:]
         if passed:
+            if len(checks) == 1 and (timing := video_timing.timing_notice(checks[0])):
+                state["clip_timing"] = {"job_id": job_id, **timing}
             if state.get("outline", {}).get("export"):
                 from app.modules.harness import assembly
 
@@ -267,7 +319,7 @@ def execute_validation(ticket, sessions, *, deadline):
                 "failed",
                 {
                     "code": "TECHNICAL_VALIDATION_FAILED",
-                    **error_fields(msg("worker.TECHNICAL_VALIDATION_FAILED.result")),
+                    **validation_feedback.failure(checks[-1], index=len(checks)),
                     "retryable": False,
                     "job_id": job_id,
                 },

@@ -1046,6 +1046,12 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
         system_media_reply = True
         kind = outputs[0]["type"]
         parts = media_reply(kind, "candidate", request_media.get("provider") == "mock")
+        if kind == "video" and len(rows) == len(outputs) == 1:
+            timing = rows[0].state.get("clip_timing")
+            if timing and timing["job_id"] == outputs[0]["job_id"]:
+                outputs = [{**outputs[0], "clip_timing": {
+                    "target_ms": timing["target_ms"], "actual_ms": timing["actual_ms"],
+                }}]
     elif message.context.get("media") and run.status in {"queued", "running"} and not content:
         system_media_reply = True
         kind = request_media.get("request_type") or "image"

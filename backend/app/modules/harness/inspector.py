@@ -10,7 +10,7 @@ from app.core.errors import NotFound
 from app.core.localization import current_language, msg
 from app.models.harness import ProductionRun as Run
 from app.models.harness import ProductionTask as Task
-from app.modules.harness import resources, retry, service
+from app.modules.harness import resources, retry, service, validation_feedback, video_timing
 from app.modules.harness.checkpoint import validation_progress
 from app.modules.harness.error_copy import localized_error
 
@@ -29,7 +29,7 @@ def _stamp():
     )
     # This checksum is only a conditional read hint. Access checks run every time.
     return func.md5(func.concat_ws(
-        "/", "inspector-v3", current_language(), Run.id, Run.updated_at, Run.status,
+        "/", "inspector-v4", current_language(), Run.id, Run.updated_at, Run.status,
         Run.revision, Run.event_sequence, versions,
     )).label("cursor")
 
@@ -46,6 +46,28 @@ def _steps():
         (Task.status == "waiting_candidate", _fields("waiting_candidate")),
         (Task.status == "waiting_input", _fields("question", "guidance_confirmation")),
         (Task.status == "waiting_review", _fields("review_id")),
+        (
+            and_(
+                Task.status == "failed",
+                Task.error["code"].astext == "TECHNICAL_VALIDATION_FAILED",
+                Task.error["message_key"].astext.is_distinct_from(
+                    "worker.TECHNICAL_VALIDATION_FAILED.explained"
+                ),
+            ),
+            # Validation stops at the first failed file. Only read that final
+            # receipt for old errors, never the whole state or a query per step.
+            func.jsonb_build_object(
+                "check", case(
+                    (
+                        Task.error["job_id"].astext.is_not(None),
+                        Task.state[("technical_checks", "-1")],
+                    ),
+                    else_=Task.state[("finish_technical_checks", "-1")],
+                ),
+                "required", Task.specification["output_requirements"],
+                "tool", Task.specification["tool"],
+            ),
+        ),
         (
             Task.status == "failed",
             _fields("waiting_job_id", "authorized_receipt_job_id", "retries", "receipt_retries"),
@@ -93,6 +115,7 @@ def _snapshot(ctx, run_id, known):
             head.c.cursor, Run.id, Run.project_id, Run.created_by, Run.work_id, Run.goal,
             Run.engine, Run.orchestrator, Run.model_provider, Run.status, Run.revision,
             Run.event_sequence, Run.policy, Run.error,
+            Run.context["direct_request"].label("direct_request"),
             Run.active_elapsed_ms, Run.context["preview_reservations"].label("previews"),
             Run.context["resource_reservations"].label("reservations"),
             case((awaiting, Run.context["pending_plan_task_id"].astext)).label("pending"),
@@ -124,8 +147,10 @@ def read(db, ctx, run_id, known=None):
     value["error"] = localized_error(row.error)
     value["resources"] = resources.summary(run)
     pending = value.pop("pending")
+    direct = value.pop("direct_request")
+    steps = value.pop("tasks") or []
     tasks = []
-    for step in value.pop("tasks") or []:
+    for step in steps:
         state = step.pop("state") or {}
         step.update(validation_progress(step["status"], step.pop("counts") or {}))
         review = step.pop("review")
@@ -136,6 +161,19 @@ def read(db, ctx, run_id, known=None):
         if step["status"] == "failed":
             # Internal fields are needed for the receipt check only.
             state = {k: v for k, v in state.items() if v is not None}
+            if check := state.get("check"):
+                error = step["error"]
+                if (
+                    run.status == "failed" and len(steps) == 1 and not step.get("parent_id")
+                    and state.get("tool") == "media.generate" and error.get("job_id")
+                    and video_timing.casual_clip(
+                        direct, step["key"], step["goal"], state.get("required", {})
+                    )
+                    and validation_feedback.recheckable(check)
+                ):
+                    error.update(validation_feedback.recheck_offer(check))
+                else:
+                    error.update(validation_feedback.failure(check))
         elif state and step["status"] != "waiting_plan":
             step["state"] = state
         tasks.append(SimpleNamespace(

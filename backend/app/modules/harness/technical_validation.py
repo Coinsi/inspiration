@@ -32,6 +32,7 @@ from app.models.generation import Generation, GenerationJob
 from app.modules.generation import media_engine
 from app.modules.harness import media_context
 from app.modules.harness.context import ContextReference, revalidate_context
+from app.modules.harness.video_timing import STRICT_MS
 from app.storage import cas
 
 VALIDATOR_VERSION = "studio.media.technical@2"
@@ -53,7 +54,7 @@ class Expectations(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     media_type: Literal["image", "audio", "video"] | None = None
     duration_ms: int | None = Field(default=None, gt=0)
-    duration_tolerance_ms: int = Field(default=250, ge=0, le=1000)
+    duration_tolerance_ms: int = Field(default=STRICT_MS, ge=0, le=1000)
     width: int | None = Field(default=None, gt=0)
     height: int | None = Field(default=None, gt=0)
     has_audio: bool | None = None
@@ -228,7 +229,17 @@ def _stricter_delivery(item, stored):
 
 def _has_video_timing(receipt):
     span = receipt.get("coverage", {}).get("video_duration_ms")
-    return type(span) is int and span > 0
+    if type(span) is not int or span <= 0:
+        return False
+    # Older receipts can predate the separate picture coverage check. Apply
+    # it to cached full decodes too without invalidating unrelated receipts.
+    tolerance = (receipt.get("expected") or {}).get("duration_tolerance_ms", STRICT_MS)
+    if type(tolerance) is not int:
+        return False
+    if tolerance > STRICT_MS:
+        duration = (receipt.get("metadata") or {}).get("duration_ms")
+        return type(duration) is int and duration > 0 and span >= duration - STRICT_MS
+    return True
 
 
 def source_durations(db, project_id, sources):
@@ -626,6 +637,13 @@ def _av(path, prepared, result, canceled, started):
             actual=actual, expected=timed,
         ):
             return _stop(result, "failed", "INCOMPLETE_VIDEO", "画面轨时长与约定的时长不一致")
+        # A nominal preset can differ from a complete clip. Do not let the
+        # extra margin on both sides hide a missing tail under longer audio.
+        if prepared.expected["duration_tolerance_ms"] > STRICT_MS and not _check(
+            result, "picture_coverage", actual >= duration - STRICT_MS,
+            actual=actual, expected=duration,
+        ):
+            return _stop(result, "failed", "INCOMPLETE_VIDEO", "画面未覆盖文件的完整时长")
     tolerance = max(100, round(2000 / (metadata.get("frame_rate") or 24)))
     if not _check(
         result,

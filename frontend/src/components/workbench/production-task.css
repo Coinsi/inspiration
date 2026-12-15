@@ -234,6 +234,7 @@
   color: hsl(var(--danger));
 }
 .production-task .production-attention,
+.production-task [data-recheck] .production-step-icon,
 .production-task [data-status="uncertain"] .production-step-icon {
   color: hsl(var(--warning));
 }
@@ -429,6 +430,7 @@
     grid-column: 2;
     flex-direction: row;
   }
+  .production-steps [data-recheck] button { min-height: 44px; }
   .production-guidance {
     padding: 12px;
   }

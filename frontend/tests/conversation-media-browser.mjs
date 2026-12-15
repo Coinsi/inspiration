@@ -25,7 +25,7 @@ function Fixture(){
  window.changeTime=setTime;
  window.changePhase=setPhase; window.changeKind=setKind; window.changeBatch=setBatch;
  const outputs=[1,2].map(i=>({id:kind+i,type:kind,blob_hash:kind+i,
-   ...(kind==='video' && i===1 ? {width:1280,height:720} : {})}));
+   ...(kind==='video' && i===1 ? {width:1280,height:720,clip_timing:{target_ms:4000,actual_ms:4460}} : {})}));
  const title=phase==='queued'?'等待生成雨夜镜头':phase==='materializing'?'正在接收雨夜镜头':'正在生成雨夜镜头';
  return <main><p className="fixture-assistant">创作助理</p>
  <ConversationGenerationProgress onDetails={()=>window.details=true}
@@ -153,6 +153,10 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.media-player-poster img').length === 2 &&
     [...document.querySelectorAll('.media-player-poster img')].every(img => img.complete && img.naturalWidth));
   const players = page.locator('.conversation-media-result .media-player');
+  const notice = page.locator('.conversation-clip-timing');
+  assert.equal(await notice.count(), 1);
+  assert.match(await notice.textContent(), /原片 4\.46 秒.*预设 4 秒/);
+  assert.equal(await page.locator('.conversation-media-result').nth(1).locator('.conversation-clip-timing').count(), 0);
   const settleLayout = () => page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   async function assertFitted(index, ratio) {
     await settleLayout();

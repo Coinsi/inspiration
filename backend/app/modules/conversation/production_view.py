@@ -46,6 +46,7 @@ _STATE = (
     "waiting_job_id",
     "waiting_candidate",
     "validation_job_id",
+    "clip_timing",
     "guidance_id",
     "guidance_confirmation",
     "pending_plan_estimate",

@@ -307,6 +307,7 @@
   "harness.qualityRequirementIdentifierMustBeUnique": "质量要求标识不能重复",
   "harness.referenceMaterialsCannotBeDuplicated": "参考素材不能重复",
   "harness.selectASingleStepWhereYouNeedToReceive": "请选择需要重新接收结果的单个步骤",
+  "harness.recheckOne": "每次只能复查一个视频任务。",
   "harness.soundUnavailable": "尚无接通的音效生成供应商",
   "harness.stepsInvolvingCreativeOrManualAcceptanceRequirementsRequireInspection": "含创意或人工验收要求的步骤需要 Agent 检查，不能以单个工具返回代替",
   "harness.subtitleTiming": "字幕时间由输入提供，不是自动逐字对齐",

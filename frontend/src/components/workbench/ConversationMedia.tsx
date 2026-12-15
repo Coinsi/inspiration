@@ -46,6 +46,7 @@ export type MediaOutput = {
   width?: number;
   height?: number;
   duration_ms?: number;
+  clip_timing?: { target_ms: number; actual_ms: number };
 };
 export type MediaReferenceSelection = {
   /** Index within the current response, starting at zero. */
@@ -447,7 +448,15 @@ export function ConversationMediaCard({
       )}
       {title && <bdi className="conversation-result-title" title={title}>{title}</bdi>}
       <figcaption className="conversation-media-actions">
-        <span className="conversation-result-caption">{simulated ? uiText("workbench:simulateResultlabel", { resultLabel }) : resultLabel}</span>
+        {output.type === "video" && output.clip_timing ? (
+          <span className="conversation-clip-timing" title={resultLabel}>
+            {(simulated || multiple) && <span>{simulated ? uiText("workbench:simulateResultlabel", { resultLabel }) : resultLabel}</span>}
+            <span>{uiText("workbench:clipActual", {
+              actual: Number((output.clip_timing.actual_ms / 1000).toFixed(2)),
+            })}</span>
+            <span>{uiText("workbench:clipPreset", {target: output.clip_timing.target_ms / 1000})}</span>
+          </span>
+        ) : <span className="conversation-result-caption">{simulated ? uiText("workbench:simulateResultlabel", { resultLabel }) : resultLabel}</span>}
         <div className="conversation-media-next">
           {onReference && <button type="button" disabled={disabled} onClick={() => onReference(output, { index })}>
             <MessageSquare size={14} />{isImage ? uiText("workbench:discussThisImage") : uiText("workbench:letSDiscussThisSection")}

@@ -1,7 +1,22 @@
 """Bind reviewed storyboard timings to generation, pricing and acceptance."""
 
+import re
+
 from app.core.errors import CapabilityUnsupported
 from app.core.localization import msg
+
+STRICT_MS = 250
+CHAT_MS = 500
+
+# A direct video preset describes a nominal length. Explicit editing constraints
+# in the prompt still take priority, even outside a reviewed storyboard.
+_PRECISE = re.compile(
+    r"(?:精确|精准|严格|恰好|正好|必须|不得|不能|不超过|至少|至多|对齐|卡点|逐帧)"
+    r".{0,16}(?:秒|帧|\d\s*s\b)|(?:秒|帧)(?:整|以内|以上|以下|之内|不差)|"
+    r"\b(?:exact(?:ly)?|precise(?:ly)?|at (?:least|most)|no (?:more|less) than|"
+    r"frame[- ]accurate)\b.{0,20}(?:seconds?|\d\s*s\b|frames?)",
+    re.IGNORECASE,
+)
 
 
 def seconds(value):
@@ -96,5 +111,46 @@ def acceptance(request_type, options, required):
     return {
         **required,
         "media_type": "video", "has_video": True, "duration_ms": value * 1000,
-        "duration_tolerance_ms": min(required.get("duration_tolerance_ms", 250), 250),
+        "duration_tolerance_ms": min(required.get("duration_tolerance_ms", STRICT_MS), STRICT_MS),
     }
+
+
+def casual_clip(direct, key, goal, requirements):
+    # TaskSpec populates the validator's default tolerance even for an empty
+    # contract. Never loosen a supplied duration, narrower bound or other spec.
+    return (
+        direct is True and key == "generate"
+        and requirements in ({}, {"duration_tolerance_ms": STRICT_MS})
+        and not _PRECISE.search(goal)
+    )
+
+
+def job_acceptance(run, task, job):
+    requirements = task.specification.get("output_requirements", {})
+    snapshot = job.input_snapshot
+    required = acceptance(job.request_type, snapshot.get("provider_params") or {}, requirements)
+    if (
+        required.get("duration_ms", 0) >= 4000
+        and run.conversation_id and task.kind == "tool" and not task.parent_id
+        and task.specification.get("tool") == "media.generate"
+        and job.target_type == "creation"
+        and casual_clip(run.context.get("direct_request"), task.key, task.goal, requirements)
+    ):
+        return {**required, "duration_tolerance_ms": CHAT_MS}
+    return required
+
+
+def timing_notice(check):
+    """A small, non-blocking note only for a clip accepted by the extra margin."""
+    expected = check.get("expected") or {}
+    target = expected.get("duration_ms")
+    container = (check.get("metadata") or {}).get("duration_ms")
+    picture = (check.get("coverage") or {}).get("video_duration_ms")
+    if (
+        check.get("status") == "passed" and check.get("media_type") == "video"
+        and expected.get("duration_tolerance_ms") == CHAT_MS and target
+    ):
+        for actual in (container, picture):
+            if actual and STRICT_MS < abs(actual - target) <= CHAT_MS:
+                return {"target_ms": target, "actual_ms": actual}
+    return None

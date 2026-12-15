@@ -47,6 +47,19 @@
   .conversation-video-range-actions > button { transition: none; }
 }
 
+.conversation-clip-timing {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  max-width: calc(100% - 174px);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  color: hsl(var(--fg));
+}
+.conversation-clip-timing > span { white-space: nowrap; }
+.conversation-clip-timing > span:last-child { color: hsl(var(--muted)); }
+
 .conversation-result-title {
   display: block;
   margin-block-start: 8px;

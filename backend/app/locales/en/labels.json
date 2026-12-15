@@ -307,6 +307,7 @@
   "harness.qualityRequirementIdentifierMustBeUnique": "Quality requirement identifier must be unique.",
   "harness.referenceMaterialsCannotBeDuplicated": "Reference materials cannot be duplicated",
   "harness.selectASingleStepWhereYouNeedToReceive": "Select a single step where you need to receive the result again",
+  "harness.recheckOne": "Select a single video task to recheck.",
   "harness.soundUnavailable": "No sound effects provider is connected.",
   "harness.stepsInvolvingCreativeOrManualAcceptanceRequirementsRequireInspection": "Steps involving creative or manual acceptance requirements require inspection by the Agent and cannot be replaced with results from individual tools.",
   "harness.subtitleTiming": "Subtitle timing comes from the input. Automatic word alignment is unavailable.",

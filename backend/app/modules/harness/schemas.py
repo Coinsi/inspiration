@@ -157,6 +157,7 @@ class Control(Strict):
         "reject_tool",
         "update_limits",
         "resume_receipt",
+        "recheck_media",
     ]
     task_ids: list[uuid.UUID] = Field(default_factory=list, max_length=256)
     message: str = Field(default="", max_length=8000)
@@ -176,6 +177,8 @@ class Control(Strict):
             raise ValueError(display("harness.assemblyRevisionOnly"))
         if self.action == "resume_receipt" and len(self.task_ids) != 1:
             raise ValueError(display('harness.selectASingleStepWhereYouNeedToReceive'))
+        if self.action == "recheck_media" and len(self.task_ids) != 1:
+            raise ValueError(display("harness.recheckOne"))
         if self.action == "update_limits":
             valid = set(Policy.model_fields) - {"effects", "budget_points"}
             if not self.limits or not set(self.limits) <= valid:

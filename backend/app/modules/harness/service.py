@@ -763,6 +763,10 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             task.state = {**task.state, "answer": data.message}
             task.status = "queued"
         run.status = "queued"
+    elif data.action == "recheck_media":
+        from app.modules.harness.validation_stage import recheck_clip
+
+        recheck_clip(db, run, rows)
     elif data.action == "resume_receipt":
         from app.models.generation import GenerationJob
         from app.modules.harness.plan_contracts import CONTRACT_VERSION, snapshot
