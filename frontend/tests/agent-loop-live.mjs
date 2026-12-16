@@ -127,7 +127,11 @@ async function runFirstVisit() {
   const checkProgress = button("查看进度与积分");
   await checkProgress.waitFor();
   await editor.fill("现在跑得怎么样了？", { timeout: 6000 });
-  assert.ok(await checkProgress.isEnabled());
+  // Typing can precede the approval receipt. A second operation must wait
+  // for it. Verify that the draft also survives the subsequent refresh.
+  await page.waitForFunction(
+    el => el.isConnected && !el.disabled, await checkProgress.elementHandle(), { timeout: 6000 },
+  );
   assert.equal(await editor.inputValue(), "现在跑得怎么样了？");
   await editor.fill("");
   await page.waitForFunction(() => {
