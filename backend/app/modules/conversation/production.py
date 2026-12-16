@@ -102,7 +102,7 @@ def _direct_plan(db, ctx, conversation, data):
         ctx,
         ToolContext(
             work_id=conversation.work_id,
-            skill_snapshot=selected_versions(db, ctx.project.id, data.skills),
+            skill_snapshot=selected_versions(db, ctx.project.id, data.skills, actor_id=ctx.user.id),
         ),
         args,
     )
@@ -188,15 +188,15 @@ def _check_continuation(run, data, *, exact=False):
     """Do not silently drop a model change or expand the active task's grant."""
     from app.modules.conversation.schemas import AgentOptions
 
-    if data.agent_options:
-        original = AgentOptions(
-            profile=run.context.get("profile", "standard"),
-            use_memory=bool(run.context.get("use_memory")),
-            auto_memory=bool(run.context.get("auto_memory")),
-            allow_sandbox=bool(run.context.get("allow_sandbox")),
-        )
-        if original != data.agent_options:
-            raise Conflict(msg("conversation.optionsChanged"))
+    original = AgentOptions(
+        allow_web=bool(run.context.get("allow_web")),
+        profile=run.context.get("profile", "standard"),
+        use_memory=bool(run.context.get("use_memory")),
+        auto_memory=bool(run.context.get("auto_memory")),
+        allow_sandbox=bool(run.context.get("allow_sandbox")),
+    )
+    if data.agent_options and original != data.agent_options:
+        raise Conflict(msg("conversation.optionsChanged"))
     if (
         ((exact or data.model_provider) and data.model_provider != run.model_provider)
         or (
@@ -210,6 +210,7 @@ def _check_continuation(run, data, *, exact=False):
         )
     ):
         raise Conflict(msg("conversation.settingsChanged"))
+    return original
 
 
 def _starts_new_turn(db, run, message, data):
@@ -220,7 +221,7 @@ def _starts_new_turn(db, run, message, data):
     another generation request or approve an unseen review.
     """
     reply = data.production
-    if reply.action != "respond":
+    if reply.action not in {"respond", "interact"}:
         return False
     conflict = msg("conversation.productionProgressHasBeenUpdatedPleaseCheckTheLatest")
     if run.revision != reply.expected_revision or run.status == "canceled":
@@ -246,6 +247,8 @@ def _starts_new_turn(db, run, message, data):
             ConversationMessage.conversation_id == run.conversation_id,
             ConversationMessage.role == "assistant",
             ConversationMessage.ordinal < message.ordinal,
+            ConversationMessage.context["progress_for"].astext.is_(None),
+            ConversationMessage.context["production"]["side_for"].astext.is_(None),
         )
         .order_by(ConversationMessage.ordinal.desc())
         .limit(1)
@@ -270,6 +273,9 @@ def start(db, ctx, conversation, message, data, history):
 
     options = getattr(data, "agent_options", None) or AgentOptions()
     guidance = getattr(data, "production", None)
+    from app.modules.conversation import during_run
+
+    side = {}
     received_guidance = None
     omitted = []
     # Conversation sends hold the conversation lock. Resolve a pending production
@@ -278,8 +284,24 @@ def start(db, ctx, conversation, message, data, history):
     target = None
     if guidance:
         target = _owned_run(db, ctx, conversation.id, guidance.run_id, lock=True)
+        if during_run.progress_requested(data):
+            return during_run.receipt(db, target, message, data)
+        if guidance.action == "revoke_automation":
+            from app.modules.harness import autonomy
+
+            return autonomy.revoke(db, ctx, target, message, data, key)
+        if guidance.action == "interact" and command_intent(data.content) in {
+            "pause", "resume", "cancel", "confirm", "reject",
+        }:
+            guidance = guidance.model_copy(update={"action": "respond"})
         fresh = _starts_new_turn(db, target, message, data)
-        _check_continuation(target, data, exact=fresh)
+        original = _check_continuation(target, data, exact=fresh)
+        if not fresh and guidance.action in during_run.SIDE_ACTIONS:
+            side = during_run.prepare_side(db, target, data)
+            # No implicit switch to a different model or memory policy for a
+            # side question. The submitted request stays intact for replays.
+            options = original.model_copy(update={"auto_memory": False, "allow_sandbox": False})
+            guidance = None
         if fresh:
             # Preserve the submitted request exactly for idempotent retries.
             # Normal creation binds the selected settings and a fresh budget.
@@ -292,11 +314,12 @@ def start(db, ctx, conversation, message, data, history):
                 ProductionRun.request_key == key,
             )
         )
-    if not prior and not guidance and not data.media:
+    if not prior and not guidance and not data.media and not side:
         scope = (
             ProductionRun.conversation_id == conversation.id,
             ProductionRun.created_by == ctx.user.id,
             ProductionRun.project_id == ctx.project.id,
+            ProductionRun.context["side_for"].astext.is_(None),
         )
         prior_event = db.scalar(
             select(ProductionRun.id)
@@ -333,6 +356,8 @@ def start(db, ctx, conversation, message, data, history):
                     .execution_options(populate_existing=True)
                 )
     if continuation:
+        if during_run.progress_requested(data):
+            return during_run.receipt(db, continuation, message, data)
         from app.modules.conversation.inputs import merge_run_inputs
         from app.modules.harness import guidance as inbox
 
@@ -363,7 +388,12 @@ def start(db, ctx, conversation, message, data, history):
         if not reviewing:
             merge_run_inputs(db, ctx, run, history)
         db.flush()
-        if guidance.action == "respond":
+        if guidance.action == "append":
+            if (guidance.expected_revision != run.revision or data.project_files or data.attachments
+                    or data.references or data.cut_selection):
+                raise Conflict(msg("during.mainOnly"))
+            during_run.append(db, ctx, run, key, data.content)
+        elif guidance.action == "respond":
             from app.modules.conversation.production_reply import respond_locked
 
             received_guidance = respond_locked(
@@ -489,6 +519,9 @@ def start(db, ctx, conversation, message, data, history):
                         else []
                     ),
                 ]
+            if side:
+                policy = schemas.Policy(max_tasks=1, max_parallel=1, max_actions=24,
+                                        max_total_actions=24, effects=["read"], max_active_seconds=600)
             run = service.create_run(
                 db,
                 ctx,
@@ -497,8 +530,8 @@ def start(db, ctx, conversation, message, data, history):
                     request_key=key,
                     work_id=conversation.work_id,
                     conversation_id=conversation.id,
-                    engine="mock" if data.mode == "test" else "cloud_llm",
-                    model_provider=None if data.mode == "test" else data.model_provider,
+                    engine=target.engine if side else ("mock" if data.mode == "test" else "cloud_llm"),
+                    model_provider=target.model_provider if side else (None if data.mode == "test" else data.model_provider),
                     scope=data.scope,
                     skills=[s.id for s in data.skills],
                     skill_versions=data.skills,
@@ -510,11 +543,15 @@ def start(db, ctx, conversation, message, data, history):
             run.context = {
                 **run.context,
                 "conversation_request": request,
+                **side,
+                **({"automation": data.automation.model_dump()}
+                   if data.automation and not (data.media or data.production or side) else {}),
                 "task_generation_grants": True,
                 "use_memory": options.use_memory,
-                "auto_memory": options.auto_memory and options.use_memory,
+                "auto_memory": options.auto_memory and options.use_memory and not side,
                 "profile": options.profile if not data.media else "standard",
-                "allow_sandbox": bool(options.allow_sandbox and not data.media),
+                "allow_web": bool(options.allow_web and not data.media),
+                "allow_sandbox": bool(options.allow_sandbox and not data.media and not side),
                 "history": copy.deepcopy(history.get("messages", [])),
                 "history_truncated": bool(history.get("history_truncated")),
                 "history_reference_omissions": omitted,
@@ -524,7 +561,17 @@ def start(db, ctx, conversation, message, data, history):
             }
             from app.modules.harness import research
 
-            research.begin(run, data, history)
+            if not (data.media or data.skills or side):
+                from app.modules.creative.queries import skill_versions
+
+                options_by_version = skill_versions(db, ctx.user.id)
+                if options_by_version:
+                    run.context = {**run.context, "optional_skills": [
+                        {**choice.document, "id": str(ident), "revision": revision, "optional": True}
+                        for (ident, revision), choice in options_by_version.items()
+                    ]}
+            if not side:
+                research.begin(run, data, history)
             if data.media:
                 run.context = {**run.context, "estimate": quote}
                 # This transaction inserted the run and already owns it. Flush
@@ -926,7 +973,8 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
     error_record = run.error or next(iter(errors), {})
     error = error_record.get("message")
     error_ref = error_reference(error_record)
-    replies = [t.result["message"] for t in rows if t.result.get("message") and not t.parent_id]
+    roots = [t.result for t in rows if t.result.get("message") and not t.parent_id]
+    replies = [result["message"] for result in roots]
     content = "\n\n".join(replies)
     if not content and run.status == "running":
         content = "\n\n".join(
@@ -1017,6 +1065,10 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
                 else label_ref("conversation.reviewActions"),
             )
         )
+    elif run.context.get("side_for") and run.status == "succeeded" and (
+        routed := next((t.result.get("route") for t in rows if t.result.get("route")), None)
+    ):
+        parts.append(label_ref(f"during.{routed}"))
     elif (
         run.status == "succeeded" and len(outputs) == 1 and len(replies) == 1
         and (film := next((
@@ -1123,6 +1175,21 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "use_memory": bool(run.context.get("use_memory")),
             "auto_memory": bool(run.context.get("auto_memory")),
             "allow_sandbox": bool(run.context.get("allow_sandbox")),
+            "allow_web": bool(run.context.get("allow_web")),
+            "automation": run.context.get("automation"),
+            "automation_revoked": bool(run.context.get("automation_revoked")),
+            "side_for": run.context.get("side_for"),
+            "direct_request": bool(run.context.get("direct_request")),
+            **({"library_draft": roots[0]["library_draft"]}
+               if run.status == "succeeded" and len(roots) == 1
+               and roots[0].get("library_draft") else {}),
+            "goals": [g for task in rows if not task.parent_id for g in task.state.get("goals", [])][:12],
+            "matched_skills": [s for t in rows for s in t.state.get("matched_skills", [])][:8],
+            "queued_goals": [t.goal[:180] for t in rows if t.state.get("appended")
+                             and t.status in {"blocked", "queued"}],
+            "web_sources": list({
+                item["url"]: item for t in rows for item in t.state.get("web_sources", [])
+            }.values())[-24:],
             "revision": run.revision,
             "status": run.status,
             "is_current": True,

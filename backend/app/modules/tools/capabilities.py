@@ -152,7 +152,12 @@ def _unavailable(name, policy, ctx, context):
     elif ctx is not None and any(not can(ctx.role, p) for p in policy.permissions):
         reason = display('tools.roleDenied')
     elif context is not None:
-        if name == "sandbox.run":
+        if name.startswith("web."):
+            from app.core.config import settings
+
+            if not settings.web_research_enabled or not context.input_context.get("allow_web"):
+                reason = display("tools.webDisabled")
+        elif name == "sandbox.run":
             from app.adapters.e2b_runner import configured
 
             if not configured():

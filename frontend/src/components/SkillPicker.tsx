@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { SkillCard, SkillUse } from "@/lib/skills";
 import { Button } from "@/components/ui/button";
+import { PersonalPicker } from "./PersonalPicker";
 
 export default function SkillPicker({
   projectId,
@@ -21,6 +22,7 @@ export default function SkillPicker({
   max?: number;
 }) {
   const { t: uiText } = useI18n();
+  const [personal,setPersonal]=useState(false);
   const [open, setOpen] = useState(false),
     [q, setQ] = useState(""),
     [offset, setOffset] = useState(0);
@@ -30,7 +32,7 @@ export default function SkillPicker({
       api.get<{ items: SkillCard[]; total: number }>(
         `/projects/${projectId}/skills/catalog?q=${encodeURIComponent(q)}&offset=${offset}`,
       ),
-    enabled: open,
+    enabled: open && !personal,
   });
   return (
     <div className="space-y-2 text-xs" data-testid="skill-picker">
@@ -61,6 +63,15 @@ export default function SkillPicker({
       )}
       {open && (
         <div className="rounded-lg border border-border bg-background p-3 space-y-2">
+          <div className="flex gap-2">
+            <Button type="button" size="sm" variant={personal?"ghost":"outline"} onClick={()=>setPersonal(false)}>{uiText("workbench:creative.project")}</Button>
+            <Button type="button" size="sm" variant={personal?"outline":"ghost"} onClick={()=>setPersonal(true)}>{uiText("workbench:creative.library")}</Button>
+          </div>
+          {personal?<PersonalPicker projectId={projectId} skills checked={value.map(s=>s.id)} disabled={disabled}
+            onPick={s=>{
+              if(value.some(v=>v.id===s.id))onChange(value.filter(v=>v.id!==s.id));
+              else if(value.length<max)onChange([...value,{id:s.id,revision:s.revision,name:s.title}]);
+            }}/> : <>
           <SearchField
             className="w-full"
             label={uiText("tasks:searchCreationSkills")}
@@ -131,6 +142,7 @@ export default function SkillPicker({
               >{uiText("common:next")}</Button>
             </div>
           )}
+          </>}
         </div>
       )}
     </div>

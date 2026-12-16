@@ -58,6 +58,7 @@ class ProductionControl(BaseModel):
     run_id: uuid.UUID
     action: Literal[
         "steer", "reply", "approve_plan", "guidance", "confirm_guidance", "respond",
+        "ask", "interact", "progress", "append", "revoke_automation",
         "revise_cut",
         "approve_tool", "reject_tool", "update_limits", "resume_receipt",
     ]
@@ -83,7 +84,7 @@ class ProductionControl(BaseModel):
 
         if (
             self.expected_event_sequence is not None or self.start_if_completed
-        ) and self.action != "respond":
+        ) and self.action not in {"respond", "interact"}:
             raise ValueError(render_labels(msg("conversation.reviewId")))
         if self.action in {
             "revise_cut", "approve_tool", "reject_tool", "resume_receipt", "update_limits",
@@ -112,13 +113,25 @@ class CutSelection(BaseModel):
 
 class AgentOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    allow_web: bool = Field(default=False, exclude_if=lambda value: not value)
     profile: Literal["standard", "extended"] = "standard"
     use_memory: bool = True
     auto_memory: bool = Field(default=False, exclude_if=lambda value: not value)
     allow_sandbox: bool = False
 
 
+class GenerationConsent(BaseModel):
+    """Opt-in for this new turn only. A plan cannot fill in or edit this field."""
+
+    model_config = ConfigDict(extra="forbid")
+    mode: Literal["smart", "continuous"]
+    media: list[Literal["image", "video", "audio"]] = Field(min_length=1, max_length=3)
+    budget_points: int = Field(strict=True, ge=1, le=1000000)
+    max_outputs: int = Field(strict=True, ge=1, le=256)
+
+
 class Send(BaseModel):
+    automation: GenerationConsent | None = Field(default=None, exclude_if=lambda v: v is None)
     project_files: list[FileReference] = Field(
         default_factory=list, max_length=12, exclude_if=lambda v: not v
     )
@@ -144,13 +157,13 @@ class Send(BaseModel):
                 self.media.request_type not in {"image", "video"}
                 or any(f.kind in {"skill", "media_version"} for f in self.project_files)
             ))
-            or (self.production and self.production.action not in {"respond", "guidance", "reply"})
+            or (self.production and self.production.action not in {"respond", "guidance", "reply", "ask", "interact"})
         ):
             raise ValueError(render_labels(msg("projectTools.chatOnly")))
         if not self.content:
             if (
                 self.media
-                or (self.production and self.production.action not in {"respond", "guidance"})
+                or (self.production and self.production.action not in {"respond", "guidance", "ask", "interact"})
                 or not (self.attachments or self.references or self.project_files)
             ):
                 raise ValueError(display('conversation.pleaseFillInTheMessageOrAddTheAttachment'))

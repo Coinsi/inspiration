@@ -43,7 +43,7 @@ from app.modules.harness import (
 from app.modules.harness.compiled_plans import PENDING as COMPILED_PLANS
 from app.modules.harness.error_copy import error_fields
 from app.modules.harness.service import lock_active_attempt as _get_locked
-from app.modules.tools import capabilities
+from app.modules.tools import capabilities, registry
 from app.modules.tools.invocation import invoke
 
 log = logging.getLogger(__name__)
@@ -319,7 +319,9 @@ def prepare(db, ticket, *, reserve_text=False):
         "scope": context.scope,
         "work_id": context.work_id,
         "skills": [
-            {k: skill.get(k) for k in ("id", "name", "revision")}
+            {**{k: skill.get(k) for k in ("id", "name", "revision")},
+             "description": (skill.get("description") or "")[:240],
+             "optional": bool(skill.get("optional"))}
             for skill in context.skill_snapshot
         ],
         "tools": [] if task.state.get("repair_finish") else [
@@ -353,10 +355,17 @@ def prepare(db, ticket, *, reserve_text=False):
         packet["earlier_messages"] = "production.read_history"
     if run.context.get("quote_only"):
         packet["quote_only"] = True
+    if context.input_context.get("allow_web") and task.role != "impact" and not research.reviewing(task):
+        packet["allow_web"] = True
+    if run.context.get("side_for"):
+        packet["main_task"] = run.context["main_snapshot"]
+        packet["can_route"] = run.context["can_route"] and not task.state.get("steps")
     from app.modules.harness import turn_intent
 
     if turn_intent.deciding(run, task) and not research.reviewing(task):
         packet["turn_intent"] = task.state.get("turn_intent", "auto")
+    if task.state.get("goals"):
+        packet["goals"] = task.state["goals"]
     if files := context.input_context.get("project_files"):
         packet["project_files"] = files
         if generation_context.planning_with_files(run, task):
@@ -622,12 +631,15 @@ def _request_plan(
         from app.modules.harness import turn_intent
 
         if problem := turn_intent.bind_plan(run, task, state, plan):
-            raise DecisionCorrection(msg(problem))
+            raise DecisionCorrection(msg(problem), {"goals": state.get("goals")})
     if run.status != "needs_plan_approval":
         run.plan = state["pending_plan"]
         run.context = {**run.context, "pending_plan_task_id": str(task.id)}
     run.status = "needs_plan_approval"
-    service.finish_attempt(db, ticket, locked=locked, status="waiting_plan", state=state)
+    if service.finish_attempt(db, ticket, locked=locked, status="waiting_plan", state=state):
+        from app.modules.harness import autonomy
+
+        autonomy.try_batch(db, ctx, run, task, plan)
 
 
 def _schema_preflight(action, *, task, state, ctx, context, allowed, impact):
@@ -706,6 +718,25 @@ def apply_action(db, ticket, action):
     if state.get("repair_finish") and not isinstance(action, schemas.FinishAction):
         raise FinishCorrection(msg("harness.finishSelectionOnly"))
     impact = guidance.is_impact(task)
+    if isinstance(action, schemas.FollowupAction):
+        from app.modules.conversation import during_run
+
+        if not run.context.get("side_for") or not run.context.get("can_route") or state.get("steps"):
+            raise DecisionCorrection(msg("during.readOnly"))
+        return during_run.route(db, ctx, ticket, locked, action)
+    if run.context.get("side_for"):
+        if isinstance(action, schemas.QuestionAction):
+            action = schemas.FinishAction(kind="finish", message=action.message)
+        if not (isinstance(action, schemas.FinishAction) or (
+            isinstance(action, schemas.ToolAction) and (
+                action.tool == "capabilities.discover" or
+                (action.tool in registry.CATALOG and capabilities.get_capability(action.tool).effect == "read"
+                 and action.tool not in COMPILED_PLANS and action.tool not in {
+                     "media.plan", "present", "finish", "quality.check",
+                 })
+            )
+        )):
+            raise DecisionCorrection(msg("during.readOnly"))
     if isinstance(action, guidance.Decision):
         return guidance.resolve(db, ticket, action)
     if research.reviewing(task) and not (
@@ -745,6 +776,7 @@ def apply_action(db, ticket, action):
             )
             raise DecisionCorrection(msg(problem), {
                 "requested_medium": keep if keep in turn_intent.MEDIA else None,
+                "goals": state.get("goals") if problem == "harness.mediaProofRequired" else None,
             })
     if run.context.get("quote_only") and not impact:
         if isinstance(action, (schemas.OutlineAction, schemas.PlanAction, schemas.WaitAction)) or (
@@ -1010,6 +1042,10 @@ def apply_action(db, ticket, action):
                 task.state = copy.deepcopy(state)
             if action.tool == "media.models":
                 context.input_context["model_goal"] = task.goal
+            elif action.tool.startswith("web."):
+                from app.modules.harness import web_tools
+
+                context.input_context["online"] = web_tools.inputs(run, task)
             elif action.tool == media_plan.TOOL and state.get("outline"):
                 from app.modules.harness import video_timing
 
@@ -1027,6 +1063,7 @@ def apply_action(db, ticket, action):
                 allowed_effects=allowed_effects,
                 allow_charges=context.input_context["execution"]["generation_authorized"],
                 invocation_id=ticket["attempt_id"],
+                **({"release_for_web": True} if action.tool.startswith("web.") else {}),
             ).model_dump(mode="json")
             # A cancel/replan can arrive during execution; keep the receipt as a
             # late attempt without publishing it into the current task state.
@@ -1035,6 +1072,16 @@ def apply_action(db, ticket, action):
                 service.finish_attempt(db, ticket, locked=locked, result=_trim_receipt(receipt))
                 return
             research.observe(run, task, state, receipt, action.arguments)
+            if action.tool == "skill.load" and receipt["status"] == "succeeded":
+                selected = receipt["data"]
+                if selected.get("optional"):
+                    meta = {k: selected[k] for k in ("id", "revision", "name")}
+                    if meta not in state.get("matched_skills", []):
+                        state["matched_skills"] = [*state.get("matched_skills", []), meta]
+            if action.tool.startswith("web."):
+                from app.modules.harness import web_tools
+
+                web_tools.track(state, context, receipt)
             if (
                 action.tool == "media.inspect"
                 and receipt["status"] == "succeeded"
@@ -1086,7 +1133,9 @@ def apply_action(db, ticket, action):
             *state.get("steps", []),
             {"fingerprint": fingerprint, "receipt": _trim_receipt(receipt)},
         ][-20:]
-        if run.context.get("quote_only") and action.tool in {"media.quote", "media.estimate"}:
+        if action.tool in {"media.quote", "media.estimate"} and (
+            run.context.get("quote_only") or turn_intent.required(state, {"quote"})
+        ):
             # A failed reprice invalidates the previous quote for this turn.
             if receipt["status"] != "succeeded":
                 state.pop("media_quote", None)
@@ -1360,6 +1409,17 @@ def apply_action(db, ticket, action):
             }
             service.finish_attempt(db, ticket, locked=locked, status="validating_job", state=state)
             return
+        if problem := turn_intent.missing_proof(state, verified):
+            from app.modules.harness.web_tools import unavailable_reply
+
+            notice = unavailable_reply(run, state, action) if (
+                problem == "harness.sourceProof" and expected == "reply"
+                and not turn_intent.required(state, {"project", "quote"})
+            ) else None
+            if not notice:
+                raise DecisionCorrection(msg(problem), {"goals": state.get("goals")})
+            # An honest no-result reply may never publish the unverified draft.
+            action = action.model_copy(update={"message": notice, "library_draft": None})
         quality = None
         if task.specification.get("quality_requirements") or action.quality_report_id:
             from app.modules.harness.quality_tools import verify_quality
@@ -1374,6 +1434,9 @@ def apply_action(db, ticket, action):
             state=state,
             result={
                 "message": action.message,
+                **({"library_draft": action.library_draft.model_dump()}
+                   if action.library_draft and run.conversation_id and not task.parent_id
+                   and not run.context.get("side_for") and expected == "reply" else {}),
                 "receipts": receipts,
                 "verified_outputs": verified,
                 **saved_resources.handoff(state),
@@ -1575,6 +1638,10 @@ def _execute_attempt(ticket, sessions=None):
                     state["decision_feedback"] = str(message)
                     if isinstance(exc, DecisionCorrection) and exc.detail.get("requested_medium"):
                         state.setdefault("turn_intent", exc.detail["requested_medium"])
+                    if isinstance(exc, DecisionCorrection) and exc.detail.get("goals"):
+                        # The rejected action was rolled back. Keep its accepted
+                        # deliverables across retries, but never its permissions.
+                        state.setdefault("goals", exc.detail["goals"])
                     if isinstance(exc, FinishCorrection):
                         state["repair_finish"] = True
                     if retry:

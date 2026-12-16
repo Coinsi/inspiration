@@ -58,6 +58,10 @@ _STATE = (
     "media_quote",
     "agent_checkpoint",
     "turn_intent",
+    "goals",
+    "matched_skills",
+    "web_sources",
+    "appended",
     "checkpoint",
 )
 _CONTEXT = (
@@ -70,6 +74,9 @@ _CONTEXT = (
     "profile",
     "use_memory",
     "allow_sandbox",
+    "allow_web",
+    "automation", "automation_revoked",
+    "side_for",
     "quote_only",
 )
 
@@ -94,7 +101,7 @@ def task_query(run_ids):
     )
     result = jsonb_record(
         visible.result, "message", "status", "tool", "data", "receipts", "verified_outputs",
-        "validated_files", "total_files",
+        "validated_files", "total_files", "route", "library_draft",
     )
     s, r = state.c, result.c
     steps = jsonb_project(
@@ -133,6 +140,8 @@ def task_query(run_ids):
             case((_has_job(s.job_receipt), _job(s.job_receipt))).label("job_receipt"),
             steps.label("steps"),
             case((visible.parent_id.is_(None), r.message)).label("message"),
+            r.route,
+            r.library_draft,
             case(
                 (
                     visible.parent_id.is_(None),
@@ -171,6 +180,8 @@ def tasks(db, run_ids):
         }
         task.result = {
             "message": row.message,
+            "route": row.route,
+            "library_draft": row.library_draft,
             "validated_files": row.validated_files, "total_files": row.total_files,
             "tool": row.result_tool,
             "status": row.result_status,

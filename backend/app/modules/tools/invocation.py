@@ -99,6 +99,7 @@ def invoke(
     allowed_effects: Iterable[Effect] | None = None,
     invocation_id: str | None = None,
     allow_charges: bool = False,
+    release_for_web: bool = False,
 ) -> ToolResult:
     """Validate scope/effects and execute once using existing business permission checks.
 
@@ -174,7 +175,13 @@ def invoke(
         # Synchronous DB proposals are atomic without rolling back caller-owned work.
         # Job dispatchers may commit their own durable job before external execution;
         # a savepoint cannot enclose those handlers. Their failures require inspection.
-        transaction = nullcontext() if policy.starts_job else db.begin_nested()
+        # A worker owns this fresh authorization transaction. Never keep a
+        # connection checked out during DNS or external page downloads.
+        if release_for_web and name.startswith("web.") and policy.effect == "read":
+            db.commit()
+            transaction = nullcontext()
+        else:
+            transaction = nullcontext() if policy.starts_job else db.begin_nested()
         with transaction:
             output = jsonable_encoder(
                 registry._execute_parsed(db, live_ctx, context, tool, parsed)

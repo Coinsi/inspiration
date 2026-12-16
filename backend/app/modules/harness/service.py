@@ -337,7 +337,7 @@ def create_run(db, ctx, data):
     if data.skill_versions and {s.id for s in data.skill_versions} != set(data.skills):
         raise Conflict(msg('harness.theSelectedSkillDoesNotMatchTheFixedVersion'))
     skills = (
-        selected_versions(db, ctx.project.id, data.skill_versions)
+        selected_versions(db, ctx.project.id, data.skill_versions, actor_id=ctx.user.id)
         if data.skill_versions
         else snapshots(db, ctx, data.skills)
     )
@@ -716,6 +716,10 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         from app.modules.harness.plan_contracts import authorize_generation
 
         authorize_generation(run, pending, accepted, grant)
+        if run.context.get("automation"):
+            from app.modules.harness import autonomy
+
+            autonomy.record(run, pending, plan)
         if pending:
             if signature := pending.state.get("pending_media_plan"):
                 from app.modules.harness import outline
@@ -1182,6 +1186,8 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         run.status, run.plan, run.result = "queued", {}, {}
     if data.action != "steer":
         run.revision += 1
+    if run.context.get("automation") and data.action in {"steer", "update_limits", "retry"}:
+        run.context = {**run.context, "automation_revoked": True}
     if was_paused and run.status != "paused" and data.action not in {"resume", "cancel", "pause"}:
         run.context = {**run.context, "resume_status": run.status}
         run.status = "paused"

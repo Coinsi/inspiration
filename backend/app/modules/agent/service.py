@@ -132,7 +132,7 @@ def create(db, ctx, data):
 
         if {s.id for s in data.skill_versions} != set(data.skills):
             raise Conflict(msg('agent.theSelectedSkillDoesNotMatchTheVersionPlease'))
-        selected_skills = selected_versions(db, ctx.project.id, data.skill_versions)
+        selected_skills = selected_versions(db, ctx.project.id, data.skill_versions, actor_id=ctx.user.id)
     else:
         selected_skills = snapshots(db, ctx, data.skills)
     r = AgentRun(

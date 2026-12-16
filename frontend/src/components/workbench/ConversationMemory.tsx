@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { SelectField } from "@/components/ui/select-field";
-import type { AgentOptions, ChatRun } from "./ConversationRun";
+import type { AgentOptions, ChatRun, GenerationConsent } from "./ConversationRun";
+import { allowance } from "./Continuity";
 
 export type MemorySource = { id: string; content: string };
 type Note = {
@@ -181,7 +182,8 @@ type Runtime = {
   sandbox: { available: boolean; remaining: number };
 };
 
-export function AssistantSettings({ projectId, value, active, onChange, onClose, onMemory }: {
+export function AssistantSettings({ projectId, value, active, onChange, onClose, onMemory, consent, editConsent }: {
+  consent: GenerationConsent | null; editConsent: () => void;
   projectId: string; value: AgentOptions; active: ChatRun | null;
   onChange: (value: AgentOptions) => void; onClose: () => void; onMemory: () => void;
 }) {
@@ -191,6 +193,7 @@ export function AssistantSettings({ projectId, value, active, onChange, onClose,
     staleTime: 15000, retry: 1,
   });
   const current: AgentOptions = active ? {
+    allow_web: !!active.allow_web,
     profile: active.profile || "standard", allow_sandbox: !!active.allow_sandbox, use_memory: !!active.use_memory,
     auto_memory: !!active.auto_memory,
   } : value;
@@ -198,7 +201,8 @@ export function AssistantSettings({ projectId, value, active, onChange, onClose,
   const sandbox = status?.sandbox;
   const waiting = status?.orchestrator === "temporal" &&
     (!status.temporal_seen_at || Date.now() - Date.parse(status.temporal_seen_at) > 120000);
-  return <Modal open width={460} title={t("workbench:settingsTitle")} onClose={onClose}>
+  const permission = active ? active.automation_revoked ? null : active.automation : consent;
+  return <Modal open width={480} title={t("workbench:settingsTitle")} onClose={onClose}>
     <div className="assistant-settings">
       {active ? <p>{t("workbench:settingsCurrent")}{active.limits && <> {t("workbench:settingsUsed", { n: active.limits.actions, max: active.limits.max_total_actions })}</>}</p>
         : <p>{t("workbench:settingsNext")}</p>}
@@ -210,6 +214,19 @@ export function AssistantSettings({ projectId, value, active, onChange, onClose,
           { value: "extended", label: t("workbench:settingsExtended") },
         ]} />
       <p>{t(current.profile === "extended" ? "workbench:settingsDesc" : "workbench:settingsStandardHelp")}</p>
+      <label className="library-toggle">
+        <input type="checkbox" checked={!!current.allow_web} disabled={!!active}
+          onChange={e => onChange({...value, allow_web:e.target.checked || undefined})}/>
+        {t("workbench:continuity.web")}
+      </label>
+      <p>{t("workbench:continuity.webHint")}</p>
+      <div className="flex flex-wrap gap-3 items-center justify-between">
+        <span className="text-sm">{t("workbench:continuity.settings")}</span>
+        <Button variant="outline" size="sm" disabled={!!active} onClick={editConsent}>
+          {permission ? allowance(permission) : t("workbench:continuity.manual")}
+        </Button>
+      </div>
+      <p>{permission ? t("workbench:continuity.limitsHint") : t("workbench:continuity.manualHint")}</p>
       <label className="library-toggle">
         <input type="checkbox" checked={current.use_memory} disabled={!!active}
           onChange={e => onChange({ ...value, use_memory: e.target.checked })} />

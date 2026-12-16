@@ -228,6 +228,8 @@ def receive_locked(db, ctx, run, request_key, text, anchor=None):
         if previous
         else (run.context.get("resume_status", "queued") if run.status == "paused" else run.status),
     }
+    if run.context.get("automation"):
+        run.context = {**run.context, "automation_revoked": True}
     service.event(
         db,
         run,

@@ -20,6 +20,7 @@ import { differences, previewChanges, ReviewChanges } from "./ReviewChanges";
 import "./conversation-run.css";
 
 export type AgentOptions = {
+  allow_web?: boolean;
   profile: "standard" | "extended";
   use_memory: boolean;
   auto_memory?: boolean;
@@ -63,7 +64,11 @@ export type Review = {
   proposal?: Record<string, unknown> | null;
   edit?: { expected?: string; before?: Record<string, unknown>; after?: Record<string, unknown> } | null;
 };
-export type Decision = "revise_cut" | "approve_tool" | "reject_tool" | "approve_plan";
+export type Decision = "revise_cut" | "approve_tool" | "reject_tool" | "approve_plan" | "progress" | "revoke_automation";
+export type GenerationConsent = {
+  mode: "smart" | "continuous"; media: ("image"|"video"|"audio")[];
+  budget_points: number; max_outputs: number; used?: number;
+};
 
 type CanvasNodeQuote = {
   canvas_id: string; revision: number; node_id: string;
@@ -83,6 +88,16 @@ export type EditSettings = {
 };
 
 export type ChatRun = Partial<AgentOptions> & {
+  side_for?: string | null;
+  questions?: {task_id:string; message:string; requires_confirmation?:boolean}[];
+  direct_request?: boolean;
+  automation?: GenerationConsent | null;
+  automation_revoked?: boolean;
+  library_draft?: { kind: "prompt" | "fragment" | "skill"; title: string; description: string };
+  web_sources?: { url: string; title: string; read?: boolean; image_url?: string; retrieved_at?: string; published?: string }[];
+  matched_skills?: {id:string; revision:number; name:string}[];
+  queued_goals?: string[];
+  goals?: { outcome: string; proof: string; count: number; deferred: boolean }[];
   run_id: string;
   is_current: boolean;
   revision: number;
@@ -395,10 +410,11 @@ function EditOptions({ value, disabled, onChange }: {
 
 export function PlanDecision({ projectId, run, providers, disabled, onDecide, hidden }: {
   projectId: string; hidden?: boolean;
-  run: Pick<ChatRun, "run_id" | "status" | "plan" | "plan_estimate"> & { limits?: { budget_points?: number } };
+  run: Pick<ChatRun, "run_id" | "status" | "plan" | "plan_estimate" | "automation" | "automation_revoked"> & { limits?: { budget_points?: number } };
   providers?: ProviderConfig[]; disabled: boolean; onDecide: (budget: number, maskId?: string, assembly?: EditSettings) => void;
 }) {
-  const [value, setValue] = useState(String(run.limits?.budget_points ?? 0));
+  const consent = !run.automation_revoked && run.automation?.mode === "smart" ? run.automation : null;
+  const [value, setValue] = useState(String(consent?.budget_points ?? run.limits?.budget_points ?? 0));
   const [acceptedTiming, setAcceptedTiming] = useState<string>();
   const budget = Number(value);
   const estimate = run.plan_estimate?.status === "estimated" ? run.plan_estimate : null;
@@ -422,6 +438,8 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, hi
   const blocked = generate.length > 0 && budget === 0;
   return <div className="conversation-plan-decision">
     {review.preview}
+    {consent && budget === consent.budget_points && !updated && (suggested ?? Infinity) <= budget &&
+      <p className="plan-quote-notice">{t("workbench:continuity.remaining",{n:budget})}</p>}
     {updated && <div className="plan-quote-notice" role="alert">
       <strong>{t("workbench:runQuoteUpdated")}</strong>
       {changes.includes("price") && estimate?.previous_points &&

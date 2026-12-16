@@ -6,6 +6,8 @@ import {
   Trash2,
   Clapperboard,
   FolderOpen,
+  Store,
+  BookMarked,
   Home,
   PanelLeft,
   Plus,
@@ -219,6 +221,12 @@ export default function Projects() {
               {projects?.length ?? "—"}
             </span>
           </a>
+          <Link to="/creative" className="home-nav" onClick={() => setNavOpen(false)}>
+            <Store size={18}/>{uiText("workbench:creative.market")}
+          </Link>
+          <Link to="/creative?shelf=library" className="home-nav" onClick={() => setNavOpen(false)}>
+            <BookMarked size={18}/>{uiText("workbench:creative.library")}
+          </Link>
           <button
             className="home-nav w-full"
             onClick={() => {

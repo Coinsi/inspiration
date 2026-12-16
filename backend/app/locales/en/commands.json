@@ -1,4 +1,8 @@
 {
+  "progress": [
+    "Status", "Progress", "Show progress", "How is it going", "How's it going",
+    "How is the task going", "Any updates", "How many credits have been used"
+  ],
   "confirm": [
     "yes",
     "ok",

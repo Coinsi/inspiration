@@ -839,7 +839,7 @@ def submit(
     from app.modules.skill.service import compose as compose_skills
 
     if skill_snapshot is None:
-        prompt, used_skills = compose_skills(db, ctx.project.id, gen_in.skills, prompt)
+        prompt, used_skills = compose_skills(db, ctx.project.id, gen_in.skills, prompt, actor_id=ctx.user.id)
     else:
         from app.modules.skill.service import compose_documents
 

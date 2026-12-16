@@ -6,6 +6,8 @@ import { createPortal } from "react-dom";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, Check, CornerDownLeft, Loader2, Search, X } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
+import { creativeDetail, creativeText, recordEditionUse, type Page as LibraryPage } from "@/lib/creative";
+import { Link } from "react-router-dom";
 import { message as t } from "@/lib/localization";
 import type { SkillUse } from "@/lib/skills";
 import { FileIcon } from "./ConversationLibrary";
@@ -34,25 +36,43 @@ export function useComposerCommands(options: Options) {
   const [search, setSearch] = useState("");
   const [index, setIndex] = useState(0);
   const [issue, setIssue] = useState("");
+  const [origin, setOrigin] = useState<"all"|"project"|"library"|"market">("all");
   const [loading, setLoading] = useState(false);
   const open = !!trigger && allowed;
   const term = trigger?.search.trim() || "";
   const pending = term !== search;
   const list = useInfiniteQuery({
-    queryKey: ["composer-commands", projectId, kind, search],
+    queryKey: ["composer-commands", projectId, kind, search, origin],
     enabled: open && !pending, initialPageParam: 0, staleTime: 12000, retry: 1,
-    queryFn: ({ pageParam, signal }) => {
+    queryFn: async ({ pageParam, signal }) => {
       const p = new URLSearchParams({ search, offset: String(pageParam) });
       if (kind) p.set("kind", kind);
-      return api.get<Page>("/projects/" + projectId + "/production/commands?" + p, { signal });
+      const bucket = origin === "market" ? "market" : "library";
+      const query = new URLSearchParams({shelf:bucket, q:search, covers:"false", limit:"24", offset:String(pageParam)});
+      if (kind) query.set("kind",kind);
+      const [project,personal] = await Promise.all([
+        origin==="all" || origin==="project" ? api.get<Page>("/projects/" + projectId + "/production/commands?" + p, {signal}) : null,
+        origin==="project" || (origin==="all" && pageParam>0) ? null :
+          api.get<LibraryPage>("/creative?"+query,{signal}).catch(e=>{if(origin!=="all")throw e;return null;}),
+      ]);
+      const extras:ComposerCommand[] = (personal?.items||[]).map(item=>({
+        kind:item.kind,id:item.id,name:item.title,description:item.description,revision:item.revision,
+        updated_at:item.updated_at,origin:bucket,
+      }));
+      // In the combined list show a compact recent shelf first. Dedicated
+      // shelves page independently without skewing the project cursor.
+      const own=origin==="all"?extras.slice(0,6):extras;
+      const take=project?project.items.length:own.length;
+      return {items:[...own,...(project?.items||[])],more:project?.more??personal?.more??false,take};
     },
-    getNextPageParam: (page, _, offset) => page.more && page.items.length ? offset + page.items.length : undefined,
+    getNextPageParam: (page, _, offset) => page.more && page.take ? offset + page.take : undefined,
   });
   const rows = !open || pending ? [] : list.data?.pages.flatMap(item => item.items) || [];
   function close() {
     controller.current?.abort();
     controller.current = null;
     setTrigger(null);
+    setOrigin("all");
     setIssue("");
     setKind("");
     setIndex(0);
@@ -156,7 +176,12 @@ export function useComposerCommands(options: Options) {
     setIssue("");
     try {
       let text = "";
-      if (item.kind !== "skill") {
+      if (item.origin) {
+        setLoading(true);
+        const info=await creativeDetail({id:item.id,revision:item.revision!},false,request.signal);
+        if (request.signal.aborted) return;
+        if (info.kind!=="skill") text=creativeText(info);
+      } else if (item.kind !== "skill") {
         setLoading(true);
         const params = new URLSearchParams({ expected_updated_at: item.updated_at, limit: "12000" });
         const detail = await api.get<{ item: { content?: string; next_offset?: number | null } }>(
@@ -175,6 +200,7 @@ export function useComposerCommands(options: Options) {
         return;
       }
       if (item.kind === "skill") options.addSkill({ id: item.id, name: item.name, revision: item.revision! });
+      if (item.origin) recordEditionUse({id:item.id,revision:item.revision!});
       placement.current = inserted;
       options.setDraft(inserted.text);
       close();
@@ -229,6 +255,14 @@ export function useComposerCommands(options: Options) {
           }} />
       </label>}
       <div className="commands-filters">
+        {(["all","project","library","market"] as const).map(key=><button key={key} type="button"
+          onMouseDown={e=>e.preventDefault()} aria-pressed={origin===key} disabled={loading}
+          onClick={()=>{setOrigin(key);setIssue("");setIndex(0);(trigger.button ? filter : input).current?.focus();}}>
+          {t("workbench:creative."+ (key==="library"?"short":key))}</button>)}
+        <Link className="ml-auto text-xs text-muted-foreground" to={"/creative?project="+projectId}
+          onMouseDown={e=>e.preventDefault()}>{t("workbench:creative.open")}</Link>
+      </div>
+      <div className="commands-filters">
         {categories.map(key => <button key={key} type="button" aria-pressed={kind === key}
           onMouseDown={e => e.preventDefault()} disabled={loading}
           onClick={() => { setKind(key); setIssue(""); setIndex(0); (trigger.button ? filter : input).current?.focus(); }}>
@@ -249,7 +283,7 @@ export function useComposerCommands(options: Options) {
           <FileIcon kind={item.kind} size={18} />
           <span><bdi>{item.name}</bdi>{item.description && <small>{item.description}</small>}</span>
           {item.kind === "skill" && skills.some(s => s.id === item.id)
-            ? <Check size={16} /> : <small>{t("workbench:library." + item.kind)}</small>}
+            ? <Check size={16} /> : <small>{item.origin && t("workbench:creative."+(item.origin==="library"?"my":"market"))+" · "}{t("workbench:library." + item.kind)}</small>}
         </button>)}
       </div>
       {list.isError && !pending && <button className="commands-note" type="button" onClick={() => void list.refetch()}>

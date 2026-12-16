@@ -135,7 +135,7 @@ def tool_context(run, grants=None, *, task=None):
         files = [*files, *sources]
     return ToolContext(
         scope=effective,
-        skill_snapshot=run.context.get("skills", []),
+        skill_snapshot=run.context.get("skills", []) or run.context.get("optional_skills", []),
         work_id=run.work_id,
         input_context={
             "conversation_id": str(run.conversation_id) if run.conversation_id else None,
@@ -143,6 +143,7 @@ def tool_context(run, grants=None, *, task=None):
             file_pins.READS: (getattr(task, "state", None) or {}).get(file_pins.READS, {}),
             "narrowed_scope": bool(root_scope and effective != root_scope),
             "use_memory": bool(run.conversation_id and run.context.get("use_memory")),
+            "allow_web": bool(run.conversation_id and run.context.get("allow_web")),
             "allow_sandbox": bool(run.conversation_id and run.context.get("allow_sandbox")),
         },
     )

@@ -10,6 +10,8 @@ import { useMobileViewport } from "@/lib/useMobileViewport";
 const Login = lazy(() => import("@/pages/Login"));
 const GoogleAuthComplete = lazy(() => import("@/pages/GoogleAuthComplete"));
 const Projects = lazy(() => import("@/pages/Projects"));
+const Creative = lazy(() => import("@/pages/Creative"));
+const CreativeLink = lazy(() => import("@/pages/Creative").then(m => ({default: m.CreativeLink})));
 const Landing = lazy(() => import("@/pages/Landing"));
 const ClientAuthorization = lazy(() => import("@/pages/ClientAuthorization"));
 const AgentConsent = lazy(() => import("@/pages/AgentConsent"));
@@ -127,6 +129,7 @@ export default function App() {
         <Route path="/" element={<Landing />} />
         <Route path="/for-agents/:slug?" element={<ForAgents />} />
         <Route path="/download" element={<Download />} />
+        <Route path="/creative/link" element={<CreativeLink />} />
         <Route path="/blog" element={<Blog />} />
         <Route path="/blog/:slug" element={<BlogArticle />} />
         <Route element={<AuthLayout />}>
@@ -143,6 +146,7 @@ export default function App() {
             <Route path="agents" element={<AdminTasks agents />} />
             <Route path="cases" element={<AdminCases />} />
             <Route path="announcements" element={<AdminAnnouncements />} />
+            <Route path="creative" element={<Creative admin />} />
             <Route path="channels" element={<AdminChannels />} />
             <Route path="trends" element={<AdminTrends />} />
             <Route path="projects" element={<AdminProjects />} />
@@ -155,6 +159,7 @@ export default function App() {
             <Route path="blog/:postId" element={<BlogAdmin />} />
           </Route>
           <Route path="/projects" element={<Projects />} />
+          <Route path="/creative" element={<Creative />} />
           <Route path="/oauth/consent" element={<ClientAuthorization consent />} />
           <Route path="/account/connections" element={<ClientAuthorization />} />
           <Route path="/projects/:projectId/agent-consent" element={<AgentConsent />} />

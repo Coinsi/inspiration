@@ -108,6 +108,7 @@ def compile_plan(db, ctx, context, args):
         db,
         ctx.project.id,
         [r.skills if r.request_type != "audio" else [] for r in requests],
+        actor_id=ctx.user.id,
     )
     tasks, quotes, bindings = [], {}, {}
     offset = 0

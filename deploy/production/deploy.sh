@@ -38,7 +38,9 @@ if [[ -f images.tar.gz ]]; then
 else
     docker image inspect "${API_IMAGE:-inspiration-api:$release}" "${WEB_IMAGE:-inspiration-web:$release}" inspiration-minio:source-7aac2a2c5b7c >/dev/null
 fi
-"${compose[@]}" up -d --wait postgres redis minio
+# Pull and health-check search before touching any application worker or schema.
+previous_search=$("${compose[@]}" ps -q search)
+"${compose[@]}" up -d --wait --wait-timeout 150 postgres redis minio search
 mkdir -p "$root/backups"
 previous=$(readlink -f "$root/current" 2>/dev/null || true)
 backend_changed=true
@@ -88,6 +90,29 @@ if [[ "$schema_changed" == true ]]; then
 fi
 "${compose[@]}" "${profile[@]}" up -d --wait --wait-timeout 240
 "${compose[@]}" exec -T api python -c "from app.core.crypto import encrypt,decrypt; assert decrypt(encrypt('deployment-check')) == 'deployment-check'"
+if [[ "$previous_search" != "$("${compose[@]}" ps -q search)" ]]; then
+    # Test from the actual API network, once per search service revision. Use
+    # public sample terms only, no user input, model calls or paid providers.
+    "${compose[@]}" exec -T api python - <<'PY'
+from sqlalchemy import func, select
+from app.adapters.public_web import search
+from app.core.config import settings
+from app.core.database import SessionLocal
+from app.models.creative import Resource
+with SessionLocal() as session:
+    count = session.scalar(select(func.count()).select_from(Resource).where(Resource.official))
+    print("Creative catalogue ready, official entries:", count)
+if (settings.web_research_enabled and not settings.web_brave_api_key
+        and settings.web_search_endpoint == "http://search:8080/search"):
+    for kind, query in (("web", "Python programming"), ("image", "唐代山水画")):
+        try:
+            _, hits = search(query, kind == "image", 3)
+            print("Public search sample", kind, "sources:", len(hits))
+        except Exception as exc:
+            # Upstream availability must not roll back an otherwise healthy app.
+            print("Public search sample unavailable:", kind, type(exc).__name__)
+PY
+fi
 ln -sfn "$release_dir" "$root/current"
 printf '%s\n' "$release" > "$root/current-release"
 "${compose[@]}" "${profile[@]}" ps

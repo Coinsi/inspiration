@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     # 应用
     app_name: str = "Inspiration"
     app_env: str = "dev"
+    # Explicit user opt-in per conversation. No browser cookies or model keys.
+    web_research_enabled: bool = True
+    web_brave_api_key: str = Field(default="", repr=False)
+    web_search_endpoint: str = ""  # Optional HTTPS SearXNG JSON endpoint.
     secret_key: str = "dev-secret-change-me"
     access_token_expire_minutes: int = 720
     jwt_algorithm: str = "HS256"

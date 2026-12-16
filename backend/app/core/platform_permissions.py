@@ -18,7 +18,7 @@ class ConsolePrivacyMiddleware:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send):
         if scope["type"] != "http" or not scope["path"].startswith(
-            ("/api/v1/admin/", "/api/v1/announcements")
+            ("/api/v1/admin/", "/api/v1/announcements", "/api/v1/creative")
         ):
             return await self.app(scope, receive, send)
 

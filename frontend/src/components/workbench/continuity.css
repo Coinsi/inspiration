@@ -1,0 +1,44 @@
+.continuity-settings { display:grid; gap:14px; font-size:14px; }
+.continuity-settings > label[data-selected] { display:flex; align-items:flex-start; gap:12px; border:1px solid hsl(var(--border)); border-radius:12px; padding:14px; cursor:pointer; }
+.continuity-settings > label[data-selected=true] { border-color:hsl(var(--accent)/.65); background:hsl(var(--accent)/.06); }
+.continuity-settings input[type=radio] { margin-top:4px; accent-color:hsl(var(--accent)); }
+.continuity-settings label.library-toggle { display:inline-flex; align-items:center; gap:8px; cursor:pointer; font-weight:400; }
+.continuity-settings label.library-toggle input { width:16px; height:16px; accent-color:hsl(var(--accent)); }
+.continuity-settings > label[data-selected]:focus-within { outline:2px solid hsl(var(--accent)); outline-offset:2px; }
+.continuity-settings label:has(input[type=number]) { color:hsl(var(--muted)); font-weight:500; }
+.continuity-settings label input[type=number] { color:hsl(var(--fg)); font-variant-numeric:tabular-nums; }
+@media(max-width:560px) {
+  .continuity-settings { gap:12px; }
+  .continuity-settings > label[data-selected] { padding:12px; }
+  .continuity-settings > :last-child { position:sticky; bottom:0; padding-block:8px; background:hsl(var(--card)); }
+}
+.continuity-settings small { display:block; color:hsl(var(--muted)); line-height:1.65; font-size:13px; }
+.continuity-settings label b { font-weight:600; display:block; margin-bottom:5px; }
+.continuity-settings label input[type=number] { margin-top:6px; }
+.continuity-bar,.continuity-bar button,.continuity-authorized,.continuity-proof summary,.continuity-links a { display:flex; align-items:center; }
+.continuity-bar { gap:6px; flex-wrap:wrap; padding:0 2px 8px; font-size:12px; color:hsl(var(--muted)); }
+.continuity-bar > button,.continuity-authorized { border-radius:9px; background:hsl(var(--elevated)/.55); }
+.continuity-bar button { gap:6px; min-height:30px; padding:4px 9px; color:hsl(var(--fg)); font-size:12px; }
+.continuity-bar button:hover { background:hsl(var(--elevated)); border-radius:9px; }
+.continuity-bar button:disabled { opacity:.6; }
+.conversation-tool.continuity-web-tool[aria-pressed=true] { background:hsl(var(--accent)/.12); color:hsl(var(--accent)); }
+.continuity-bar > div:not(.continuity-authorized) { width:auto; max-width:100%; }
+.continuity-bar [role=combobox] { min-height:30px; height:30px; }
+.continuity-authorized { background:hsl(var(--success)/.1); }
+.continuity-authorized button { color:hsl(var(--success)); }
+.continuity-authorized button + button { padding-left:5px; }
+.continuity-proof { width:100%; margin:10px 0; display:grid; gap:6px; color:hsl(var(--muted)); font-size:13px; }
+.continuity-proof details { min-width:0; }
+.continuity-proof summary { width:fit-content; cursor:pointer; gap:6px; padding:4px 0; }
+.continuity-proof summary::after { content:""; width:6px; height:6px; border-right:1.3px solid currentColor; border-bottom:1.3px solid currentColor; transform:rotate(-45deg); margin:0 3px; }
+.continuity-proof details[open] summary::after { transform:rotate(45deg); }
+.continuity-proof summary:hover,.continuity-links b { color:hsl(var(--fg)); }
+.continuity-proof li { list-style:decimal inside; padding:4px 8px; overflow-wrap:anywhere; }
+.continuity-links { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,246px),1fr)); gap:8px; margin:8px 0; max-height:300px; overflow:auto; }
+.continuity-source { display:flex; flex-direction:column; min-width:0; border:1px solid hsl(var(--border)); border-radius:12px; }
+.continuity-links a { flex:1; min-width:0; gap:9px; padding:11px 12px; border-radius:12px; }
+.continuity-links .continuity-original { flex:0; justify-content:flex-end; padding:6px 12px; border-top:1px solid hsl(var(--border)); border-radius:0 0 12px 12px; font-size:12px; color:hsl(var(--accent)); }
+.continuity-links a:hover { background:hsl(var(--elevated)/.4); border-color:hsl(var(--border-strong)); }
+.continuity-links a span { min-width:0; flex:1; }
+.continuity-links a b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
+.continuity-links small { font-size:11px; overflow-wrap:anywhere; }

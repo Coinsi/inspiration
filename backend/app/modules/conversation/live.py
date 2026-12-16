@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import time
+import uuid
 from dataclasses import dataclass, field
 
 from fastapi.encoders import jsonable_encoder
@@ -33,6 +34,7 @@ class StreamState:
     watches: dict = field(default_factory=dict)
     versions: tuple | None = None
     resync_at: float = 0
+    anchor: uuid.UUID | None = None
 
 
 def _encode(value):
@@ -50,6 +52,7 @@ def _changes(db, conversation, state, stamp):
     if reset:
         state.watches.clear()
         data = service.conversation_detail(db, conversation, watches=state.watches)
+        state.anchor = data.get("live_anchor")
         items = data.pop("messages")
         state.messages.clear()
     else:
@@ -100,7 +103,7 @@ def _changes(db, conversation, state, stamp):
     return _encode({**jsonable_encoder(data), "messages": payload})
 
 
-def _probe(db, credentials, project_id, conversation_id, keys=None):
+def _probe(db, credentials, project_id, conversation_id, keys=None, anchor=None):
     """Authorize and version a bounded window in one read, including idle polls."""
     user_id, payload = verified_identity(credentials)
     page = (
@@ -109,8 +112,14 @@ def _probe(db, credentials, project_id, conversation_id, keys=None):
         .correlate(Conversation)
         .order_by(ConversationMessage.ordinal.desc())
         .limit(service.PAGE_SIZE)
-        .subquery()
     )
+    if anchor:
+        page = page.union(
+            select(ConversationMessage.id, ConversationMessage.updated_at, ConversationMessage.ordinal)
+            .where(ConversationMessage.conversation_id == Conversation.id, ConversationMessage.id == anchor)
+            .correlate(Conversation)
+        )
+    page = page.subquery()
     order = page.c.ordinal.desc()
     stamp = select(
         func.array_agg(aggregate_order_by(page.c.id, order)).label("ids"),
@@ -159,7 +168,8 @@ def snapshot(credentials, project_id, conversation_id, state=None):
         keys = None
         if state and state.updates and now >= state.refresh_at:
             keys = live_sources.sources(state.watches, state.messages)
-        conversation, stamp, checks = _probe(db, credentials, project_id, conversation_id, keys)
+        conversation, stamp, checks = _probe(db, credentials, project_id, conversation_id, keys,
+                                              state.anchor if state else None)
         if state is not None:
             # Worker writes invalidate immediately. Standalone job changes may
             # not touch a message, so force periodic active projections.
@@ -186,6 +196,7 @@ def snapshot(credentials, project_id, conversation_id, state=None):
             state.stamp = stamp
         value = service.conversation_detail(db, conversation)
         if state is not None:
+            state.anchor = value.get("live_anchor")
             # Idle tabs do not need a full authorization and history probe twice
             # a second. Pending replies retain low latency while streaming.
             busy = any(

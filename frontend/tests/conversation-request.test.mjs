@@ -10,6 +10,28 @@ const output = new URL('request.mjs', cache);
 await build({ entryPoints: [fileURLToPath(new URL('../src/components/workbench/conversationRequest.ts', import.meta.url))], outfile: fileURLToPath(output), platform: 'node', format: 'esm' });
 const { createConversationControls, prepareConversationRequest } = await import(output.href);
 
+test('automation is replayed exactly across an acknowledgement race, never added to a side turn', () => {
+  const base = { content: '继续下一批', media: null, production: null };
+  const automation = { mode: 'continuous', media: ['image'], budget_points: 100, max_outputs: 2 };
+  const fresh = { ...base, automation };
+  const active = { ...base, production: { run_id: 'main', action: 'interact', expected_revision: 7 } };
+  const first = prepareConversationRequest(fresh, null);
+  assert.deepEqual(prepareConversationRequest(active, first.request), first);
+  const side = prepareConversationRequest(active, null);
+  assert.deepEqual(prepareConversationRequest(fresh, side.request), side);
+  const adjusted = { ...fresh, automation: { ...automation, budget_points: 10 } };
+  assert.notEqual(prepareConversationRequest(adjusted, first.request).request.key, first.request.key);
+});
+
+test('asking, adjusting and appending the same text are different actions', () => {
+  const send = action => ({ content: '换成夜景', production: { run_id: 'main', action, expected_revision: 7 } });
+  const first = prepareConversationRequest(send('ask'), null);
+  for (const action of ['interact', 'append', 'guidance', 'respond']) {
+    assert.notEqual(prepareConversationRequest(send(action), first.request).request.key, first.request.key);
+  }
+  assert.deepEqual(prepareConversationRequest(send('ask'), first.request), first);
+});
+
 test('lost-response retry keeps its original body and key across live run revision changes', () => {
   const body = { content: '悬疑一些', media: null, production: { run_id: 'run', action: 'respond', expected_revision: 4 } };
   const sent = prepareConversationRequest(body, null);

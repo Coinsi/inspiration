@@ -17,9 +17,22 @@ READS = {
 INSTRUCTIONS = """
 仅当输入中有顶层 turn_intent 时适用以下规则。auto 表示尚未判断，否则沿用已选的本轮交付类型。
 先理解用户这一次要拿到什么，区分远期目标和眼前交付。以最新要求、否定、条件、上下文为准。
-在本次 JSON 动作的 kind 之后附上顶层 intent（不要放在 arguments 中），不需要额外解释或额外调用。
+遇到多目标、条件或前后依赖，把本轮多个成果按顺序放在首个 JSON 动作的顶层 goals 数组。不要增加一次分类调用。
+每项 outcome 写具体结果；proof 是可验收的凭据类型 text（任意文字）、source（要求联网核查）、project（已保存）、
+quote（明确要报价）、image、video 或 audio（实际文件），多份文件用 count；等用户决定或将来再做的用 deferred:true。
+如“查公开资料、给我两张海报，先别做视频”，goals=[{"outcome":"查公开来源","proof":"source"},
+{"outcome":"海报","proof":"image","count":2},{"outcome":"后续视频","proof":"video","deferred":true}]。
+只执行当前目标，中间素材不计作交付。能独立出图、视频等时合并到同一 media.plan，按依赖顺序推进其余目标。
+组内每个当前目标都要有结果，最终消息逐一回应，资料和模型不能替用户追加授权。有 goals 时可省略 intent。
+需要联网核查和制作时先取得网络资料。没有可靠来源时，停止依赖它的制作并请用户补充信息。
+同时要求报价和实际生成时须先通过 media.quote 或 media.estimate 取得报价，再按创作目标和授权处理。
+简单单项任务在 JSON 动作的 kind 之后附上顶层 intent（不要放在 arguments 中），不需要额外解释或额外调用。
 answer 是讨论、分析、回答原文问题。draft 是交付文字，如提示词、脚本、创意或方案。
 project 是实际修改、保存项目内容等操作，保留原有审阅步骤。提出澄清问题时可以省略 intent。
+若用户想提炼为可复用技能、提示词或片段，在 finish 中附
+library_draft={"kind":"skill","title":"短标题","description":"适用范围"}，kind 也可为 prompt 或 fragment。
+message 只放可复用正文。去除私密信息与项目专属设定，保留可替换的输入、步骤和验收标准。
+这是供用户审阅的个人草稿，不要调用项目写入工具，不得声称已保存、启用或发布。
 “想做立绘，先给我提示词看看”“确认后再出图”交付 draft。可先查原文，区分原著依据和创作补充，
 最终直接给可复制的文本，如 {"kind":"finish","intent":"draft","message":"…"}。不提交媒体计划。
 仅问费用是 quote，只查价。仅当现在就要制作文件（如“就用第二版，画出来”），
@@ -31,7 +44,8 @@ intent 不授予执行权限。未经工具验证不得称已生成、已交付�
 
 def _root(run, task):
     return (
-        run.conversation_id and task.key == "coordinator" and task.kind == "agent"
+        run.conversation_id and (task.key == "coordinator" or task.state.get("appended"))
+        and task.kind == "agent" and not run.context.get("side_for")
         and not task.parent_id and not run.context.get("direct_request")
         and not run.context.get("request", {}).get("plan")
         and not task.specification.get("quality_requirements")
@@ -62,6 +76,26 @@ def _requirements(medium):
     return result
 
 
+def required(state, proofs):
+    return [g for g in state.get("goals", []) if not g.get("deferred") and g["proof"] in proofs]
+
+
+def missing_proof(state, verified):
+    from collections import Counter
+
+    needed, available = Counter(), Counter(v.get("kind") for v in verified)
+    for item in required(state, MEDIA):
+        needed[item["proof"]] += item["count"]
+    if needed - available:
+        return "harness.mediaProofRequired"
+    if required(state, {"quote"}) and not state.get("media_quote"):
+        return "harness.quoteOnly"
+    if required(state, {"project"}) and not state.get("saved_resources"):
+        return "harness.projectProof"
+    if required(state, {"source"}) and not state.get("web_sources"):
+        return "harness.sourceProof"
+
+
 def bind_plan(run, task, state, plan):
     """A checked proposal fixes the contract. Neither later prose nor a new hint can lower it."""
     if not active(run, task) or task.specification.get("expected_output") != "reply":
@@ -77,10 +111,19 @@ def bind_plan(run, task, state, plan):
         return
     if outline and outline[-1] == "media.export_timeline":
         media = {"video"}
+    goals = {g["proof"] for g in required(state, MEDIA)}
+    if state.get("goals") and (not goals or (not outline and not media <= goals)):
+        return "harness.intentMismatch"
+    if required(state, {"source"}) and not state.get("web_sources"):
+        return "harness.sourceProof"
+    if required(state, {"quote"}) and not state.get("media_quote"):
+        return "harness.quoteBeforePlan"
     requested = state.get("turn_intent")
     if requested in {"answer", "draft", "quote"} or requested in MEDIA - media:
         return "harness.intentMismatch"
-    medium = requested if requested in MEDIA else next(iter(media)) if len(media) == 1 else None
+    medium = (next(iter(goals)) if len(goals) == 1 else None) if goals else (
+        requested if requested in MEDIA else next(iter(media)) if len(media) == 1 else None
+    )
     task.specification = {
         **task.specification, "expected_output": "artifact",
         "output_requirements": _requirements(medium),
@@ -107,11 +150,32 @@ def observe(run, task, state, action):
     if not deciding(run, task):
         return
     previous = state.get("turn_intent")
+    if isinstance(action, schemas.QuestionAction):
+        return
+    if getattr(action, "goals", None):
+        proposed = [g.model_dump() for g in action.goals]
+        if state.get("goals") and state["goals"] != proposed:
+            return "harness.intentMismatch"
+        current = {g["proof"] for g in proposed if not g["deferred"]}
+        if (not current or (previous in MEDIA and previous not in current)
+                or (previous in {"answer", "draft", "quote"} and current & MEDIA)):
+            return "harness.intentMismatch"
+        state["goals"] = proposed
     intent = getattr(action, "intent", None) or previous
+    if state.get("goals"):
+        media = {g["proof"] for g in required(state, MEDIA)}
+        if intent in MEDIA - media:
+            return "harness.intentMismatch"
+        if not previous:
+            intent = (next(iter(media)) if len(media) == 1 else
+                      "project" if media or required(state, {"project"}) else
+                      "quote" if required(state, {"quote"}) else "answer")
+        else:
+            intent = previous
+        if isinstance(action, schemas.FinishAction) and media:
+            return "harness.mediaProofRequired"
     if not intent and isinstance(action, schemas.ToolAction) and action.tool == "media.quote":
         intent = "quote"
-    if isinstance(action, schemas.QuestionAction):
-        return  # let the user resolve the ambiguity
     if previous and intent != previous:
         return "harness.intentMismatch"
     if isinstance(action, schemas.FinishAction):

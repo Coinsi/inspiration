@@ -19,9 +19,12 @@ export function prepareConversationRequest<T extends { production: unknown; agen
           ? { ...production, expected_revision: undefined, expected_event_sequence: undefined,
               start_if_completed: undefined } : null;
         if (changedPhase || (production && typeof production === "object" &&
-            "action" in production && production.action === "respond")) {
+            "action" in production && (production.action === "respond" || production.action === "interact"))) {
           return JSON.stringify({
             ...request, model_provider: undefined, skills: undefined, scope: undefined,
+            // The composer only includes standing consent on a new turn.
+            // Replaying after an SSE phase change must not submit a side turn.
+            ...(changedPhase ? { automation: undefined } : {}),
             production: target,
           });
         }

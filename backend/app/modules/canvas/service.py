@@ -405,7 +405,7 @@ def prepare_run(db, ctx, c, data):
                         msg("canvas.selectAModelForTheCanvasNodeOrConfigure")
                     )
             choices[node["id"]] = [SkillUse(**s) for s in generation.get("skills", [])]
-    batches = version_batches(db, ctx.project.id, choices.values())
+    batches = version_batches(db, ctx.project.id, choices.values(), actor_id=ctx.user.id)
     skill_snapshots = dict(zip(choices, batches, strict=True))
     for items in skill_snapshots.values():
         compose_documents(items, "")

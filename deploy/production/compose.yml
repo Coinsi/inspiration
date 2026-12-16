@@ -12,6 +12,7 @@ x-app: &app
   environment:
     DATABASE_URL: postgresql+psycopg://inspiration:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/inspiration
     REDIS_URL: redis://redis:6379/0
+    WEB_SEARCH_ENDPOINT: ${WEB_SEARCH_ENDPOINT:-http://search:8080/search}
   volumes:
     - app-data:/data
   restart: unless-stopped
@@ -20,6 +21,45 @@ x-app: &app
   logging: *logging
 
 services:
+  search:
+    # Internal JSON endpoint. Never inherit the app env file, credentials or media.
+    image: ghcr.io/searxng/searxng@sha256:2c7656ab9a5f6d50783c9345174d126c070de859ac784045b603b90db7effcd0
+    restart: unless-stopped
+    mem_limit: 300m
+    cpus: 0.65
+    pids_limit: 150
+    # Engine warnings can contain the complete search URL and query.
+    logging: {driver: "none"}
+    environment:
+      GRANIAN_WORKERS: "1"
+      SEARCH_CONFIG: |
+        use_default_settings:
+          engines:
+            keep_only: [bing, bing images, duckduckgo, brave, brave.images, google, google images, yahoo, wikipedia, baidu images, wikicommons.images, flickr]
+        server:
+          limiter: false
+          public_instance: false
+          image_proxy: false
+        search:
+          formats: [html, json]
+          safe_search: 2
+        outgoing:
+          request_timeout: 5.0
+          max_request_timeout: 7.0
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        printf '%s\n' "$$SEARCH_CONFIG" > /etc/searxng/settings.yml
+        export SEARXNG_SECRET=$$(head -c 32 /dev/urandom | base64)
+        exec /usr/local/searxng/entrypoint.sh
+    healthcheck:
+      test: [CMD, wget, -q, -T, "4", -O, /dev/null, "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 20s
+
   postgres:
     image: pgvector/pgvector:pg16
     environment:

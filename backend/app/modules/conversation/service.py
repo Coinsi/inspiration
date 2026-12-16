@@ -1,6 +1,7 @@
 """Ownership, ordering and history are business rules, independent of execution."""
 
 import json
+import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -282,7 +283,27 @@ def detail(db, ctx, conversation_id, before=None):
 
 def conversation_detail(db, c, before=None, *, watches=None):
     messages, more = _page(db, c, before, watches=watches)
-    return {**summary(c), "messages": [message_out(m) for m in messages], "has_older": more}
+    result = {**summary(c), "has_older": more}
+    if more and before is None:
+        # Long-running work can outlive the most recent page of side questions.
+        # Resolve at most one producer by its indexed execution ID. Never expand
+        # the history fed to the model or replace the page's real cursor.
+        last = next((m for m in reversed(messages) if m.role == "assistant"), None)
+        props = (last.context or {}) if last else {}
+        parent = props.get("progress_for") or (props.get("production") or {}).get("side_for")
+        if parent and not any(str(m.execution_id) == parent for m in messages):
+            m = ConversationMessage
+            row = db.execute(select(m.__table__).where(
+                m.conversation_id == c.id, m.role == "assistant",
+                m.execution_kind == "production", m.execution_id == uuid.UUID(str(parent)),
+                m.status.in_(ACTIVE), m.ordinal < messages[0].ordinal,
+            ).order_by(m.ordinal.desc()).limit(1)).mappings().first()
+            if row:
+                anchor, = _project_rows(db, c, [row], watches=watches)
+                if anchor.status in ACTIVE:
+                    messages.insert(0, anchor)
+                    result["live_anchor"] = anchor.id
+    return {**result, "messages": [message_out(m) for m in messages]}
 
 
 def _receipt_key(run_id, key, item):
@@ -407,6 +428,7 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=
             "mode": data.mode,
             "file_requests": [ref.model_dump(mode="json") for ref in data.project_files] or None,
             "agent_options": data.agent_options.model_dump() if data.agent_options else None,
+            "automation": data.automation.model_dump() if data.automation else None,
             "model_provider": data.model_provider,
             "scope": [item.model_dump(mode="json") for item in data.scope],
             "skills": [item.model_dump(mode="json") for item in data.skills],
@@ -507,9 +529,11 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=
     }
     if data.agent_options:
         user.context["agent_options"] = data.agent_options.model_dump()
+    if data.automation:
+        user.context["automation"] = data.automation.model_dump()
     if retry_message_id:
         user.context["retry_message_id"] = str(retry_message_id)
-    elif reply.execution_kind == production.KIND:
+    elif reply.execution_kind == production.KIND and not reply.context.get("production", {}).get("side_for"):
         from app.modules.harness.memory_capture import capture
 
         if suggestion := capture(db, ctx, c, user, data):

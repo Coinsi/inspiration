@@ -1,4 +1,5 @@
 import { useI18n } from "@/lib/i18n";
+import { SaveCreative } from "@/components/CreativeEditor";
 import { message as uiText, currentLanguage } from "@/lib/localization";
 import { EffectCover, EffectCoverEditor } from "@/components/EffectCover";
 import { StudioSelect } from "@/components/ui/studio-select";
@@ -380,6 +381,7 @@ function SkillWorkspace({
           <p>{uiText("tasks:manageProjectSkillsOrChooseTheCreativeApproachSuitable")}</p>
         </div>
         <div className="knowledge-create-actions">
+          <Link to={"/creative?shelf=library&project="+projectId} className="text-sm hover:underline">{uiText("workbench:creative.library")}</Link>
           <Button variant="ghost" size="sm" className="knowledge-install-action"
             title={uiText("tasks:installationSkills")} aria-label={uiText("tasks:installationSkills")}
             disabled={busy || !canEdit} onClick={() => setInstallOpen(true)}>
@@ -1109,6 +1111,9 @@ function SkillWorkspace({
                     : uiText("tasks:fillInTheNameApplicableTasksAndMethodsThen")}
               </span>
               <div className="flex flex-wrap gap-2">
+                <SaveCreative kind="skill" value={{title:draft.name,description:draft.description,
+                  body:draft.instructions,category:draft.category,files:draft.files,required_tools:draft.required_tools,
+                  cover_image:draft.cover_image}}/>
                 <Button
                   disabled={
                     busy ||

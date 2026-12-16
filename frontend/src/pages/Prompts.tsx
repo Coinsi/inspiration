@@ -4,7 +4,7 @@ import { EffectCoverEditor } from "@/components/EffectCover";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -150,7 +150,9 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
         listHeader={
           <header className="prompt-library-heading">
             <h1 className="text-2xl font-semibold">{uiText("models:promptLibraryPrompts")}</h1>
-            <p className="text-sm text-muted-foreground">{uiText("models:saveUsefulExpressionsSoThatTheNextCreationWill")}</p>
+            <p className="text-sm text-muted-foreground">{uiText("models:saveUsefulExpressionsSoThatTheNextCreationWill")}{" "}
+              <Link className="underline underline-offset-4" to={"/creative?shelf=library&project="+projectId}>{uiText("workbench:creative.library")}</Link>
+            </p>
             <Button size="sm" onClick={() => open("new")}>
               <Plus size={16} />{uiText("prompts.new")}</Button>
           </header>

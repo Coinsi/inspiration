@@ -154,7 +154,7 @@ def import_catalogue(db, ctx, data):
     return {"id": batch.id, "asset_ids": ids, "source": data.source}
 
 
-def version_batches(db, project_id, groups):
+def version_batches(db, project_id, groups, *, actor_id=None):
     """Resolve selected immutable versions once for a whole canvas or conversation."""
     groups = list(groups)
     keys = set()
@@ -177,6 +177,10 @@ def version_batches(db, project_id, groups):
             )
         )
     }
+    if actor_id and len(versions) != len(keys):
+        from app.modules.creative.queries import skill_versions
+
+        versions.update(skill_versions(db, actor_id, keys - versions.keys()))
     if len(versions) != len(keys):
         # Resolve "unknown skill" vs "unknown revision" only on invalid input.
         known = set(db.scalars(select(skill.id).where(
@@ -196,13 +200,13 @@ def version_batches(db, project_id, groups):
     ]
 
 
-def selected_versions(db, project_id, selected):
+def selected_versions(db, project_id, selected, *, actor_id=None):
     """Resolve explicit immutable versions; never silently swap a user's selected skill."""
-    return version_batches(db, project_id, [selected])[0]
+    return version_batches(db, project_id, [selected], actor_id=actor_id)[0]
 
 
-def compose(db, project_id, selected, prompt):
-    return compose_documents(selected_versions(db, project_id, selected), prompt)
+def compose(db, project_id, selected, prompt, *, actor_id=None):
+    return compose_documents(selected_versions(db, project_id, selected, actor_id=actor_id), prompt)
 
 
 def compose_documents(snapshots, prompt):

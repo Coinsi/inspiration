@@ -2,6 +2,7 @@ export type CommandKind = "skill" | "prompt" | "fragment";
 export type ComposerCommand = {
   kind: CommandKind; id: string; name: string; updated_at: string;
   revision?: number; description?: string;
+  origin?: "library" | "market";
 };
 
 export function canTrigger(value: string, offset: number) {

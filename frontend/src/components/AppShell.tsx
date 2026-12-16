@@ -5,6 +5,7 @@ import { materialCatalog } from "@/lib/material-catalog";
 import {
   Clapperboard,
   Folder,
+  Store,
   PanelLeft,
   PanelLeftClose,
   PanelLeftOpen,
@@ -256,6 +257,11 @@ export default function AppShell() {
         >
           <Folder size={17} />
           <span>{uiText("interface:allProjectsAppshell")}</span>
+        </NavLink>
+        <NavLink to={"/creative?project=" + projectId} title={uiText("workbench:creative.market")}
+          className={cn("mx-3 -mt-3 mb-4 flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-elevated",
+            compact && "flex-col justify-center gap-1 px-0 text-[11px]")}>
+          <Store size={17}/><span>{uiText("workbench:creative.market")}</span>
         </NavLink>
 
         <button

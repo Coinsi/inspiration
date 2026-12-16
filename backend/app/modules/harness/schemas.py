@@ -198,12 +198,22 @@ class Control(Strict):
 TurnIntent = Literal["answer", "draft", "project", "quote", "image", "video", "audio"]
 
 
+class Goal(Strict):
+    """Describe outcomes in the user's terms. Proof kinds are stable execution boundaries."""
+
+    outcome: str = Field(min_length=1, max_length=360, pattern=r"\S")
+    proof: Literal["text", "source", "project", "quote", "image", "audio", "video"]
+    deferred: bool = False
+    count: int = Field(default=1, ge=1, le=256, strict=True)
+
+
 class TurnAction(Strict):
     # The coordinator describes the deliverable of this turn alongside its
     # ordinary next action. Old clients, saved actions and child jobs omit it.
     intent: TurnIntent | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    goals: list[Goal] = Field(default_factory=list, max_length=12, exclude_if=lambda v: not v)
 
 
 class ToolAction(TurnAction):
@@ -249,6 +259,11 @@ class OutlineAction(TurnAction):
         return self
 
 
+class FollowupAction(Strict):
+    kind: Literal["followup"]
+    operation: Literal["reply", "adjust", "append"]
+
+
 class PlanAction(TurnAction):
     kind: Literal["plan", "delegate"]
     plan: Plan
@@ -262,9 +277,17 @@ class QuestionAction(TurnAction):
 MAX_FINISH_SELECTION = 32
 
 
+class LibraryDraft(Strict):
+    """Metadata for an optional save button. The visible answer is always the full body."""
+    kind: Literal["prompt", "fragment", "skill"]
+    title: str = Field(min_length=1, max_length=120, pattern=r"\S")
+    description: str = Field(default="", max_length=500)
+
+
 class FinishAction(TurnAction):
     kind: Literal["finish"]
     message: str = Field(min_length=1, max_length=8000)
+    library_draft: LibraryDraft | None = Field(default=None, exclude_if=lambda v: v is None)
     artifacts: list[dict] = Field(default_factory=list, max_length=MAX_FINISH_SELECTION)
     quality_report_id: uuid.UUID | None = None
     # Optional so persisted actions and decision fingerprints remain compatible.
@@ -282,6 +305,6 @@ class WaitAction(TurnAction):
 
 Action = Annotated[
     ToolAction | OutlineAction | PlanAction | QuestionAction
-    | FinishAction | WaitAction | GuidanceDecision,
+    | FinishAction | WaitAction | GuidanceDecision | FollowupAction,
     Field(discriminator="kind"),
 ]

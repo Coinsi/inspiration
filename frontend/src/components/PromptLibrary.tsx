@@ -1,3 +1,5 @@
+import { PersonalPicker } from "./PersonalPicker";
+import { SaveCreative } from "./CreativeEditor";
 import { useI18n } from "@/lib/i18n";
 import { message as uiText } from "@/lib/localization";
 import { EffectCover } from "./EffectCover";
@@ -49,6 +51,7 @@ export function PromptLibrary({
     [category, setCategory] = useState(""),
     [selectedId, setSelectedId] = useState<string | null>(null);
   const lastViewedId = useRef<string | null>(null);
+  const [personal,setPersonal] = useState(false);
   const lastViewedCard = useRef<HTMLButtonElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -129,6 +132,11 @@ export function PromptLibrary({
               }}
             >
               <Copy size={14} />{uiText("library:copyContent")}</Button>
+            <SaveCreative value={{
+              title:selected.name,kind:selected.fragment?"fragment":"prompt",body:selected.text,
+              category:selected.fragment?.category,negative:selected.negative,cover_image:selected.cover_image,
+              tags:selected.prompt?.tags,
+            }}/>
             {selected.fragment && onEditFragment && (
               <Button variant="ghost" disabled={deleting} onClick={() => onEditFragment(selected.fragment!)}>{uiText("library:editClip")}</Button>
             )}
@@ -161,6 +169,11 @@ export function PromptLibrary({
   return (
     <div className="prompt-library space-y-5">
       {listHeader}
+      {onInsert && <div className="flex gap-2">
+        <Button type="button" size="sm" variant={personal?"ghost":"outline"} onClick={()=>setPersonal(false)}>{uiText("workbench:creative.project")}</Button>
+        <Button type="button" size="sm" variant={personal?"outline":"ghost"} onClick={()=>setPersonal(true)}>{uiText("workbench:creative.library")}</Button>
+      </div>}
+      {personal && onInsert ? <PersonalPicker projectId={projectId} onPick={(_,text)=>onInsert(text)}/> : <>
       <SearchField
         label={uiText("library:searchHintWords")}
         placeholder={uiText("library:searchByNameContentOrNumber")}
@@ -237,6 +250,7 @@ export function PromptLibrary({
           )}
         </>
       )}
+      </>}
     </div>
   );
 }

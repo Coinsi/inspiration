@@ -125,7 +125,7 @@ export function useConversationTabs(scope: string, visible: boolean) {
   function visit(tab: ConversationTab, replace = false) {
     const next = addressTab(new URLSearchParams(params), tab);
     next.set("view", "chat");
-    for (const key of ["message", "ordinal", "reference", "reuse", "attachment", "work"]) next.delete(key);
+    for (const key of ["message", "ordinal", "reference", "reuse", "attachment", "work", "creative", "edition"]) next.delete(key);
     setParams(next, { replace, preventScrollReset: true });
   }
   function activate(tab: ConversationTab) {

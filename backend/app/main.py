@@ -13,6 +13,7 @@ from app.core.errors import AppError, app_error_handler, validation_error_handle
 from app.modules.website.router import router as website_router
 from app.modules.admin.router import router as admin_router
 from app.modules.announcements import router as announcements_router
+from app.modules.creative.router import router as creative_router
 from app.modules.billing.router import router as billing_router
 from app.modules.website.blog import router as blog_router
 from app.modules.skill.router import router as skill_router
@@ -26,6 +27,7 @@ from app.modules.harness.media_tools import register_tools as register_productio
 from app.modules.harness.memory import register_tools as register_memory_tools
 from app.modules.harness.sandbox_tools import register_tools as register_sandbox_tools
 from app.modules.harness.project_tools import register_tools as register_project_tools
+from app.modules.harness.web_tools import register_tools as register_web_tools
 from app.modules.harness.checkpoint import register_tools as register_checkpoint_tools
 from app.modules.harness.history_tools import register_tools as register_history_tools
 from app.modules.harness.editing_tools import register_tools as register_editing_tools
@@ -69,6 +71,7 @@ register_production_tools()
 register_memory_tools()
 register_sandbox_tools()
 register_project_tools()
+register_web_tools()
 register_authoring_tools()
 register_checkpoint_tools()
 register_history_tools()
@@ -230,6 +233,7 @@ app.include_router(identity_router, prefix="/api/v1")
 app.include_router(website_router, prefix="/api/v1")
 app.include_router(admin_router, prefix="/api/v1")
 app.include_router(announcements_router, prefix="/api/v1")
+app.include_router(creative_router, prefix="/api/v1")
 app.include_router(billing_router, prefix="/api/v1")
 app.include_router(blog_router, prefix="/api/v1")
 app.include_router(skill_router, prefix="/api/v1")

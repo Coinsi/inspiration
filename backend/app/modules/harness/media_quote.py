@@ -11,6 +11,7 @@ TOOL = "media.quote"
 READ_TOOLS = (
     "media.models", TOOL, "media.estimate", "media.search", "media.inspect",
     "project.browse", "project.read", "project.overview", "production.read_history",
+    "web.search", "web.image_search", "web.read", "web.find",
 )
 _MEDIA = re.compile(
     r"视频|短片|成片|影片|图片|图像|海报|音频|配乐|生图|出图|图生|文生|张图|幅画|插画|立绘|"

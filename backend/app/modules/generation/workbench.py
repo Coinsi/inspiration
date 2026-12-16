@@ -132,6 +132,7 @@ def estimate_many(db, ctx, requests, *, on_prepared=None):
     skills = version_batches(
         db, ctx.project.id,
         [item.skills if item.request_type != "audio" else [] for item in requests],
+        actor_id=ctx.user.id,
     )
     media = reference_media.resolve_many(
         db, ctx.project.id, [ref for item in requests for ref in item.references],
