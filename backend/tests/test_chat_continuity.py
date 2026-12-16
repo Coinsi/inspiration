@@ -359,6 +359,27 @@ def test_disallow_local_or_sensitive_urls(raw):
         public_web.public_url(raw)
 
 
+def test_search_outage_only_uses_fallback_for_bundled_service(monkeypatch):
+    def offline(*a):
+        raise OSError
+
+    def alternative(query, images, limit):
+        assert query == "ferry"
+        return [{"url": "https://en.wikipedia.org/wiki/Ferry", "title": "Ferry"}]
+
+    monkeypatch.setattr(public_web.settings, "web_brave_api_key", "")
+    monkeypatch.setattr(public_web, "_json", offline)
+    monkeypatch.setattr(public_web, "_wiki", alternative)
+    monkeypatch.setattr(public_web.settings, "web_search_endpoint", "http://search:8080/search")
+    provider, hits = public_web.search("ferry", False, 1)
+    assert provider == "Wikimedia" and hits[0]["title"] == "Ferry"
+    with pytest.raises(CapabilityUnsupported):
+        public_web.search("api_key=private", False, 1)
+    monkeypatch.setattr(public_web.settings, "web_search_endpoint", "https://search.example.org")
+    with pytest.raises(CapabilityUnsupported):
+        public_web.search("ferry", False, 1)
+
+
 def test_image_results_prefer_secure_source_links():
     results = public_web._results(
         [

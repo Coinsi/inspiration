@@ -17,9 +17,18 @@ from app.core.config import settings
 from app.core.errors import CapabilityUnsupported
 from app.core.localization import msg
 
-USER_AGENT = "InspirationResearch/1.0 (+https://updream.cn)"
+USER_AGENT = "InspirationResearch/1.0 (+https://coinisi.com/)"
 MAX_BODY = 1_500_000
 MAX_TEXT = 50_000
+_SEARCH_ERRORS = (
+    httpx.HTTPError,
+    httpx.InvalidURL,
+    OSError,
+    ValueError,
+    KeyError,
+    TypeError,
+    AttributeError,
+)
 _SECRET = re.compile(
     r"(?i)(?:\b(?:api[_-]?key|auth(?:orization)?|password|token|signature|session|secret|"
     r"(?:access|auth|id|refresh|session)[_-]?token|access[_-]?key|x-amz-[\w-]+|x-goog-[\w-]+|"
@@ -313,34 +322,28 @@ def search(query, images, limit):
             if not query:
                 raise ValueError
             language = "zh-CN" if re.search(r"[\u3400-\u9fff]", query) else "en"
-            raw = _json(
-                endpoint,
-                {
-                    "q": query,
-                    "format": "json",
-                    "language": language,
-                    "safesearch": 2,
-                    "engines": (
-                        "bing images,google images,baidu images,"
-                        "brave.images,wikicommons.images,flickr"
-                        if images
-                        else "bing,google,yahoo,brave,duckduckgo,wikipedia"
-                    ),
-                },
-                {"X-Real-IP": "127.0.0.1"},
-            )
-            results = _results(raw["results"], limit, images)
-            if not results and raw.get("unresponsive_engines"):
-                raise ValueError
-            return "SearXNG", results
+            params = {
+                "q": query,
+                "format": "json",
+                "language": language,
+                "safesearch": 2,
+                "engines": (
+                    "bing images,google images,baidu images,brave.images,wikicommons.images,flickr"
+                    if images
+                    else "bing,google,yahoo,brave,duckduckgo,wikipedia"
+                ),
+            }
+            try:
+                raw = _json(endpoint, params, {"X-Real-IP": "127.0.0.1"})
+                results = _results(raw["results"], limit, images)
+                if not results and raw.get("unresponsive_engines"):
+                    raise ValueError
+                return "SearXNG", results
+            except _SEARCH_ERRORS:
+                # Only the bundled gateway already includes Wikimedia. A custom
+                # provider must never fail over to an unintended third party.
+                if endpoint != "http://search:8080/search":
+                    raise
         return "Wikimedia", _results(_wiki(query, images, limit), limit, images)
-    except (
-        httpx.HTTPError,
-        httpx.InvalidURL,
-        OSError,
-        ValueError,
-        KeyError,
-        TypeError,
-        AttributeError,
-    ):
+    except _SEARCH_ERRORS:
         raise CapabilityUnsupported(msg("web.searchFailed")) from None
