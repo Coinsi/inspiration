@@ -89,7 +89,7 @@ class ReleaseBundleTests(unittest.TestCase):
 
 @unittest.skipIf(sys.platform == "win32", "Deploy shell integration runs on Linux CI")
 class DeployFlowTests(unittest.TestCase):
-    def run_deploy(self, *, schema_change=False, api_change=False, fail=False, runtime=None):
+    def run_deploy(self, *, schema_change=False, api_change=False, fail_at=None, runtime=None):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             previous = root / "releases" / ("d" * 40)
@@ -122,20 +122,22 @@ class DeployFlowTests(unittest.TestCase):
                 + f'echo "$*" >> "{root}/calls"\n'
                 + f'if [[ "$*" == *"config --format json"* ]]; then echo \'{resolved}\'; fi\n'
                 + 'if [[ "$1" == inspect ]]; then echo api:old; fi\n'
-                + (
-                    'if [[ "$*" == *"--wait-timeout"* && "$*" == *"'
-                    + SHA
-                    + '"* ]]; then exit 1; fi\n'
-                    if fail
-                    else ""
-                )
+                # Both phases wait for health. Only the second replaces the application.
+                + f'if [[ "$*" == *"{SHA}"* && "$*" == *" up -d --wait"* ]]; then\n'
+                + '  phase=application\n'
+                + '  if [[ " $* " == *" search "* ]]; then phase=infrastructure; fi\n'
+                + '  if [[ "$phase" == "$FAIL_AT" ]]; then exit 1; fi\n'
+                + 'fi\n'
             )
             executable.chmod(0o755)
             import os
 
             result = subprocess.run(
                 ["bash", str(root / "deploy.sh"), SHA],
-                env={**os.environ, "PATH": str(root) + ":" + os.environ["PATH"]},
+                env={
+                    **os.environ, "PATH": str(root) + ":" + os.environ["PATH"],
+                    "FAIL_AT": fail_at or "",
+                },
                 capture_output=True,
                 text=True,
                 check=False,
@@ -170,7 +172,7 @@ class DeployFlowTests(unittest.TestCase):
             "TEMPORAL_ADDRESS": "production:7233",
             "TEMPORAL_API_KEY": "never-print-this",
         }
-        result, calls, _ = self.run_deploy(runtime=runtime, api_change=True, fail=True)
+        result, calls, _ = self.run_deploy(runtime=runtime, api_change=True, fail_at="application")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("stop -t 120 worker temporal-worker", calls)
         self.assertEqual(calls.count("--profile temporal up -d --wait --wait-timeout"), 2)
@@ -189,8 +191,20 @@ class DeployFlowTests(unittest.TestCase):
         self.assertNotIn(" stop ", calls)
         self.assertNotIn(" up ", calls)
 
+    def test_search_preflight_failure_preserves_running_application_and_schema(self):
+        result, calls, selected = self.run_deploy(
+            schema_change=True, api_change=True, fail_at="infrastructure"
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("postgres redis minio search", calls)
+        self.assertNotIn(" stop ", calls)
+        self.assertNotIn("pg_dump", calls)
+        self.assertNotIn("alembic upgrade", calls)
+        self.assertNotIn("restoring previous", result.stdout)
+        self.assertEqual(selected, "d" * 40)
+
     def test_health_failure_restores_previous_application(self):
-        result, calls, selected = self.run_deploy(api_change=True, fail=True)
+        result, calls, selected = self.run_deploy(api_change=True, fail_at="application")
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(selected, "d" * 40)
         self.assertIn("restoring previous", result.stdout)
@@ -198,7 +212,7 @@ class DeployFlowTests(unittest.TestCase):
 
     def test_schema_change_failure_does_not_automatically_roll_back_database(self):
         result, _calls, selected = self.run_deploy(
-            schema_change=True, api_change=True, fail=True
+            schema_change=True, api_change=True, fail_at="application"
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(selected, "d" * 40)
