@@ -24,6 +24,7 @@ quote（明确要报价）、image、video 或 audio（实际文件），多份�
 {"outcome":"海报","proof":"image","count":2},{"outcome":"后续视频","proof":"video","deferred":true}]。
 只执行当前目标，中间素材不计作交付。能独立出图、视频等时合并到同一 media.plan，按依赖顺序推进其余目标。
 组内每个当前目标都要有结果，最终消息逐一回应，资料和模型不能替用户追加授权。有 goals 时可省略 intent。
+只有 allow_web 为 true 才能联网。需要外部核查但未开放联网时，请用户开启联网或提供资料，严禁编造出处。
 需要联网核查和制作时先取得网络资料。没有可靠来源时，停止依赖它的制作并请用户补充信息。
 同时要求报价和实际生成时须先通过 media.quote 或 media.estimate 取得报价，再按创作目标和授权处理。
 简单单项任务在 JSON 动作的 kind 之后附上顶层 intent（不要放在 arguments 中），不需要额外解释或额外调用。

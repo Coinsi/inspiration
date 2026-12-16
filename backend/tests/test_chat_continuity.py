@@ -11,7 +11,7 @@ from app.core.errors import CapabilityUnsupported
 from app.models.conversation import Conversation, ConversationMessage
 from app.models.generation import GenerationJob
 from app.models.harness import ProductionRun, ProductionTask
-from app.modules.harness import service, turn_intent
+from app.modules.harness import kernel, service, turn_intent, web_tools
 from tests.test_agent_authoring import Author
 from tests.test_agent_media_plan import batch, load
 from tests.test_harness_conversation import start
@@ -247,6 +247,8 @@ def test_web_read_sources_and_cached_find_survive_restarts(studio, monkeypatch):
                 task.state.get("decision_feedback"),
             )
     author.action(kind="finish", message="已核实 [资料](https://www.python.org/)")
+    prompt = kernel.prepare_cloud_prompt(author.packets[0])
+    assert prompt.view["allow_web"] and web_tools.INSTRUCTIONS in prompt.system
     with author.sessions() as db:
         assert db.get(ProductionRun, author.run_id).status == "succeeded"
         assert calls == [url]
@@ -254,11 +256,12 @@ def test_web_read_sources_and_cached_find_survive_restarts(studio, monkeypatch):
         assert prod["web_sources"][0]["read"] and prod["web_sources"][0]["url"] == url
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-def test_empty_web_result_withholds_unsupported_draft(studio, monkeypatch, enabled):
+@pytest.mark.parametrize("enabled,provider", [(False, True), (True, True), (True, False)])
+def test_empty_web_result_withholds_unsupported_draft(studio, monkeypatch, enabled, provider):
+    monkeypatch.setattr(public_web.settings, "web_research_enabled", provider)
     author = Author(studio, monkeypatch, agent_options={"allow_web": enabled})
     goals = [{"outcome": "查证", "proof": "source"}]
-    if enabled:
+    if enabled and provider:
         monkeypatch.setattr(public_web, "search", lambda *a: ("test", []))
         author.action(
             kind="tool",
@@ -270,6 +273,9 @@ def test_empty_web_result_withholds_unsupported_draft(studio, monkeypatch, enabl
     task_id = author.action(
         kind="finish", message="invented fact", goals=goals, basis="insufficient"
     )
+    prompt = kernel.prepare_cloud_prompt(author.packets[0])
+    assert bool(prompt.view.get("allow_web")) == (enabled and provider)
+    assert (web_tools.INSTRUCTIONS in prompt.system) == (enabled and provider)
     with author.sessions() as db:
         task = db.get(ProductionTask, task_id)
         assert task.status == "succeeded", (task.error, task.state.get("decision_feedback"))

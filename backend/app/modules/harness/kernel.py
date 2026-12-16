@@ -1150,8 +1150,7 @@ skills 是用户主动选择的技能及明确允许匹配的个人技能。用 
         from app.modules.harness.web_tools import INSTRUCTIONS as WEB_INSTRUCTIONS
 
         system += WEB_INSTRUCTIONS
-    elif packet.get("turn_intent") or packet.get("goals"):
-        system += "\n本轮未开放联网。需要外部核查时说明限制，请用户开启联网或提供资料。禁止编造出处。"
+        view = {**view, "allow_web": True}
     return CloudPrompt(system, bounded(view, system), aliases)
 
 
