@@ -1168,7 +1168,10 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     update.error ||
     control.error ||
     loadOlder.error;
-  const busy = send.isPending || retryTurn.isPending || editRetry.isPending || decision.isPending;
+  // Decisions never consume the draft. Keep typing available while their
+  // receipts refresh, but serialize submissions until the new revision lands.
+  const draftLocked = send.isPending || retryTurn.isPending || editRetry.isPending;
+  const busy = draftLocked || decision.isPending;
   const unfinished = busy || update.isPending || control.isPending || loadOlder.isPending ||
     (visible && detail.data?.messages.some(message => message.status === "queued" || message.status === "running")) ||
     attachments.items.some(item => ["preparing", "uploading", "processing"].includes(item.state));
@@ -1412,7 +1415,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       key={scopeKey}
       messages={messages}
       draft={submission ? "" : draft}
-      disabled={unavailable || busy || !!detail.data?.archived}
+      disabled={unavailable || draftLocked || !!detail.data?.archived}
       sendDisabled={!ready}
       running={busy || blocked}
       loading={!!selected && detail.isPending}
@@ -2110,7 +2113,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             }}
             aria-invalid={overLimit || undefined}
             aria-describedby={showLength ? lengthHintId : undefined}
-            disabled={!!detail.data?.archived || busy}
+            disabled={!!detail.data?.archived || draftLocked}
           />
           <div className="conversation-compose-tools">
             <div className="conversation-model-controls">

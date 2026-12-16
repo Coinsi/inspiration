@@ -94,7 +94,7 @@ async function runFirstVisit() {
   await done("第一章已保存");
   await button("查看归港").last().click();
   await page.locator(".library-content").filter({ hasText: "海面起雾" }).waitFor();
-  await button("引用到对话").click();
+  await button("引用本章").click();
   await screenshot("03-file");
   await button("收起项目文件").click();
   await send("读这一章，再用沙箱求和，计算 1 到 100 的总和。");
@@ -122,6 +122,14 @@ async function runFirstVisit() {
   await page.waitForFunction(() => !document.querySelector(".conversation-plan-decision"));
   const progress = page.locator(".conversation-generation").last();
   await progress.waitFor({ timeout: 45000 });
+  // The approval response renders before its short query refresh settles.
+  // Exercise a real draft while generation is still active.
+  const checkProgress = button("查看进度与积分");
+  await checkProgress.waitFor();
+  await editor.fill("现在跑得怎么样了？", { timeout: 6000 });
+  assert.ok(await checkProgress.isEnabled());
+  assert.equal(await editor.inputValue(), "现在跑得怎么样了？");
+  await editor.fill("");
   await page.waitForFunction(() => {
     const view = Array.from(document.querySelectorAll(".conversation-generation")).at(-1)?.getBoundingClientRect();
     const compose = document.querySelector(".conversation-compose").getBoundingClientRect();

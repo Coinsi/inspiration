@@ -531,7 +531,12 @@ def scripted_decision(packet):
             r["id"] == ref["id"] for m in historical["messages"] for r in m["resources"]
         )
         if len(steps) == 2:
-            return tool("project.read", **{k: v for k, v in ref.items() if k != "name"})
+            # Display metadata is not part of the read contract. Keep the
+            # pinned chapter and revision when replaying a reference.
+            return tool(
+                "project.read", kind=ref["kind"], id=ref["id"],
+                expected_updated_at=ref["expected_updated_at"],
+            )
         assert "海面起雾" in str(steps)
         if "5050" in str(steps):
             return finish("已读《归港》，沙箱求和结果为 5050。")
