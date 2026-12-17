@@ -10,7 +10,7 @@ import json
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import String, and_, case, cast, column, func, select, tuple_, values
+from sqlalchemy import and_, column, func, select, tuple_, values
 
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.core.localization import msg
@@ -150,6 +150,10 @@ def _append_level(db, ctx, groups):
             version, fingerprint = signatures[key]
             revisions.append(Revision(
                 document_id=key, revision=number, schema_version=version, content_hash=fingerprint,
+                pinned_resource_id=(
+                    uuid.UUID(str(draft.payload["resource_id"]))
+                    if draft.kind == "resource" else None
+                ),
                 inputs=copy.deepcopy(draft.inputs), payload=copy.deepcopy(draft.payload),
                 created_by=ctx.user.id,
             ))
@@ -391,9 +395,7 @@ def index(db, work_id):
     """The revision picker needs neither document payloads nor their input graphs."""
     from app.models.work import WorkTimeline
 
-    # Resolve only leaf pins belonging to this work. Do not deserialize timeline
-    # payloads or query the media library separately for every material.
-    pin = case((Document.kind == "resource", Revision.payload["resource_id"].astext))
+    # Join the revision's scoped pin without touching any JSON, even for large timelines.
     query = (
         select(
             Document.id, Document.title, Document.kind, Document.source_timeline_id,
@@ -404,7 +406,11 @@ def index(db, work_id):
         .outerjoin(Revision, Revision.document_id == Document.id)
         .outerjoin(
             Resource,
-            and_(Resource.work_id == work_id, cast(Resource.id, String) == pin),
+            and_(
+                Document.kind == "resource",
+                Resource.work_id == Document.work_id,
+                Resource.id == Revision.pinned_resource_id,
+            ),
         )
         .outerjoin(Blob, Blob.hash == Resource.blob_hash)
         .outerjoin(

@@ -91,6 +91,10 @@ def test_shared_resources_and_timeline_checks_are_batched(studio):
         with queries(db, totals, "index") as sql:
             listing = documents.index(db, wid)
         assert len(listing) == 49 and "payload" not in sql[0] and "inputs" not in sql[0]
+        pins = [row["revisions"][0] for row in listing if row["kind"] == "resource"]
+        assert len(pins) == 48
+        assert all(pin["media"]["blob_hash"] == "a" * 64 for pin in pins)
+        assert all(pin["media"]["media_type"] == "image" for pin in pins)
         ref = change["snapshot"]["manifest_ref"]
         with queries(db, totals, "graph"):
             graph = documents.closure(db, wid, ref)

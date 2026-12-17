@@ -85,6 +85,10 @@ class EngineeringDocument(Base, TimestampMixin):
 
 class EngineeringDocumentRevision(Base, TimestampMixin):
     __tablename__ = "engineering_document_revision"
+    # A narrow lookup for list views. The immutable document remains the source of truth.
+    pinned_resource_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("engineering_resource.id", ondelete="SET NULL")
+    )
     document_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("engineering_document.id"), primary_key=True
     )
