@@ -192,6 +192,7 @@ def _check_continuation(run, data, *, exact=False):
         allow_web=bool(run.context.get("allow_web")),
         profile=run.context.get("profile", "standard"),
         use_memory=bool(run.context.get("use_memory")),
+        use_history=bool(run.context.get("use_history", True)),
         auto_memory=bool(run.context.get("auto_memory")),
         allow_sandbox=bool(run.context.get("allow_sandbox")),
     )
@@ -548,6 +549,7 @@ def start(db, ctx, conversation, message, data, history):
                    if data.automation and not (data.media or data.production or side) else {}),
                 "task_generation_grants": True,
                 "use_memory": options.use_memory,
+                "use_history": options.use_history,
                 "auto_memory": options.auto_memory and options.use_memory and not side,
                 "profile": options.profile if not data.media else "standard",
                 "allow_web": bool(options.allow_web and not data.media),
@@ -590,6 +592,8 @@ def start(db, ctx, conversation, message, data, history):
                         message="用户在对话中明确提交了本次生成请求。",
                     ),
                 )
+    if history.get("dialogue"):
+        run.context = {**run.context, "dialogue": history["dialogue"]}
     if files := history.get("project_files"):
         # New versions replace the same locator. Keep earlier files for a follow-up
         # approval or question without growing the model context indefinitely.
@@ -1183,6 +1187,7 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "engine": run.engine,
             "event_sequence": run.event_sequence,
             "use_memory": bool(run.context.get("use_memory")),
+            "use_history": bool(run.context.get("use_history", True)),
             "auto_memory": bool(run.context.get("auto_memory")),
             "allow_sandbox": bool(run.context.get("allow_sandbox")),
             "allow_web": bool(run.context.get("allow_web")),
@@ -1273,6 +1278,10 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "task_ids": [str(t.id) for t in rows],
         },
     }
+    if message.status == "completed":
+        from app.modules.conversation.recall import hints
+
+        message.recall_text = hints(message)
 
 
 def publish(db, run):

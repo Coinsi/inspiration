@@ -18,7 +18,7 @@ export type Listing = Edition & Pick<Draft, "kind" | "title" | "description" | "
   latest?: number; linked?: number | null; pending?: number | null; published: number | null;
   review?: string | null; from_link?: boolean;
   submitted_at?: string | null; published_at: string | null;
-  archived?: boolean; thumbnail?: string; illustrated?: boolean;
+  archived?: boolean; thumbnail?: string; illustrated?: boolean; has_video?: boolean;
 };
 export type Page = { items: Listing[]; more: boolean; offset: number };
 export type Detail = Listing & Draft;

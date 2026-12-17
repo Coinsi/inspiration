@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { CreativeEditor } from "@/components/CreativeEditor";
+import { ShowcaseVideo } from "@/components/CreativeVideo";
 import { SkillContents } from "@/components/SkillPackage";
 import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui/header-menu";
 import { formatLocale } from "@/lib/localization";
@@ -45,7 +46,7 @@ export function CreativeDetail(options: Options) {
   });
   const r = resource.data;
   const expired = !!shared && resource.error instanceof ApiError && [403,404,422].includes(resource.error.status || 0);
-  return <Modal open width={r ? (r.kind==="fragment" && !r.sample_video && !r.cover_image ? 740 : 1200) : 560}
+  return <Modal open width={r ? (r.kind==="fragment" && !r.has_video && !r.sample_video && !r.cover_image ? 740 : 1200) : 560}
     title={r?.title || label(shared?"fromLink":"info")} onClose={close} bodyClassName="creative-modal min-h-0 flex flex-col">
     {invalid || expired ? <div className="creative-empty" role="alert"><h2>{label(invalid?"invalidShare":"expiredShare")}</h2>
       <p>{label("requestLink")}</p><Button variant="outline" onClick={close}>{label("backMarket")}</Button></div> :
@@ -74,7 +75,7 @@ function EditionBody({r, admin, projectId, close, select, creator}: Options & {r
   const manageOwn = canUse && r.owned;
   const isSkill = r.kind === "skill";
   const scene = !r.cover_image && !r.sample_video && creativeScene(r);
-  const visual = Boolean(scene || r.cover_image || r.sample_video);
+  const visual = Boolean(scene || r.cover_image || r.sample_video || r.has_video);
   const showExample = !!r.example && (isSkill || !visual);
   const history = useQuery({
     queryKey: ["creative","history",official,r.id], enabled:versions && (official || manageOwn),
@@ -134,7 +135,7 @@ function EditionBody({r, admin, projectId, close, select, creator}: Options & {r
     <div className="creative-scroll">
       {!reading && <>
         <div className="creative-feature" data-pair={visual || (isSkill && showExample) || undefined}>
-          {visual ? <EffectSample item={r} scene={scene || undefined}/> :
+          {r.has_video ? <ShowcaseVideo item={r} admin={admin}/> : visual ? <EffectSample item={r} scene={scene || undefined}/> :
             isSkill && showExample && <div className="creative-quote"><span>{label("example")}</span><p>{r.example}</p></div>}
           <div className="creative-summary">
             <div className="creative-info-line">

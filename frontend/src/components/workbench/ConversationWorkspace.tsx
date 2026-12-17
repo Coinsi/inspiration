@@ -171,6 +171,7 @@ type Message = {
   progress: ChatStep[];
 };
 type Conversation = {
+  match?: { id: string; ordinal: number; excerpt: string; count: number };
   activity?: Exclude<TabActivity, "error">;
   work_id: string | null;
   id: string;
@@ -310,6 +311,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   const [inspect, setInspect] = useState<string | null>(null);
   const [detailsId, setDetailsId] = useState<string | null>(null);
   const [older, setOlder] = useState<Message[]>([]);
+  const [following, setFollowing] = useState<Message[]>([]);
   const [hasOlder, setHasOlder] = useState(false);
   const scopeKey = `${scope}.${tab.draft && tab.legacy ? "new" : tab.id}`;
   const [draft, setDraft] = usePersistentState(`${scopeKey}.draft`, "");
@@ -585,38 +587,42 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   });
   const workName = works.data?.find((w) => w.id === workId)?.title;
   const returnPage = useQuery({
-    queryKey: ["conversation-return", projectId, selected, returnPosition?.id],
-    queryFn: async () => {
-      let page = detail.data!;
-      const rows: Message[] = [];
-      while (
-        page.has_older &&
-        firstOrdinal(page) > returnPosition!.ordinal
-      ) {
-        page = await api.get<Detail>(
-          `${base}/${selected}?before=${firstOrdinal(page)}`,
-        );
-        rows.unshift(...page.messages);
-      }
-      return { ...page, messages: rows };
+    queryKey: ["conversation-return", projectId, selected, returnPosition?.id, scope],
+    queryFn: ({ signal }) => {
+      // Jump straight to the result, even in a conversation spanning years.
+      const before = Math.min(firstOrdinal(detail.data!), returnPosition!.ordinal + 32);
+      return api.get<Detail>(`${base}/${selected}?before=${before}`, { signal });
     },
+    refetchOnWindowFocus: false,
     enabled:
       visible && !!selected &&
       detail.isSuccess &&
       !!returnPosition &&
       Number.isInteger(returnPosition.ordinal) &&
-      returnPosition.ordinal > 0 &&
+      returnPosition.ordinal > 0 && !!detail.data?.has_older &&
+      returnPosition.ordinal < firstOrdinal(detail.data) &&
       !(detail.data?.messages || []).some((m) => m.id === returnPosition.id),
   });
   const messages = useMemo(() => {
     if (unavailable) return [];
     // Keep the position of older pages, but only the live page may supply current controls.
     const unique = new Map<string, Message>();
-    for (const page of [older, returnPage.data?.messages, detail.data?.messages]) {
+    for (const page of [older, returnPage.data?.messages, following, detail.data?.messages]) {
       for (const message of page ?? []) unique.set(message.id, message);
     }
-    return visibleDeliveries(Array.from(unique.values()));
-  }, [unavailable, older, returnPage.data?.messages, detail.data?.messages]);
+    return visibleDeliveries(Array.from(unique.values()).sort((a, b) => a.ordinal - b.ordinal));
+  }, [unavailable, older, returnPage.data?.messages, following, detail.data?.messages]);
+  const gapBefore = useMemo(() => {
+    const gaps = new Map<string, number>();
+    if (!returnPage.data) return gaps;
+    let last = 0;
+    for (const row of messages) {
+      if (row.id === detail.data?.live_anchor) continue;
+      if (last && row.ordinal > last + 1) gaps.set(row.id, last);
+      last = row.ordinal;
+    }
+    return gaps;
+  }, [messages, returnPage.data, detail.data?.live_anchor]);
   const latest = messages[messages.length - 1];
   const lastUser = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === "user") return messages[i];
@@ -704,22 +710,23 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     };
   }, [moreOpen]);
   const blocked = !!latest && active.has(latest.status) && latest.execution_kind !== "production";
-  const select = (conversation: ConversationTab) => {
+  const select = (conversation: ConversationTab, hit?: { id: string; ordinal: number }) => {
     setSidebarOpen(false);
     if (conversation.id !== tab.id) {
       saveReadingPosition(messageList.current);
       tabs.focusRequest.current = "tab";
     }
-    tabs.activate(conversation);
+    tabs.activate(conversation, hit);
   };
   useLayoutEffect(() => {
     setOlder([]);
+    setFollowing([]);
     setHasOlder(false);
     restoredPosition.current = null;
     readingAnchor.current = null;
     followLatest.current = !returnPosition;
     setAtBottom(!returnPosition);
-  }, [selected, visible]);
+  }, [selected, visible, params.get("message"), params.get("message") && location.key]);
   useLayoutEffect(() => {
     const list = messageList.current;
     if (!list || !detail.isSuccess || restoredPosition.current === selected)
@@ -884,13 +891,16 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
           project_files: files.map(({ kind, id, expected_updated_at }) => ({ kind, id, expected_updated_at })),
         } : {}),
         ...(!continuing && mode === "text" &&
-          (agent.profile === "extended" || !agent.use_memory || agent.auto_memory || agent.allow_sandbox || agent.allow_web) ? { agent_options: agent } : {}),
+          (agent.profile === "extended" || !agent.use_memory || agent.use_history === false || agent.auto_memory || agent.allow_sandbox || agent.allow_web) ? { agent_options: agent } : {}),
         ...(!continuing && mode === "text" && consent ? {automation:consent} : {}),
-        ...(mode !== "text" && !agent.use_memory ? { agent_options: { ...defaultAgentOptions, use_memory: false } } : {}),
+        ...(mode !== "text" && (!agent.use_memory || agent.use_history === false) ? {
+          agent_options: { ...defaultAgentOptions, use_memory: agent.use_memory, use_history: agent.use_history },
+        } : {}),
         ...(follow ? { agent_options: {
           profile: follow.profile || "standard", use_memory: !!follow.use_memory,
           ...(follow.allow_web ? {allow_web:true} : {}),
           ...(follow.auto_memory ? { auto_memory: true } : {}),
+          ...(follow.use_history === false ? { use_history: false } : {}),
           allow_sandbox: !!follow.allow_sandbox,
         } } : {}),
         production: mode === "text" && continuing
@@ -1126,6 +1136,12 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       void refresh();
     },
   });
+  const loadFollowing = useMutation({
+    mutationFn: (last: number) => api.get<Detail>(`${base}/${selected}?before=${last + 101}`),
+    onSuccess: (page) => {
+      if (page.id === selected) setFollowing(current => [...current, ...page.messages]);
+    },
+  });
   const loadOlder = useMutation({
     mutationFn: () =>
       api.get<Detail>(`${base}/${selected}?before=${messages.find(m=>m.id!==detail.data?.live_anchor)?.ordinal}`),
@@ -1141,6 +1157,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     update.reset();
     control.reset();
     loadOlder.reset();
+    loadFollowing.reset();
     setInspect(null);
     setDetailsId(null);
     setComposerCollapsed(false);
@@ -1176,7 +1193,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     editRetry.error ||
     update.error ||
     control.error ||
-    loadOlder.error;
+    loadOlder.error || loadFollowing.error || returnPage.error;
   // Decisions never consume the draft. Keep typing available while their
   // receipts refresh, but serialize submissions until the new revision lands.
   const draftLocked = send.isPending || retryTurn.isPending || editRetry.isPending;
@@ -1470,6 +1487,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
         <SearchField
           label={uiText("workbench:searchDialog")}
           placeholder={uiText("workbench:searchDialog")}
+          maxLength={120}
           value={query}
           onValueChange={(value) => {
             setQuery(value);
@@ -1501,7 +1519,8 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
           )}
           {list.data?.map((c) => (
             <ConversationListItem
-              key={c.id}
+              key={c.id + ":" + search}
+              scope={scope}
               conversation={c}
               activity={activity.get(c.id) ?? (
                 archived || search || offset || selected === c.id ? c.activity : undefined
@@ -1509,7 +1528,8 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
               selected={selected === c.id}
               disabled={busy && selected === c.id}
               base={base}
-              onSelect={() => select({ id: c.id, draft: false, title: c.title })}
+              query={search}
+              onSelect={hit => select({ id: c.id, draft: false, title: c.title }, hit)}
               onSaved={async title => {
                 if (title) describe(c.id, title, false);
                 await refresh(c.id);
@@ -1736,11 +1756,17 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
               id={`conversation-message-${m.id}`}
               data-message={m.id}
               data-ordinal={m.ordinal}
+              data-located={params.get("message") === m.id || undefined}
               data-run-status={run?.status}
               data-run-sequence={run?.event_sequence}
               aria-busy={run?.streaming_reply || undefined}
               className={`conversation-message conversation-message-${m.role}`}
             >
+              {gapBefore.has(m.id) && <button
+                className="conversation-older conversation-following"
+                disabled={loadFollowing.isPending}
+                onClick={() => loadFollowing.mutate(gapBefore.get(m.id)!)}
+              >{uiText("workbench:loadFollowingMessages")}</button>}
               <div className="conversation-message-label">
                 {m.role === "assistant" && (
                   <span className="conversation-assistant-mark">

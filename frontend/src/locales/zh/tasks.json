@@ -438,6 +438,7 @@
   "supportingFilesLength40": "配套文件 · {{length}}/40",
   "supportsPublicRepositoriesWhenThereIsOnlyOneSkill": "支持公开仓库；仓库只有一个技能时，子目录可留空。",
   "supportsSkillMdAndStandardMarkdownFiles": "支持 SKILL.md 和普通 Markdown 文件",
+  "backToFile": "返回 {{path}}",
   "switchFileDirectory": "切换文件目录",
   "switchingWillReplaceTheCurrentlyUnsavedSkillDraftsAreYou": "切换会替换当前未保存的技能草稿。确定继续？",
   "taskCategory": "任务分类",

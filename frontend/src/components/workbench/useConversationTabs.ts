@@ -122,18 +122,22 @@ export function useConversationTabs(scope: string, visible: boolean) {
 
   const focusRequest = useRef<"tab" | "composer" | null>(null);
   const stripScroll = useRef(0);
-  function visit(tab: ConversationTab, replace = false) {
+  function visit(tab: ConversationTab, replace = false, hit?: { id: string; ordinal: number }) {
     const next = addressTab(new URLSearchParams(params), tab);
     next.set("view", "chat");
     for (const key of ["message", "ordinal", "reference", "reuse", "attachment", "work", "creative", "edition"]) next.delete(key);
+    if (hit) {
+      next.set("message", hit.id);
+      next.set("ordinal", String(hit.ordinal));
+    }
     setParams(next, { replace, preventScrollReset: true });
   }
-  function activate(tab: ConversationTab) {
-    if (tab.id === current.id) return;
+  function activate(tab: ConversationTab, hit?: { id: string; ordinal: number }) {
+    if (tab.id === current.id && !hit) return;
     change(previous => previous.tabs.some(item => item.id === tab.id && !item.closed) ? previous : {
       ...previous, tabs: [...previous.tabs.filter(item => item.id !== tab.id), { ...tab, closed: false }],
     });
-    visit(tab);
+    visit(tab, false, hit);
   }
   function close(id: string) {
     const index = open.findIndex(tab => tab.id === id);

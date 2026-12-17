@@ -195,7 +195,7 @@ export function AssistantSettings({ projectId, value, active, onChange, onClose,
   const current: AgentOptions = active ? {
     allow_web: !!active.allow_web,
     profile: active.profile || "standard", allow_sandbox: !!active.allow_sandbox, use_memory: !!active.use_memory,
-    auto_memory: !!active.auto_memory,
+    auto_memory: !!active.auto_memory, use_history: active.use_history !== false,
   } : value;
   const status = runtime.data;
   const sandbox = status?.sandbox;
@@ -232,6 +232,11 @@ export function AssistantSettings({ projectId, value, active, onChange, onClose,
         {t("workbench:memoryOn")}
       </label>
       {current.use_memory && <>
+        <label className="library-toggle">
+          <input type="checkbox" checked={current.use_history !== false} disabled={!!active}
+            onChange={e => onChange({ ...value, use_history: e.target.checked })} />
+          {t("workbench:memoryHistory")}
+        </label>
         <label className="library-toggle">
           <input type="checkbox" checked={!!current.auto_memory} disabled={!!active}
             onChange={e => onChange({ ...value, auto_memory: e.target.checked })} />

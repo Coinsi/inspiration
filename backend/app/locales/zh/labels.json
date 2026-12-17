@@ -1,6 +1,7 @@
 {
   "during.pendingLimit": "还没有使用媒体积分。首批制作等你确认，设定的上限为 {{limit}} 积分。",
   "during.noSpend": "本任务尚未使用或预留媒体积分。",
+  "creative.videoSource": "请检查草稿内容，示例视频只能选择文件或链接中的一种。",
   "creative.invalidVideo": "示例视频请使用不含凭据的公开 HTTPS 链接",
   "creative.skillOnly": "只有技能能设置工具和配套文件",
   "during.queued": "任务已排队",
@@ -536,7 +537,7 @@
   "tools.project.add_comment": "给待审版本添加文字或时间点批注。",
   "tools.project.create_skill": "把已确认方法整理成项目技能，保存后由用户自行选择使用。",
   "conversation.requestBudget": "如需生成，请在计划中填写预算上限并确认。",
-  "tools.readHistory": "回查当前对话的早期消息和文件，按消息序号读取详情",
+  "tools.readHistory": "搜索历史对话与文件名，可按时间和消息序号回读原话。开启记忆后可搜索本人在本项目的其他对话",
   "conversation.readSelectedFiles": "请查看这些附件，概括内容并告诉我可以怎样继续使用。",
   "conversation.stagePending": "等待提交",
   "conversation.stagePendingNote": "这一步还没有提交生成。",

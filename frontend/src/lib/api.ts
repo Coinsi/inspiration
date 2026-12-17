@@ -114,6 +114,7 @@ async function request<T>(
 export type UploadOptions = {
   signal?: AbortSignal;
   onProgress: (fraction: number) => void;
+  responseTimeoutMs?: number;
 };
 
 /** Track bytes in flight and detect stalled connections, including response waits. */
@@ -126,15 +127,15 @@ function progressUpload<T>(path: string, form: FormData, options: UploadOptions)
     const abort = () => xhr.abort();
     const cleanup = () => { clearTimeout(timer); options.signal?.removeEventListener("abort", abort); };
     const fail = (error: Error) => { cleanup(); reject(error); };
-    const watch = () => {
+    const watch = (timeout = 60_000) => {
       clearTimeout(timer);
-      timer = setTimeout(() => { timedOut = true; xhr.abort(); }, 60_000);
+      timer = setTimeout(() => { timedOut = true; xhr.abort(); }, timeout);
     };
     xhr.open("POST", `/api/v1${path}`);
     xhr.setRequestHeader("Accept-Language", formatLocale());
     if (token) xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     xhr.upload.onprogress = e => { watch(); if (e.lengthComputable) options.onProgress(e.loaded / e.total); };
-    xhr.upload.onload = watch;
+    xhr.upload.onload = () => watch(options.responseTimeoutMs);
     xhr.onload = () => {
       cleanup();
       if (xhr.status === 401) rejectSession(token);

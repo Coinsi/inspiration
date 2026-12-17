@@ -73,6 +73,7 @@ def describe(row, actor_id, *, detail=False, moderator=False, share=False):
         "description": edition.description,
         "category": edition.category,
         "official": resource.official,
+        "has_video": bool(edition.video_hash and edition.preview_hash),
         "illustrated": edition.revision == 1 and resource.id in _ILLUSTRATED,
         "featured": resource.featured,
         "owned": owner,

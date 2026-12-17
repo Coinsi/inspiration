@@ -5,8 +5,8 @@ import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
-from sqlalchemy import and_, case, func, literal_column, select
-from sqlalchemy.orm import aliased
+from sqlalchemy import and_, case, func, literal_column, select, true
+from sqlalchemy.orm import aliased, undefer
 
 from app.core import audit
 from app.core.config import settings
@@ -14,7 +14,7 @@ from app.core.errors import Conflict, NotFound
 from app.core.localization import msg
 from app.models.conversation import Conversation, ConversationMessage
 from app.models.identity import Project
-from app.modules.conversation import execution, inputs
+from app.modules.conversation import execution, inputs, recall
 from app.modules.conversation.media_progress import localized_progress
 from app.modules.conversation.reply_copy import localize_reply
 from app.modules.harness.error_copy import localized_error
@@ -30,7 +30,10 @@ def get(db, ctx, conversation_id, lock=False):
         Conversation.created_by == ctx.user.id,
     )
     if lock:
-        q = q.with_for_update().execution_options(populate_existing=True)
+        q = (
+            q.options(undefer(Conversation.rollup)).with_for_update()
+            .execution_options(populate_existing=True)
+        )
     conversation = db.scalar(q)
     if not conversation:
         raise NotFound(msg('conversation.theConversationDoesNotExistOrDoesNotBelongTo'))
@@ -50,6 +53,8 @@ def summary(c):
 
 def message_out(m):
     context = dict(m.context or {})
+    for key in ("exclude_recall", "dialogue_decision", "private_turn"):
+        context.pop(key, None)
     system_spans = context.pop("system_copy", None)
     system_error = context.pop("system_error", None)
     if context.get("media_progress"):
@@ -202,20 +207,29 @@ def conversation_page(db, ctx, *, archived, offset, q):
         c.created_by == ctx.user.id,
         c.archived_at.is_not(None) if archived else c.archived_at.is_(None),
     )
-    if q.strip():
-        query = query.where(c.title.ilike(f"%{q.strip()}%"))
-    # Limit before joining messages. A returning user can find approvals and
-    # pending deliveries even after closing the original browser session.
-    page = aliased(c, query.order_by(c.updated_at.desc(), c.id).offset(offset).limit(30).cte())
+    match = recall.matching_chat(q) if q.strip() else None
+    if match is not None:
+        query = query.where(match | c.title.icontains(q.strip().replace("\x00", ""), autoescape=True))
+    # Window first. Only displayed chats need an excerpt, hit count and active status.
+    window = query.order_by(c.updated_at.desc(), c.id).offset(offset).limit(30).cte()
+    page = aliased(c, window)
     activity = _tab_activity(page).subquery()
-    rows = db.execute(
-        select(page, activity.c.activity)
-        .outerjoin(activity, activity.c.id == page.id)
-        .order_by(page.updated_at.desc(), page.id)
-    )
+    details = select(page, activity.c.activity).outerjoin(activity, activity.c.id == page.id)
+    if match is not None:
+        matches = recall.list_matches(q, page)
+        details = details.outerjoin(matches, true()).add_columns(
+            matches.c.match_id, matches.c.match_ordinal, matches.c.excerpt, matches.c.matches
+        )
+    rows = db.execute(details.order_by(page.updated_at.desc(), page.id))
     return [
-        {**summary(chat), "activity": _TAB_STATUS[value]} if value else summary(chat)
-        for chat, value in rows
+        {
+            **summary(chat),
+            **({"activity": _TAB_STATUS[value]} if value else {}),
+            **({"match": {
+                "id": hit[0], "ordinal": hit[1], "excerpt": hit[2], "count": hit[3],
+            }} if hit and hit[0] else {}),
+        }
+        for chat, value, *hit in rows
     ]
 
 
@@ -513,6 +527,13 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=
             }
         )
     history["current_attachments"] = current_inputs
+    history["dialogue"] = {
+        "message_id": str(user.id), "ordinal": ordinal, "at": user.created_at.isoformat(),
+        "digest": recall.rollup(c, rows, history, db=db),
+        "can_learn": not (
+            retry_message_id or data.media or data.production or data.mode != "standard"
+        ),
+    }
     job = None
     if retry_job_id:
         job = media.start(db, ctx, c, reply, execution_data, retry_job_id=retry_job_id)
@@ -531,13 +552,19 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=
             "generation_brief", "system_media_reply",
         }
     }
+    user.recall_text = recall.hints(user)
+    # A follow-up can inherit a disabled permission even without resubmitting
+    # options. Keep the original command unchanged for idempotent replays.
+    effective = reply.context.get("production") or {}
+    if effective.get("use_memory") is False or effective.get("use_history") is False:
+        user.context["private_turn"] = True
     if data.agent_options:
         user.context["agent_options"] = data.agent_options.model_dump()
     if data.automation:
         user.context["automation"] = data.automation.model_dump()
     if retry_message_id:
         user.context["retry_message_id"] = str(retry_message_id)
-    elif reply.execution_kind == production.KIND and not reply.context.get("production", {}).get("side_for"):
+    elif reply.execution_kind == production.KIND and not effective.get("side_for"):
         from app.modules.harness.memory_capture import capture
 
         if suggestion := capture(db, ctx, c, user, data):

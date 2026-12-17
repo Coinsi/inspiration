@@ -440,6 +440,7 @@
   "supportingFilesLength40": "Supporting files · {{length}}/40",
   "supportsPublicRepositoriesWhenThereIsOnlyOneSkill": "Supports public repositories; when there is only one skill in the repository, the subdirectories can be left empty.",
   "supportsSkillMdAndStandardMarkdownFiles": "Supports SKILL.md and standard Markdown files",
+  "backToFile": "Back to {{path}}",
   "switchFileDirectory": "Switch file directory",
   "switchingWillReplaceTheCurrentlyUnsavedSkillDraftsAreYou": "Switching will replace the currently unsaved skill drafts. Are you sure you want to proceed?",
   "taskCategory": "Task category",

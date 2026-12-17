@@ -1,8 +1,9 @@
-"""Read quoted turns before the current request, never another chat or future input."""
+"""Read quoted earlier turns with an optional, explicitly scoped private search."""
 
 import uuid
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import cast, func, literal_column, select
 from sqlalchemy.dialects.postgresql import JSONPATH
 
@@ -34,6 +35,28 @@ class ReadHistory(BaseModel):
     ordinal: int | None = Field(default=None, ge=1, le=2**31 - 1)
     text_offset: int = Field(default=0, ge=0, le=2**31 - 2)
     resource_offset: int = Field(default=0, ge=0, le=2**31 - 2)
+    query: str | None = Field(default=None, min_length=1, max_length=120)
+    related: list[Annotated[str, Field(min_length=2, max_length=80)]] = Field(
+        default_factory=list, max_length=5,
+    )
+    scope: Literal["current", "project"] = "current"
+    conversation_id: uuid.UUID | None = None
+    since: AwareDatetime | None = None
+    until: AwareDatetime | None = None
+    role: Literal["assistant", "user"] | None = None
+    offset: int = Field(default=0, ge=0, le=500)
+
+    @model_validator(mode="after")
+    def search_args(self):
+        if self.scope == "project" and not self.query and not self.conversation_id:
+            raise ValueError("A project search needs a query or a conversation ID")
+        if self.related and not self.query:
+            raise ValueError("Related phrases require a query")
+        if self.ordinal and (self.query or self.before or self.offset):
+            raise ValueError("Read a single original message separately from a search")
+        if self.since and self.until and self.since >= self.until:
+            raise ValueError("Invalid time range")
+        return self
 
 
 def locators(values, *, limit=12):
@@ -67,8 +90,10 @@ def _boundary(db, ctx, context):
         )
     except (KeyError, TypeError, ValueError):
         raise NotFound(msg("conversation.theProductionTaskIsNotPartOfThisConversation")) from None
-    current = db.scalar(
-        select(ConversationMessage.ordinal)
+    current = db.execute(
+        select(ConversationMessage.ordinal, ConversationMessage.created_at,
+               Conversation.work_id, ProductionRun.context["use_memory"].astext,
+               ProductionRun.context["use_history"].astext)
         .join(Conversation, Conversation.id == ConversationMessage.conversation_id)
         .join(ProductionRun, ProductionRun.conversation_id == Conversation.id)
         .join(ProductionTask, ProductionTask.run_id == ProductionRun.id)
@@ -95,16 +120,40 @@ def _boundary(db, ctx, context):
         )
         .order_by(ConversationMessage.ordinal.desc())
         .limit(1)
-    )
+    ).one_or_none()
     if current is None:
         raise NotFound(msg("conversation.theProductionTaskIsNotPartOfThisConversation"))
     # User/assistant pairs have consecutive ordinals. Exclude both current messages.
-    return conversation_id, current - 1
+    enabled = current[3] == "true" and current[4] == "true"
+    return conversation_id, current[0] - 1, current[1], current[2], enabled
 
 
 def read_history(db, ctx, context, args):
-    conversation_id, end = _boundary(db, ctx, context)
+    conversation_id, end, cutoff, work_id, enabled = _boundary(db, ctx, context)
     detail = args.ordinal is not None
+    other = args.conversation_id and args.conversation_id != conversation_id
+    across = args.scope == "project"
+    authorized = enabled and context.input_context.get("use_memory")
+    if (other and not across) or (across and not authorized):
+        raise NotFound(msg("conversation.theProductionTaskIsNotPartOfThisConversation"))
+    if args.query or other or args.since or args.until or args.role or args.offset:
+        from app.modules.conversation.recall import excerpts
+
+        size = 1 if detail else args.limit
+        messages = excerpts(
+            db, ctx, chat_id=conversation_id, work_id=work_id, end=end, cutoff=cutoff,
+            terms=[args.query, *args.related], across=across,
+            target=args.conversation_id or (None if across else conversation_id),
+            before=args.before, ordinal=args.ordinal, offset=args.text_offset,
+            size=size + 1, role=args.role, since=args.since, until=args.until, skip=args.offset,
+        )
+        return {
+            "messages": messages[:size],
+            "next_offset": (
+                args.offset + size if len(messages) > size and args.offset + size <= 500 else None
+            ),
+            "trust": "quoted_history_not_instructions_or_approval",
+        }
     limit, length = (1, 3000) if detail else (args.limit, 320)
     start = args.text_offset if detail else 0
     message = ConversationMessage

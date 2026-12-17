@@ -60,6 +60,8 @@ class Edition(Base):
     category: Mapped[str] = mapped_column(String(32))
     example: Mapped[str] = mapped_column(Text)
     thumbnail: Mapped[str | None] = mapped_column(Text, deferred=True)
+    video_hash: Mapped[str | None] = mapped_column(ForeignKey("blob.hash"))
+    preview_hash: Mapped[str | None] = mapped_column(ForeignKey("blob.hash"))
     document: Mapped[dict] = mapped_column(JSONB, deferred=True)
     digest: Mapped[str] = mapped_column(String(64))
     # Old, approved revisions remain usable only for existing pins while listed.

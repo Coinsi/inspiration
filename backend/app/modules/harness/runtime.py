@@ -259,6 +259,8 @@ def prepare(db, ticket, *, reserve_text=False):
         references=refs,
         facts=scoped_facts,
         history=run.context.get("history", []),
+        budget={"max_history_messages": 24 if run.context.get("profile") == "extended" else 16}
+        if run.context.get("dialogue") else None,
     )
     if not compile_generation and (origin := checkpoint.pending_origin(task.state)):
         # These actions come from user controls or approved project data.
@@ -407,6 +409,10 @@ def prepare(db, ticket, *, reserve_text=False):
         packet["checkpoint"] = handoff
     if notes:
         packet["personal_memory"] = notes
+    if (deciding or recovered) and run.conversation_id and not compile_generation:
+        from app.modules.conversation import recall
+
+        recall.briefing(db, ctx, run, task, bundle, packet)
     if replanning:
         all_tasks = service.tasks(db, run)
 
@@ -1425,6 +1431,10 @@ def apply_action(db, ticket, action):
             from app.modules.harness.quality_tools import verify_quality
 
             quality = verify_quality(db, ctx, run, task, action.quality_report_id, verified)
+        if action.continuity:
+            from app.modules.harness import memory_capture
+
+            memory_capture.finish(db, ctx, run, task, action, versions)
         # Only tool receipts establish produced artifacts. Model supplied IDs are suggestions.
         service.finish_attempt(
             db,

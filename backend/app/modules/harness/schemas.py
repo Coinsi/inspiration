@@ -284,10 +284,41 @@ class LibraryDraft(Strict):
     description: str = Field(default="", max_length=500)
 
 
+class QuotedPreference(Strict):
+    quote: str = Field(min_length=5, max_length=240)
+    replaces: uuid.UUID | None = None
+
+
+class QuotedDecision(Strict):
+    kind: Literal["accepted", "changed", "rejected", "deferred"]
+    quote: str = Field(min_length=2, max_length=180)
+
+
+class Continuity(Strict):
+    """Optional private retrieval hints. Never part of the visible answer or tool grants."""
+    summary: str = Field(default="", max_length=240)
+    decision: QuotedDecision | None = None
+    topics: list[Annotated[str, Field(min_length=2, max_length=48)]] = Field(
+        default_factory=list, max_length=6
+    )
+    preferences: list[QuotedPreference] = Field(default_factory=list, max_length=3)
+
+
 class FinishAction(TurnAction):
     kind: Literal["finish"]
     message: str = Field(min_length=1, max_length=8000)
     library_draft: LibraryDraft | None = Field(default=None, exclude_if=lambda v: v is None)
+    continuity: Continuity | None = Field(default=None, exclude_if=lambda v: v is None)
+
+    @field_validator("continuity", mode="before")
+    @classmethod
+    def optional_retrieval_hints(cls, value):
+        # An invalid hint must never trigger a retry of an otherwise good answer.
+        try:
+            return Continuity.model_validate(value) if value is not None else None
+        except ValueError:
+            return None
+
     artifacts: list[dict] = Field(default_factory=list, max_length=MAX_FINISH_SELECTION)
     quality_report_id: uuid.UUID | None = None
     # Optional so persisted actions and decision fingerprints remain compatible.

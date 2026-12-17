@@ -182,6 +182,8 @@ def packet(db, ctx, run, task, *, memories=(), books=()):
     # window. There are no tool schemas in this small compilation request.
     from app.modules.harness.prompt_budget import bounded
 
+    if rollup := run.context.get("dialogue", {}).get("digest"):
+        value["conversation_digest"] = rollup
     if memories:
         value["personal_memory"] = list(memories)
     if files := sources(db, ctx, run):

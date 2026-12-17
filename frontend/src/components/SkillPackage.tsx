@@ -5,10 +5,12 @@ import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { referenceLabel, skillReferences } from "@/lib/skillReferences";
 import "@/pages/skills-workspace.css";
 import { SkillOverlay } from "@/components/SkillOverlay";
 import {
+  ArrowLeft,
   FileText,
   FolderOpen,
   Download,
@@ -93,11 +95,26 @@ export function SkillContents({ skill, onExpand, expanded }: {
     [source, setSource] = useState(false),
     [filter, setFilter] = useState(""),
     [filesOpen, setFilesOpen] = useState(false);
-  const files = [
+  const files = useMemo(() => [
     { path: "SKILL.md", content: skill.instructions, encoding: "utf-8" as const },
     ...(skill.files ?? []),
-  ];
+  ], [skill.instructions, skill.files]);
   const file = files.find((f) => f.path === path) ?? files[0];
+  const refs = useMemo(() => skillReferences(files.map(f => f.path), file.path), [files, file.path]);
+  const body = useRef<HTMLDivElement>(null);
+  type Place = { path: string; top: number; link: number };
+  const [trail, setTrail] = useState<Place[]>([]);
+  const restore = useRef<Place | "start" | null>(null);
+  useLayoutEffect(() => {
+    const place = restore.current;
+    const pane = body.current;
+    if (!place || !pane) return;
+    restore.current = null;
+    const focus = place === "start" ? pane :
+      pane.querySelectorAll<HTMLButtonElement>(".knowledge-file-reference")[place.link] || pane;
+    focus.focus({ preventScroll: true });
+    pane.scrollTop = place === "start" ? 0 : place.top;
+  }, [file.path]);
   const visible = files.filter((f) =>
     f.path.toLowerCase().includes(filter.toLowerCase()),
   );
@@ -110,8 +127,27 @@ export function SkillContents({ skill, onExpand, expanded }: {
       ),
     ),
   );
-  function chooseFile(path: string) {
+  function chooseFile(path: string, from?: HTMLButtonElement) {
+    if (from && body.current) {
+      const place = {
+        path: file.path, top: body.current.scrollTop,
+        link: Array.from(body.current.querySelectorAll<HTMLButtonElement>(".knowledge-file-reference")).indexOf(from),
+      };
+      setTrail(stack => [...stack.slice(-31), place]);
+      setFilter("");
+    } else setTrail([]);
+    restore.current = file.path === path ? null : "start";
     setPath(path);
+    setSource(false);
+    setFilesOpen(false);
+  }
+  const previous = trail[trail.length - 1];
+  function back() {
+    if (!previous) return;
+    restore.current = previous;
+    setTrail(stack => stack.slice(0, -1));
+    setPath(previous.path);
+    setFilter("");
     setSource(false);
     setFilesOpen(false);
   }
@@ -167,6 +203,10 @@ export function SkillContents({ skill, onExpand, expanded }: {
       <section className="knowledge-reader-pane">
         <div className="knowledge-file-toolbar">
           <div className="knowledge-file-breadcrumb">
+            {previous && <button type="button" className="knowledge-file-back"
+              aria-label={uiText("tasks:backToFile", { path: previous.path })}
+              title={uiText("tasks:backToFile", { path: previous.path })}
+              onClick={back}><ArrowLeft size={16} /></button>}
             {files.length > 1 && <button
               className="knowledge-mobile-files"
               aria-label={uiText("tasks:switchFileDirectory")}
@@ -205,7 +245,7 @@ export function SkillContents({ skill, onExpand, expanded }: {
             </button>}
           </div>
         </div>
-        <div key={file.path} className="knowledge-file-body">
+        <div ref={body} key={file.path} tabIndex={-1} aria-label={file.path} className="knowledge-file-body">
           {file.encoding === "base64" ? (
             <div className="knowledge-binary">
               <FileText size={35} />
@@ -224,7 +264,7 @@ export function SkillContents({ skill, onExpand, expanded }: {
               {" "}
               <Markdown
                 skipHtml
-                remarkPlugins={[remarkGfm]}
+                remarkPlugins={[remarkGfm, refs.plugin]}
                 components={{
                   h1: ({ children }) => (
                     <h1 className="text-2xl font-semibold my-4">
@@ -279,28 +319,20 @@ export function SkillContents({ skill, onExpand, expanded }: {
                     <span className="text-muted-foreground">{uiText("tasks:imageValuePleaseViewInTheFileList", { value: alt ?? uiText("tasks:attachment") })}</span>
                   ),
                   a: ({ href, children }) => {
-                    let linked: string | undefined;
-                    try {
-                      const url = new URL(
-                        href ?? "",
-                        `https://skill.local/${file.path}`,
-                      );
-                      if (url.origin === "https://skill.local")
-                        linked = decodeURIComponent(
-                          url.pathname.slice(1),
-                        );
-                    } catch {
-                      /* display plain text */
-                    }
-                    if (linked && files.some((f) => f.path === linked))
+                    const linked = href && refs.resolve(href);
+                    if (linked && linked !== file.path) {
+                      const label = typeof children === "string"
+                        ? referenceLabel(linked, children) : children ?? referenceLabel(linked, "");
                       return (
-                        <button
-                          className="text-primary underline"
-                          onClick={() => chooseFile(linked!)}
+                        <button type="button" title={linked}
+                          className="knowledge-file-reference"
+                          onClick={event => chooseFile(linked, event.currentTarget)}
                         >
-                          {children}
+                          <span aria-hidden="true"><FileText size={13} /></span>
+                          <span>{label}</span>
                         </button>
                       );
+                    }
                     return href && /^https?:\/\//i.test(href) ? (
                       <a
                         className="text-primary underline"
@@ -316,7 +348,7 @@ export function SkillContents({ skill, onExpand, expanded }: {
                   },
                 }}
               >
-                {file.path.toLowerCase().endsWith(".md")
+                {/\.(?:md|markdown)$/i.test(file.path)
                   ? file.content.replace(
                       /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/,
                       "",

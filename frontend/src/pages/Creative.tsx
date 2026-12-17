@@ -11,6 +11,7 @@ import { StudioSelect } from "@/components/ui/studio-select";
 import { useToast } from "@/components/ui/toast";
 import { CreativeEditor, ImportSkill } from "@/components/CreativeEditor";
 import { CreativeDetail } from "@/components/CreativeDetail";
+import { PreviewLoop, usePreviewSlots } from "@/components/CreativeVideo";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
@@ -40,7 +41,7 @@ export function CreativeLink() {
   return null;
 }
 
-function CreativeCard({ item, open, admin }: { item: Listing; open: () => void; admin: boolean }) {
+function CreativeCard({ item, open, admin, motion }: { item: Listing; open: () => void; admin: boolean; motion: boolean }) {
   const Icon = logos[item.kind], Motif = illustrations[item.category] || Icon;
   const qc = useQueryClient(), toast = useToast();
   const favorite = useMutation({
@@ -81,14 +82,15 @@ function CreativeCard({ item, open, admin }: { item: Listing; open: () => void; 
     <ChevronRight size={16} aria-hidden/>
   </button>;
   return <article className="creative-card" data-kind={item.kind}>
-    <button type="button" className="creative-card-open" onClick={item.archived ? ()=>restore.mutate() : open}
+    <button type="button" className="creative-card-open" data-motion={item.has_video ? item.id : undefined} onClick={item.archived ? ()=>restore.mutate() : open}
       disabled={restore.isPending} aria-label={item.archived ? label("unarchive")+" · "+item.title : item.title}>
       <div className="creative-sample" data-scene={still ? item.category : undefined}>
         {item.thumbnail ? <img src={item.thumbnail} alt="" loading="lazy"/> : still ? null :
           <><Motif className="creative-motif" strokeWidth={1} aria-hidden="true"/>
             <div className="creative-kind"><Icon size={15}/>{label(item.kind)}<span>·</span>{label("topic." + item.category)}</div>
             {item.sample && <p>{item.sample}</p>}</>}
-        {(item.thumbnail || still) && <div className="creative-kind creative-photo-label"><Icon size={15}/>{label(item.kind)}<span>·</span>{label("topic." + item.category)}</div>}
+        {item.has_video && motion && <PreviewLoop item={item}/>}
+        {(item.thumbnail || still || item.has_video) && <div className="creative-kind creative-photo-label"><Icon size={15}/>{label(item.kind)}<span>·</span>{label("topic." + item.category)}</div>}
       </div>
       <div className="creative-card-info">
         <h2>{item.title}</h2>
@@ -158,6 +160,8 @@ export default function Creative({admin=false}: {admin?: boolean}) {
     getNextPageParam: last => last.more ? last.offset + last.items.length : undefined,
   });
   const items = feed.data?.pages.flatMap(p=>p.items) || [];
+  const previews = usePreviewSlots(Boolean(admin || selected || adding || shared),
+    items.filter(item => item.has_video).map(item => item.id + ":" + item.revision).join(","));
   const close = () => {
     setSelected(null); setShared(null);
     if (params.has("item") || params.has("shared")) {
@@ -223,8 +227,8 @@ export default function Creative({admin=false}: {admin?: boolean}) {
       {author && <Button size="sm" className="mb-4" variant="outline" onClick={() => setAuthor(undefined)}>{authorName(author)} <X size={14}/></Button>}
       {feed.isPending ? <div className="creative-grid" aria-label={label("loading")}>
         {Array.from({length:6},(_,i)=><div key={i} className="h-64 rounded-2xl bg-elevated/50 animate-pulse"/>)}
-      </div> : items.length ? <div className={admin?"creative-admin-list":"creative-grid"}>
-        {items.map(row => <CreativeCard key={row.id} item={row} open={() => setSelected(row)} admin={admin}/>)}
+      </div> : items.length ? <div ref={previews.grid} className={admin?"creative-admin-list":"creative-grid"}>
+        {items.map(row => <CreativeCard key={row.id} motion={previews.slots.includes(row.id)} item={row} open={() => setSelected(row)} admin={admin}/>)}
       </div> : !feed.isError && <div className="creative-empty">
         <Library size={32}/><h2>{label(filtered?"emptySearch":isPersonal?"empty."+shelf:admin?"empty."+shelf+"Admin":"empty")}</h2>
         {filtered ? <Button variant="outline" size="sm" onClick={reset}>{label("reset")}</Button> :

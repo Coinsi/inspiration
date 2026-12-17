@@ -97,6 +97,20 @@ def read(
     return service.detail(db, ctx, conversation_id, before)
 
 
+@router.get("/{conversation_id}/matches")
+def search_messages(
+    conversation_id: uuid.UUID,
+    q: str = Query(min_length=1, max_length=120),
+    before: int | None = Query(None, ge=1, le=2**31 - 1),
+    archived: bool = False,
+    ctx: ProjectContext = READ,
+    db: Session = DB,
+):
+    from app.modules.conversation.recall import search_page
+
+    return search_page(db, ctx, conversation_id, q, before, archived)
+
+
 @router.get("/{conversation_id}/runs/{run_id}/progress")
 def progress(
     conversation_id: uuid.UUID, run_id: uuid.UUID,

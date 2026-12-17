@@ -128,11 +128,21 @@ def _thumbnail(cover):
         raise Conflict(msg("creative.cover")) from None
 
 
-def write(db, actor, data, ident=None, *, official=False):
+def write(db, actor, data, ident=None, *, official=False, clip=None):
     draft = data.draft
     owner = None if official else actor.id
     namespace = "creative:official:" if official else "creative:"
-    fingerprint = digest(draft.model_dump())
+    if (clip or draft.video_revision) and not official:
+        raise Forbidden(msg("creative.videoSource"))
+    upload = draft.model_dump(exclude={"video_revision"})
+    if clip:
+        upload["video_digest"] = clip.digest
+    if draft.video_revision:
+        if not ident:
+            raise changed()
+        # Only reuse an existing immutable revision of this very resource.
+        upload["video_revision"] = draft.video_revision
+    fingerprint = digest(upload)
     if not ident:
         # Serialize first-use of a request key, even if two requests arrive before insert.
         ident = uuid.uuid5(actor.id, namespace + str(data.request_key))
@@ -154,7 +164,17 @@ def write(db, actor, data, ident=None, *, official=False):
             return {"id": ident, "revision": item.revision}
         if data.revision != item.revision:
             raise changed()
+        if (
+            draft.video_revision == item.revision and latest.video_hash
+            and latest.title == draft.title and latest.category == draft.category
+            and latest.example == draft.example and latest.description == draft.description
+            and latest.document == draft.document()
+        ):
+            return {"id": ident, "revision": item.revision}
         item.revision += 1
+    document = draft.document()
+    if clip and not draft.cover_image:
+        document["cover_image"] = clip.poster
     edition = Edition(
         resource_id=ident,
         revision=item.revision,
@@ -162,12 +182,19 @@ def write(db, actor, data, ident=None, *, official=False):
         description=draft.description,
         category=draft.category,
         example=draft.example,
-        document=draft.document(),
+        document=document,
         digest=fingerprint,
-        thumbnail=_thumbnail(draft.cover_image),
+        thumbnail=_thumbnail(document.get("cover_image")),
     )
     if official:
         check_distribution(edition)
+    if clip:
+        clip.store(db, edition)
+    elif draft.video_revision:
+        source = db.get(Edition, (ident, draft.video_revision))
+        if not source or not source.video_hash or not source.preview_hash:
+            raise changed()
+        edition.video_hash, edition.preview_hash = source.video_hash, source.preview_hash
     db.add(edition)
     record(db, actor, item, "write_official" if official else "write", item.revision)
     return {"id": ident, "revision": item.revision}

@@ -59,9 +59,12 @@ class Draft(Strict):
     example: str = Field(default="", max_length=3000)
     cover_image: CoverImage = ""
     sample_video: str = Field(default="", max_length=2048)
+    video_revision: int | None = Field(default=None, ge=1, le=2147483647)
 
     @model_validator(mode="after")
     def check(self):
+        if self.sample_video and self.video_revision:
+            raise ValueError(display("creative.videoSource"))
         if self.sample_video:
             from app.adapters.public_web import public_url
 
@@ -112,6 +115,19 @@ class Version(Strict):
 
 class Update(Version):
     draft: Draft
+
+
+class VideoDraft(Strict):
+    id: uuid.UUID | None = None
+    command: Create | Update
+
+    @model_validator(mode="after")
+    def target(self):
+        if (self.id is None) != isinstance(self.command, Create):
+            raise ValueError(display("creative.videoSource"))
+        if self.command.draft.sample_video or self.command.draft.video_revision:
+            raise ValueError(display("creative.videoSource"))
+        return self
 
 
 class Pin(Version):

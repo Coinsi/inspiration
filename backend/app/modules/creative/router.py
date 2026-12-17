@@ -1,22 +1,24 @@
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query, UploadFile
+from fastapi import APIRouter, Depends, Query, Request, Response, UploadFile
+from fastapi.security import HTTPBearer
 from pydantic import ValidationError
 from sqlalchemy import select
 
 from app.core.database import get_db
-from app.core.deps import get_project_context
+from app.core.deps import get_current_user, get_project_context
 from app.core.errors import CapabilityUnsupported
 from app.core.localization import msg
 from app.core.platform_permissions import CURRENT_USER, content_editor
 from app.models.creative import Edition, Resource
-from app.modules.creative import installation, queries, schemas, service
+from app.modules.creative import installation, queries, schemas, service, video
 
 router = APIRouter(tags=["creative"])
 DB = Depends(get_db, scope="function")
 PROJECT = Depends(get_project_context)
 MODERATOR = Depends(content_editor)
+CREDENTIAL = Depends(HTTPBearer())
 
 
 @router.get("/creative")
@@ -140,6 +142,45 @@ def moderation(
         kind=kind,
         category=category,
     )
+
+
+@router.get("/creative/{ident}/video/{revision}/preview")
+def preview_loop(
+    ident: uuid.UUID, revision: int, request: Request, moderator: bool = False,
+    db=DB, actor=CURRENT_USER,
+):
+    return video.stream(db, request, actor, ident, revision, moderator, preview=True)
+
+
+@router.post("/creative/{ident}/video/{revision}/play")
+def video_session(
+    ident: uuid.UUID, revision: int, request: Request, response: Response,
+    moderator: bool = False, db=DB, actor=CURRENT_USER,
+):
+    return video.issue(db, request, response, actor, ident, revision, moderator)
+
+
+@router.get("/creative/{ident}/video/{revision}/play")
+def play_video(ident: uuid.UUID, revision: int, request: Request, db=DB):
+    return video.playback(db, request, ident, revision)
+
+
+@router.post("/admin/creative/official/video-draft")
+def video_draft(
+    metadata: UploadFile, file: UploadFile, db=DB, actor=MODERATOR, cred=CREDENTIAL,
+):
+    try:
+        data = schemas.VideoDraft.model_validate_json(metadata.file.read(16 * 1024 * 1024))
+        if metadata.file.read(1):
+            raise ValueError
+    except (ValueError, RecursionError):
+        raise CapabilityUnsupported(msg("creative.videoSource")) from None
+    # Release the request connection while encoding. Recheck the editor role
+    # and the revision afterwards, before persisting any object or version.
+    db.commit()
+    with video.prepare(file) as clip:
+        actor = content_editor(get_current_user(cred, db))
+        return service.write(db, actor, data.command, data.id, official=True, clip=clip)
 
 
 @router.post("/admin/creative/official")

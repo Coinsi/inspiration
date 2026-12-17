@@ -23,6 +23,7 @@ export type AgentOptions = {
   allow_web?: boolean;
   profile: "standard" | "extended";
   use_memory: boolean;
+  use_history?: boolean;
   auto_memory?: boolean;
   allow_sandbox: boolean;
 };

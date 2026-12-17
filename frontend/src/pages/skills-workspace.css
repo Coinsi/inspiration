@@ -657,6 +657,55 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.knowledge-file-back {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 8px;
+}
+.knowledge-file-back:hover {
+  background: hsl(var(--fg) / .08);
+  color: hsl(var(--fg));
+}
+.knowledge-file-body:focus { outline: none; }
+.knowledge-markdown .knowledge-file-reference {
+  display: inline-flex;
+  vertical-align: -.31em;
+  align-items: center;
+  gap: .36em;
+  max-width: min(100%, 24em);
+  height: 1.66em;
+  margin-inline: .12em;
+  padding: 0 .58em 0 .27em;
+  border-radius: .66em;
+  background: hsl(var(--fg) / .075);
+  color: hsl(var(--fg) / .83);
+  font-size: .92em;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.knowledge-file-reference > span:first-child {
+  flex: none;
+  width: 1.26em;
+  height: 1.26em;
+  display: grid;
+  place-items: center;
+  border-radius: .42em;
+  background: hsl(var(--info) / .12);
+  color: hsl(var(--info));
+}
+.knowledge-file-reference > span:last-child {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.knowledge-markdown .knowledge-file-reference:hover,
+.knowledge-markdown .knowledge-file-reference:focus-visible {
+  color: hsl(var(--info));
+  background: hsl(var(--info) / .14);
+}
 .knowledge-file-breadcrumb > svg {
   flex-shrink: 0;
 }

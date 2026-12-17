@@ -161,6 +161,8 @@ class AgentMemory(Base, TimestampMixin):
     title: Mapped[str] = mapped_column(String(72))
     content: Mapped[str] = mapped_column(Text)
     pinned: Mapped[bool] = mapped_column(default=False)
+    # Manual edits and pins take the note back out of automatic replacement.
+    capture_key: Mapped[str | None] = mapped_column(String(160))
     revision: Mapped[int] = mapped_column(Integer, default=1)
     __table_args__ = (
         Index("ix_memory_owner", "project_id", "created_by", "work_id", "updated_at"),

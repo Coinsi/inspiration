@@ -1,10 +1,12 @@
 import { useI18n } from "@/lib/i18n";
 
 import { useEffect, useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
+import { formatLocale } from "@/lib/localization";
 import {
   Archive,
   Check,
+  ChevronDown,
   MessageSquare,
   Pencil,
   RotateCcw,
@@ -13,8 +15,54 @@ import {
 import { api } from "@/lib/api";
 import type { TabActivity } from "./useConversationTabActivity";
 
+function SearchExcerpt({ text, query }: { text: string; query: string }) {
+  const at = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1;
+  if (at < 0) return <span className="conversation-hit">{text}</span>;
+  const start = Math.max(0, at - 12);
+  return <span className="conversation-hit">
+    {start > 0 && "…"}{text.slice(start, at)}<mark>{text.slice(at, at + query.length)}</mark>
+    {text.slice(at + query.length)}
+  </span>;
+}
+
+type Hit = { id: string; ordinal: number; excerpt: string; created_at: string };
+type HitPage = { items: Hit[]; before: number | null };
+
+function MessageMatches({ base, query, archived, scope, select }: {
+  base: string; query: string; archived: boolean; scope: string;
+  select: (hit: Hit) => void;
+}) {
+  const { t } = useI18n();
+  const results = useInfiniteQuery({
+    queryKey: ["conversation-hits", scope, base, query, archived],
+    initialPageParam: 0,
+    queryFn: ({ signal, pageParam }) => api.get<HitPage>(
+      `${base}/matches?q=${encodeURIComponent(query)}&archived=${archived}` +
+        (pageParam ? "&before=" + pageParam : ""), { signal }),
+    getNextPageParam: last => last.before ?? undefined,
+    retry: 1,
+  });
+  const date = new Intl.DateTimeFormat(formatLocale(), {
+    month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
+  });
+  return <div className="conversation-hit-list">
+    {results.data?.pages.flatMap(page => page.items).map(hit =>
+      <button type="button" key={hit.id} onClick={() => select(hit)}>
+        <time dateTime={hit.created_at}>{date.format(new Date(hit.created_at))}</time>
+        <SearchExcerpt text={hit.excerpt} query={query}/>
+      </button>)}
+    {results.isError ? <button onClick={() => void results.refetch()}>{t("common:retry")}</button> :
+      results.isFetching ? <span role="status">{t("workbench:readingDialogue")}</span> :
+      results.hasNextPage && <button onClick={() => void results.fetchNextPage()}>
+        {t("workbench:earlierMessagesLoaded")}
+      </button>}
+  </div>;
+}
+
 export function ConversationListItem({
   conversation,
+  query = "",
+  scope,
   activity,
   selected,
   disabled,
@@ -22,12 +70,15 @@ export function ConversationListItem({
   onSelect,
   onSaved,
 }: {
-  conversation: { id: string; title: string; archived: boolean };
+  conversation: { id: string; title: string; archived: boolean;
+    match?: { id: string; ordinal: number; excerpt: string; count: number } };
+  scope: string;
+  query?: string;
   activity?: TabActivity;
   selected: boolean;
   disabled: boolean;
   base: string;
-  onSelect: () => void;
+  onSelect: (hit?: { id: string; ordinal: number }) => void;
   onSaved: (title?: string) => Promise<void>;
 }) {
   const { t: uiText } = useI18n();
@@ -36,6 +87,7 @@ export function ConversationListItem({
     : activity === "error" ? uiText("workbench:actionFailed")
     : activity === "busy" ? uiText("workbench:inProgress") : undefined;
   const [editing, setEditing] = useState(false);
+  const [expanded, setExpanded] = useState(false);
   const renameButton = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
   const [title, setTitle] = useState(conversation.title);
@@ -123,15 +175,25 @@ export function ConversationListItem({
             aria-current={selected ? "page" : undefined}
             title={conversation.title}
             aria-label={conversation.title}
-            aria-description={status}
-            onClick={onSelect}
+            aria-description={[status, conversation.match?.excerpt].filter(Boolean).join(" · ") || undefined}
+            onClick={() => onSelect(conversation.match)}
             disabled={disabled}
           >
             <MessageSquare size={15} />
-            <span>{conversation.title}</span>
+            <span>
+              {conversation.title}
+              {conversation.match && <SearchExcerpt text={conversation.match.excerpt} query={query} />}
+            </span>
             {status && <small data-activity={activity}>{status}</small>}
           </button>
           <div className="conversation-row-actions">
+            {conversation.match && conversation.match.count > 1 && <button
+              type="button" className="conversation-hit-count" aria-expanded={expanded}
+              onClick={() => setExpanded(!expanded)}
+            >
+              {uiText("workbench:matchingMessages", { count: conversation.match.count > 100 ? "100+" : conversation.match.count })}
+              <ChevronDown size={13}/>
+            </button>}
             <button
               ref={renameButton}
               aria-label={uiText("workbench:renamingTheDialogueTitle", { title: conversation.title })}
@@ -161,6 +223,9 @@ export function ConversationListItem({
           </div>
         </>
       )}
+      {expanded && query && !editing && <MessageMatches
+        base={base + "/" + conversation.id} archived={conversation.archived}
+        query={query} scope={scope} select={onSelect}/>}
       {save.error && (
         <p className="conversation-row-error" role="alert">
           {save.error.message}

@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { EffectCoverEditor } from "./EffectCover";
+import { LocalVideo } from "./CreativeVideo";
 
 import { SkillContents, SkillFilesEditor } from "./SkillPackage";
 import type { Skill } from "@/lib/skills";
@@ -46,7 +47,7 @@ export function ImportSkill({onImport, replace = false, disabled, onBusy}: {
 
 export function CreativeEditor({ initial, edit, close, done, official = false }: {
   official?: boolean;
-  initial?: Partial<Draft>; edit?: Edition; close: () => void; done?: (item: Edition) => void;
+  initial?: Partial<Draft> & { has_video?: boolean; revision?: number }; edit?: Edition; close: () => void; done?: (item: Edition) => void;
 }) {
   useI18n();
   const toast = useToast(), confirm = useConfirm(), qc = useQueryClient();
@@ -56,6 +57,10 @@ export function CreativeEditor({ initial, edit, close, done, official = false }:
   const [error, setError] = useState("");
   const [preview, setPreview] = useState(Boolean(initial?.kind === "skill" && initial.body && !edit && official));
   const [importing, setImporting] = useState(false);
+  const [clip, setClip] = useState<File>();
+  const [progress, setProgress] = useState(0);
+  const [keepVideo, setKeepVideo] = useState(Boolean(official && edit && initial?.has_video));
+  const fileInput = useRef<HTMLInputElement>(null);
   const blocked = busy || importing || coverBusy;
   const base = official ? "/admin/creative/official" : "/creative";
   const skill: Skill = {name:draft.title, instructions:draft.body, files:draft.files, description:draft.description,
@@ -88,9 +93,22 @@ export function CreativeEditor({ initial, edit, close, done, official = false }:
     setError(""); setBusy(true);
     key.current ||= crypto.randomUUID();
     try {
-      const item = edit
-        ? await api.put<Edition>(base + "/" + edit.id, { revision: edit.revision, draft: payload })
-        : await api.post<Edition>(base, { request_key: key.current, draft: payload });
+      const video = keepVideo && !clip ? {video_revision: initial?.revision} : {};
+      const command = edit
+        ? { revision: edit.revision, draft: {...payload, ...video} }
+        : { request_key: key.current, draft: payload };
+      let item: Edition;
+      if (official && clip) {
+        setProgress(0);
+        const data = new FormData();
+        data.append("metadata", new Blob([JSON.stringify({id:edit?.id, command})], {type:"application/json"}), "draft.json");
+        data.append("file", clip);
+        item = await apiUpload<Edition>(base + "/video-draft", data, {
+          onProgress:setProgress, responseTimeoutMs:260_000,
+        });
+      } else {
+        item = edit ? await api.put<Edition>(base + "/" + edit.id, command) : await api.post<Edition>(base, command);
+      }
       void qc.invalidateQueries({queryKey:["creative"]});
       void qc.invalidateQueries({queryKey:["composer-commands"]});
       toast.push(label(official ? "draftSaved" : edit ? "updated" : "savedNew"), "success");
@@ -164,8 +182,35 @@ export function CreativeEditor({ initial, edit, close, done, official = false }:
           <summary className="cursor-pointer">{label("cover")}</summary>
           <div className="mt-3 space-y-3">
             <EffectCoverEditor value={draft.cover_image} onChange={cover_image => update({cover_image})} onBusyChange={setCoverBusy}/>
-            <label className="grid gap-1.5">{label("videoLink")}
-              <Input type="url" value={draft.sample_video} onChange={e => update({sample_video:e.target.value})}/></label>
+            {official && <div className="creative-upload-video">
+              {clip && <LocalVideo file={clip}/>}
+              <div className="flex flex-wrap items-center gap-2">
+                <input hidden type="file" ref={fileInput} aria-label={label("uploadVideo")}
+                  accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" onChange={e=>{
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    if (!file.size || file.size > 80 * 1024 * 1024) {
+                      toast.push(label("videoLimit"), "error"); return;
+                    }
+                    setError(""); setClip(file); setKeepVideo(false); update({sample_video:""});
+                  }}/>
+                <Button type="button" size="sm" variant="outline" onClick={()=>fileInput.current?.click()}>
+                  <Upload size={15}/>{label(clip || keepVideo ? "replaceVideo" : "uploadVideo")}
+                </Button>
+                {(clip || keepVideo) && <>
+                  <span className="min-w-0 flex-1 truncate text-sm" title={clip?.name}>
+                    {clip?.name ?? label("videoAttached")}
+                  </span>
+                  <Button type="button" size="sm" variant="ghost" onClick={()=>{
+                    setClip(undefined); setKeepVideo(false); update({});
+                  }}>{label("removeVideo")}</Button>
+                </>}
+              </div>
+              {!clip && !keepVideo && <p className="mt-2 text-xs text-muted-foreground">{label("videoLimit")}</p>}
+            </div>}
+            {!clip && !keepVideo && <label className="grid gap-1.5">{label("videoLink")}
+              <Input type="url" value={draft.sample_video} onChange={e => update({sample_video:e.target.value})}/></label>}
           </div>
         </details>
       </fieldset>
@@ -178,7 +223,9 @@ export function CreativeEditor({ initial, edit, close, done, official = false }:
           <span className="flex-1 text-xs text-muted-foreground"><span className="hidden sm:block">{label(official?"draftOnly":"private")}</span></span>
           <Button type="button" variant="ghost" disabled={blocked} onClick={() => void attemptClose()}>{label("cancel")}</Button>
           <Button type="button" onClick={()=>void save()} disabled={blocked || draft.body.length > 20000}>
-            {edit ? <BookmarkPlus size={15}/> : <Plus size={15}/>}{label(official?"saveDraft":"save")}</Button>
+            {busy && clip
+              ? <span role="status">{progress < 1 ? label("videoProgress",{n:Math.floor(progress*100)}) : label("transcoding")}</span>
+              : <>{edit ? <BookmarkPlus size={15}/> : <Plus size={15}/>}{label(official?"saveDraft":"save")}</>}</Button>
         </div>
       </div>
     </div>

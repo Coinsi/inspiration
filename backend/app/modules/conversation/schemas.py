@@ -116,6 +116,7 @@ class AgentOptions(BaseModel):
     allow_web: bool = Field(default=False, exclude_if=lambda value: not value)
     profile: Literal["standard", "extended"] = "standard"
     use_memory: bool = True
+    use_history: bool = Field(default=True, exclude_if=lambda value: value)
     auto_memory: bool = Field(default=False, exclude_if=lambda value: not value)
     allow_sandbox: bool = False
 

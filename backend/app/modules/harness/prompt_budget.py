@@ -66,6 +66,9 @@ def bounded(packet, system):
         return count
 
     steps = value.get("steps", [])
+    # Distant, inferred evidence has lower priority than the live task.
+    removed += trim(value.get("related_messages", []), oldest=False)
+    removed += trim(value.get("conversation_digest", []))
     removed += trim(steps, keep=2)
     history = value.get("context", {}).get("history", [])
     if used > limit and value.get("research"):

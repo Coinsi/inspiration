@@ -11,7 +11,7 @@ import uuid
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import case, func, or_, select, text, tuple_
+from sqlalchemy import case, func, or_, select, text, tuple_, update
 
 from app.core.errors import Conflict, Forbidden, NotFound
 from app.core.localization import msg, render_labels
@@ -169,16 +169,20 @@ def _validate_save(db, ctx, data):
         raise Conflict(msg("memory.limit", total=MAX_NOTES, pins=MAX_PINS))
 
 
-def mutate(db, ctx, data):
-    require(ctx.role, "agent.run")
-    fingerprint = hashlib.sha256(
-        json.dumps(data.model_dump(mode="json"), sort_keys=True).encode()
-    ).hexdigest()
+def lock_owner(db, ctx):
     # Serialize only this user's memory writes, never model or media execution.
     db.execute(
         text("SELECT pg_advisory_xact_lock(91359, hashtext(:owner))"),
         {"owner": f"{ctx.project.id}:{ctx.user.id}"},
     )
+
+
+def mutate(db, ctx, data, *, capture_key=None):
+    require(ctx.role, "agent.run")
+    fingerprint = hashlib.sha256(
+        json.dumps(data.model_dump(mode="json"), sort_keys=True).encode()
+    ).hexdigest()
+    lock_owner(db, ctx)
     receipt = db.get(MemoryRequest, (ctx.project.id, ctx.user.id, data.request_key))
     if receipt:
         if receipt.fingerprint != fingerprint:
@@ -199,9 +203,11 @@ def mutate(db, ctx, data):
     else:
         row = Memory(id=uuid.uuid4(), project_id=ctx.project.id, created_by=ctx.user.id)
         revision = 1
+    source_id = row.source_message_id
     if isinstance(data, Save):
         _validate_save(db, ctx, data)
         row.title, row.content, row.pinned = data.title, data.content, data.pinned
+        row.capture_key = capture_key if not data.pinned else None
         row.work_id, row.source_message_id, row.revision = (
             data.work_id,
             data.source_message_id,
@@ -210,6 +216,18 @@ def mutate(db, ctx, data):
         db.add(row)
     else:
         db.delete(row)
+    if source_id and (isinstance(data, Forget) or data.source_message_id != source_id):
+        # Preserve the transcript. Do not re-inject a deleted or superseded
+        # preference through another conversation.
+        db.execute(
+            update(ConversationMessage)
+            .where(ConversationMessage.id == source_id)
+            .values(
+                context=ConversationMessage.context.concat({"exclude_recall": True}),
+                recall_text=None,
+            )
+            .execution_options(synchronize_session=False)
+        )
     db.add(
         MemoryRequest(
             project_id=ctx.project.id,

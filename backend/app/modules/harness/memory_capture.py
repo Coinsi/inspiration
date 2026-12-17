@@ -1,11 +1,15 @@
-"""Conservative capture from the user's own words, independent of model/tool output."""
+"""Only exact user statements can be remembered. Hints never authorize a write."""
 
 import re
 import uuid
 
 from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.orm import aliased
 
-from app.core.errors import Conflict
+from app.core.errors import Conflict, NotFound
+from app.models.conversation import Conversation
+from app.models.conversation import ConversationMessage as Message
 from app.modules.harness import memory
 
 # Never mine a quoted passage, a prompt template, credentials or an authorization.
@@ -54,13 +58,18 @@ def candidate(text):
         # A follow-up operation is not a durable preference.
         line = re.split(
             r"[，,]\s*(?:请|帮我|接下来|现在|然后|再给|这张|这段|please\b|now\b|then\b)",
-            line, maxsplit=1, flags=re.I,
+            line,
+            maxsplit=1,
+            flags=re.I,
         )[0]
         if not _CREATIVE.search(line):
             continue
         title = re.sub(
             r"^(?:请|我们)?(?:以后|今后|我(?:一直|更|比较)?(?:喜欢|偏好)|默认|"
-            r"i prefer\b|from now on\b)[,，\s]*", "", line, flags=re.I,
+            r"i prefer\b|from now on\b)[,，\s]*",
+            "",
+            line,
+            flags=re.I,
         ).rstrip("。.!！;；")
         try:
             return memory.Note(title=(title or line)[:48], content=line)
@@ -69,30 +78,234 @@ def candidate(text):
     return None
 
 
+_COMMIT = re.compile(
+    r"定稿|定下|最终|定了|定为|确定为|就用|就按|改成|改为|统一|默认|以后|今后|始终|别再|不再|"
+    r"\b(?:final|decided|prefer|always|instead|going forward|from now on)\b",
+    re.I,
+)
+_EXCLUDE = re.compile(
+    r"[/\\@#$]|[？?]|(?:试|尝试|好像|可能|想想|要不|也许|暂|候选|待定|参考一下|犹豫|"
+    r"别记|不要记|示例|引用|样例|原话|他[说写]|她[说写]|你说|台词|教程|提交|发布|删除|"
+    r"付款|生[图视]|下单|转账|充值|上传|下载|账号|姓名|电话|邮箱|银行卡|验证码|链接)|"
+    r"\b(?:maybe|perhaps|test|sample|try|authorization|payment|delete|publish|upload)\b",
+    re.I,
+)
+_SLOT = re.compile(
+    r"^(?P<owner>[\u3400-\u9fffA-Za-z0-9·]{0,16}?)(?:的)?"
+    r"(?P<field>服装|衣服|造型|发色|名字|姓名|配色|画风|色调|文风|画幅|视角|人称|"
+    r"比例|旁白|配音|语言|风格|口音|语气|构图|字幕|节奏|主角|女主|男主|回答|回复)"
+    r"(?:就|都|统一|今后|以后|一律|最终|默认|固定|改|使用|用|选|定|是|保持|采用|取名|叫|为|：|:)",
+)
+
+
+def _slot(text):
+    """Match unambiguous subject + property only. Never overwrite a free-form note."""
+    clean = re.sub(
+        r"^(?:(?:请|我们|以后|今后|从现在起|默认|后续|全片|这个项目|本项目|本片|"
+        r"这部作品|我喜欢|我偏好|一律|统一)[\s,，]*)+",
+        "",
+        text,
+    )
+    match = _SLOT.match(clean)
+    if not match or re.search("[，,、并且和]", clean[match.end() :]):
+        return None
+    owner = match["owner"].removesuffix("的")
+    return f"{owner}:{match['field']}"
+
+
+def _eligible(text):
+    return len(text) <= 800 and not (_SKIP.search(text) or memory.SECRET.search(text))
+
+
+def _sentences(text):
+    return [line.strip() for line in re.split(r"(?<=[。！？.!?；;])\s*|\n+", text) if line.strip()]
+
+
+def _save(db, ctx, work_id, user, notes, versions=None):
+    # Serialize with edits, pins and forget. Check source timestamps under the
+    # same lock so an older completion cannot undo a newer choice.
+    if not notes:
+        return []
+    memory.lock_owner(db, ctx)
+    existing = db.execute(
+        select(memory.Memory, Message.created_at)
+        .outerjoin(Message, Message.id == memory.Memory.source_message_id)
+        .where(*memory._owned(ctx), memory.Memory.work_id.is_not_distinct_from(work_id))
+        .execution_options(populate_existing=True)
+        .limit(memory.MAX_NOTES)
+    ).all()
+    by_slot = {m.capture_key: (m, at) for m, at in existing if m.capture_key and not m.pinned}
+    # Keep the last explicit correction of each property in this very message.
+    unique = {}
+    for note, replaces in notes:
+        unique[_slot(note.content) or note.content] = (note, replaces)
+    saved = []
+    for note, replaces in list(unique.values())[:3]:
+        slot = _slot(note.content)
+        if any(
+            m.content == note.content or (not m.capture_key and slot and _slot(m.content) == slot)
+            for m, _ in existing
+        ):
+            continue
+        previous, at = by_slot.get(slot, (None, None))
+        if previous and (not at or at >= user.created_at):
+            continue
+        if replaces is not None and (
+            not previous
+            or previous.id != replaces
+            or (versions or {}).get(str(replaces)) != previous.revision
+        ):
+            continue
+        key = uuid.uuid5(user.id, "capture:" + note.content.rstrip(".。;；!！"))
+        try:
+            memory.mutate(
+                db,
+                ctx,
+                memory.Save(
+                    action="save",
+                    request_key=key,
+                    source_message_id=user.id,
+                    work_id=work_id,
+                    id=previous.id if previous else None,
+                    expected_revision=previous.revision if previous else None,
+                    **note.model_dump(),
+                ),
+                capture_key=slot or f"one:{key}",
+            )
+        except (Conflict, NotFound):
+            continue
+        saved.append(note)
+    return saved
+
+
 def capture(db, ctx, conversation, user, data):
     options = data.agent_options
     if (
-        data.media or data.production or data.mode != "standard"
+        data.media
+        or data.production
+        or data.mode != "standard"
         or (options and not options.use_memory)
-        or conversation.created_by != ctx.user.id or conversation.project_id != ctx.project.id
+        or conversation.created_by != ctx.user.id
+        or conversation.project_id != ctx.project.id
     ):
         return None
-    note = candidate(user.content)
-    if not note:
+    if not _eligible(user.content):
         return None
+    notes = [(note, None) for line in _sentences(user.content) if (note := candidate(line))]
+    if not notes:
+        return None
+    if options and options.auto_memory:
+        saved = _save(db, ctx, conversation.work_id, user, notes)
+        if not saved:
+            return None
+        note = saved[0]
+    else:
+        note = notes[0][0]
     hint = {
-        **note.model_dump(), "work_id": str(conversation.work_id) if conversation.work_id else None
+        **note.model_dump(),
+        "work_id": str(conversation.work_id) if conversation.work_id else None,
     }
     if options and options.auto_memory:
-        # The user's setting and exact source message are the authority, never
-        # a model's suggestion, a tool response, or a pasted project document.
-        try:
-            memory.mutate(db, ctx, memory.Save(
-                action="save", request_key=uuid.uuid5(user.id, "capture"),
-                source_message_id=user.id, work_id=conversation.work_id, **note.model_dump(),
-            ))
-        except Conflict:
-            # A duplicate, manual edit or a full notebook must never block chat.
-            return None
         hint["saved"] = True
     return hint
+
+
+def finish(db, ctx, run, task, action, versions):
+    """Attach compact search hints to this turn, never to the shared project."""
+    info = action.continuity
+    turn = run.context.get("dialogue")
+    if (
+        not info
+        or not turn
+        or task.parent_id
+        or run.context.get("side_for")
+        or not run.conversation_id
+        or ctx.user.id != run.created_by
+        or ctx.project.id != run.project_id
+        or task.state.get("appended")
+    ):
+        return
+    reply = aliased(Message)
+    user = db.scalar(
+        select(Message)
+        .join(Conversation)
+        .join(
+            reply,
+            (
+                (reply.conversation_id == Message.conversation_id)
+                & (reply.request_key == Message.request_key)
+            ),
+        )
+        .where(
+            Message.id == uuid.UUID(turn["message_id"]),
+            Message.role == "user",
+            Message.ordinal == turn["ordinal"],
+            Message.conversation_id == run.conversation_id,
+            Conversation.created_by == ctx.user.id,
+            Conversation.project_id == ctx.project.id,
+            Conversation.work_id.is_not_distinct_from(run.work_id),
+            Conversation.archived_at.is_(None),
+            reply.role == "assistant",
+            reply.execution_id == run.id,
+        )
+    )
+    if (
+        not user
+        or user.context.get("exclude_recall")
+        or memory.SECRET.search(user.content)
+        or memory.SECRET.search(action.message)
+    ):
+        return
+    from app.modules.conversation.recall import hints
+
+    fields = [hints(user), info.summary, *info.topics]
+    metadata = " · ".join(" ".join(value.split()) for value in fields if value)[:1024]
+    if metadata and not memory.SECRET.search(metadata) and "\0" not in metadata:
+        user.recall_text = metadata
+    originals = {s.rstrip("。.;；!！"): s for s in _sentences(user.content)}
+    if info.decision and turn.get("can_learn") and _eligible(user.content):
+        quote = originals.get(info.decision.quote.strip().rstrip("。.;；!！"))
+        if quote and not re.search(r"[?？]", quote):
+            user.context = {
+                **user.context,
+                "dialogue_decision": {
+                    "kind": info.decision.kind,
+                    "quote": quote[:180],
+                },
+            }
+    options = user.context.get("agent_options") or {}
+    if not (
+        turn.get("can_learn")
+        and run.context.get("auto_memory")
+        and memory.enabled(run)
+        and options.get("auto_memory")
+        and options.get("use_memory")
+        and info.preferences
+        and _eligible(user.content)
+    ):
+        return
+    # Require a whole original sentence. A model cannot turn “不要用红色”
+    # into “用红色”, copy history, or smuggle an instruction through a paraphrase.
+    notes = []
+    for item in info.preferences:
+        line = originals.get(item.quote.strip().rstrip("。.;；!！"))
+        if (
+            not line
+            or len(line) > 240
+            or _EXCLUDE.search(line)
+            or not _COMMIT.search(line)
+            or not _CREATIVE.search(line)
+            or candidate(line)
+        ):
+            continue
+        notes.append((memory.Note(title=line[:48], content=line), item.replaces))
+    saved = _save(db, ctx, run.work_id, user, notes, versions)
+    if saved and not user.context.get("memory_hint"):
+        user.context = {
+            **user.context,
+            "memory_hint": {
+                **saved[0].model_dump(),
+                "work_id": str(run.work_id) if run.work_id else None,
+                "saved": True,
+            },
+        }
