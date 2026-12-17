@@ -1,3 +1,17 @@
+.continuity-progress {
+  display:flex; align-items:start; justify-content:space-between; gap:12px;
+  padding:9px 10px 9px 14px; margin:0 0 8px; border-radius:12px;
+  background:hsl(var(--elevated)/.6); font-size:13px; line-height:1.65;
+}
+.conversation-message .continuity-progress { margin:10px 0 0; max-width:100%; width:fit-content; }
+.continuity-progress [role=status] { white-space:pre-line; overflow-wrap:anywhere; overflow:auto; max-height:min(23dvh,150px); }
+.continuity-progress > button { padding:4px; color:hsl(var(--muted)); }
+.continuity-bar button[aria-expanded=true] { background:hsl(var(--accent)/.14); }
+.continuity-fragment, .continuity-incomplete { margin:6px 0 10px; color:hsl(var(--muted)); font-size:13px; }
+.continuity-incomplete { display:block; }
+.continuity-fragment > summary { cursor:pointer; width:fit-content; padding:5px 0; }
+.continuity-fragment[open] { padding-left:14px; border-left:2px solid hsl(var(--border)); }
+.conversation-answer:has(.is-streaming) .continuity-fragment .conversation-answer-actions { display:flex; }
 .continuity-settings { display:grid; gap:14px; font-size:14px; }
 .continuity-settings > label[data-selected] { display:flex; align-items:flex-start; gap:12px; border:1px solid hsl(var(--border)); border-radius:12px; padding:14px; cursor:pointer; }
 .continuity-settings > label[data-selected=true] { border-color:hsl(var(--accent)/.65); background:hsl(var(--accent)/.06); }

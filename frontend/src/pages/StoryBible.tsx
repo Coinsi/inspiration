@@ -235,7 +235,7 @@ function StoryBibleWorkspace() {
                 <Sparkles size={15} />{uiText("writing:extractingFromTheNovel")}</Button>
               <Button onClick={() => setEditor("new")}>
                 <Plus size={16} />
-                {tr("bible.add")}
+                {uiText("writing:addManually")}
               </Button>
             </>
           )}
@@ -297,7 +297,6 @@ function StoryBibleWorkspace() {
         <section aria-label={uiText("writing:extractSettingsFromANovel")} className="story-extract-panel">
           <div>
             <h2>{uiText("writing:settingsOrganizedByChapter")}</h2>
-            <p>{uiText("writing:firstSelectANovelThenSetTheExtractionRange")}</p>
           </div>
           <div className="story-extract-controls">
             <label>{uiText("writing:startingChapter")}<Input unstyled
@@ -453,21 +452,8 @@ function StoryBibleWorkspace() {
                   ? uiText("writing:noMatchingSettingsFound")
                   : uiText("writing:establishTheFirstSettingForTheStory")}
               </h3>
-              <p>
-                {q || category || chFilter
-                  ? uiText("writing:adjustTheCategoryOrSearchCriteriaToViewOther")
-                  : uiText("writing:youCanManuallyWriteDownTheWorldCharactersAnd")}
-              </p>
-              {q || category || chFilter ? (
+              {!!(q || category || chFilter) && (
                 <Button size="sm" variant="outline" onClick={clearFilters}>{uiText("shots.clearFilter")}</Button>
-              ) : (
-                canEdit && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setEditor("new")}
-                  >{uiText("writing:newConstructionAndStabilization")}</Button>
-                )
               )}
             </div>
           ) : (

@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { api } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
-import { amount, date, Empty, ErrorNotice, Heading, Loading, Notice, useFilters } from "./shared";
+import { amount, date, Empty, ErrorNotice, Heading, Loading, useFilters } from "./shared";
 import { duration, MorePager, ratio } from "./OperationalUI";
 
 type Route = {
@@ -119,7 +119,10 @@ export default function Channels() {
                 <thead>
                   <tr>
                     {columns.map((key) => (
-                      <th key={key}>{label(key)}</th>
+                      <th key={key}>
+                        {label(key)}
+                        {key === "successRate" && <small className="block font-normal">{label("completedDenominator")}</small>}
+                      </th>
                     ))}
                   </tr>
                 </thead>
@@ -219,7 +222,10 @@ export default function Channels() {
             size={25}
             onPage={(n) => set("offset", String(n))}
           />
-          <Notice>{label("channelNote")}</Notice>
+          <details className="mt-3 text-sm text-muted-foreground">
+            <summary className="w-fit cursor-pointer">{label("metricsInfo")}</summary>
+            <p className="mt-2">{label("channelNote")}</p>
+          </details>
         </section>
       )}
     </>

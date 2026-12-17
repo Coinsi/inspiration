@@ -2,7 +2,7 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import String, case, cast, func, or_, select, union
 
@@ -163,6 +163,44 @@ def work_timelines(work_id: uuid.UUID, ctx: ProjectContext = READ, db=DB):
             .order_by(Timeline.created_at.desc())
         )
     )
+
+
+@router.get("/overview")
+def overview(
+    ctx: ProjectContext = READ, db=DB, work_id: uuid.UUID | None = None,
+    offset: int = Query(0, ge=0),
+):
+    from app.modules.conversation.work_overview import overview as read
+
+    return read(db, ctx.project.id, work_id, offset)
+
+
+@router.get("/{work_id}/media")
+def media(
+    work_id: uuid.UUID, ctx: ProjectContext = READ, db=DB, offset: int = Query(0, ge=0),
+):
+    from app.modules.conversation.work_overview import media_page
+
+    get(db, ctx.project.id, work_id)
+    return media_page(db, ctx.project.id, work_id, offset)
+
+
+@router.get("/{work_id}/timelines/{timeline_id}/preview")
+def preview_timeline(
+    work_id: uuid.UUID, timeline_id: uuid.UUID, ctx: ProjectContext = READ, db=DB
+):
+    from app.modules.timeline import editing, service
+
+    get(db, ctx.project.id, work_id)
+    if not db.scalar(select(timeline_link(work_id, timeline_id))):
+        raise NotFound(msg("timeline.theTimelineDoesNotExist"))
+    items, doc = editing.document_with_items(db, ctx.project.id, timeline_id)
+    sources = service.clip_sources(db, ctx.project.id, items)
+    # Resolve floating takes for playback only. Never pin a clip in the editor.
+    for item, source in zip(doc["items"], sources, strict=True):
+        if source:
+            item["generation_id"] = str(source.id)
+    return doc
 
 
 @router.post("/{work_id}/timelines")

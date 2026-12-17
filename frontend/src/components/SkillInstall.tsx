@@ -24,29 +24,6 @@ const modes = [
 ] as const;
 type Mode = (typeof modes)[number]["id"];
 
-export function SkillInstallCard({
-  disabled,
-  onClick,
-}: {
-  disabled: boolean;
-  onClick: () => void;
-}) {
-  const { t: uiText } = useI18n();
-  return (
-    <button
-      className="knowledge-import-card"
-      disabled={disabled}
-      onClick={onClick}
-    >
-      <span>
-        <Plus size={28} strokeWidth={1.4} />
-      </span>
-      <strong>{uiText("tasks:installationSkills")}</strong>
-      <p>{uiText("tasks:markdownZipSkillPackOrGithub")}</p>
-    </button>
-  );
-}
-
 // Mounted per opening, so files and successful request keys never leak into a new installation.
 export function SkillInstall({
   base,
@@ -168,12 +145,10 @@ export function SkillInstall({
         className="knowledge-install"
         open
         title={uiText("tasks:installationSkills")}
-        subtitle={uiText("tasks:letGoodMethodsBecomeYourCreativeTools")}
         onClose={onClose}
         dismissDisabled={busy}
       >
         <div className="knowledge-install-body">
-          <p className="knowledge-install-lead">{uiText("tasks:uploadYourSkillFileOrConnectToGithubTo")}</p>
           <div
             className="knowledge-install-modes"
             role="tablist"

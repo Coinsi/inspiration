@@ -43,7 +43,6 @@ export default function AdminQuotas() {
     <>
       <Heading
         title={uiText("administration:amountsAndCredits")}
-        description={uiText("administration:hereYouCanSetTheMaximumNumberOfItems")}
       />
       {isSuper && (
         <nav className="billing-tabs" aria-label={uiText("administration:usageAndCredits")}>

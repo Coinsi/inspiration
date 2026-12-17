@@ -222,7 +222,6 @@ function BillingManager({ viewerId }: { viewerId: string }) {
     <div className="billing-admin">
       <Heading
         title={uiText("administration:paymentAndCredits")}
-        description={uiText("administration:manageMembershipPackagesPointsPackagesPaymentChannelsAsWellAs")}
       >
         <Button variant="outline" onClick={() => void refresh()}>
           <RefreshCw size={15} />{uiText("common:refresh")}</Button>
@@ -809,7 +808,9 @@ function SettingsForm({
             setSaved(false);
           }}
         />
-        <small>{uiText("administration:thisIsForPaymentRefundAndNotificationPurposesWhen")}</small>
+        <small>{initial.public_origin
+          ? uiText("administration:requiresHttps")
+          : uiText("administration:thisIsForPaymentRefundAndNotificationPurposesWhen")}</small>
       </label>
       <label>{uiText("administration:subscribeToTheUsDollarToChineseYuanExchange")}<Input
           type="text"

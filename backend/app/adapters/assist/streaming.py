@@ -7,6 +7,11 @@ from contextvars import ContextVar
 from io import StringIO
 
 _progress = ContextVar("model_progress", default=None)
+_action_deadline = ContextVar("model_action_deadline", default=None)
+# Bound waiting separately from generation. Keepalives cannot extend an idle
+# stream, and a slow but productive answer can outlive the old four-minute cap.
+MAX_IDLE_SECONDS = 240
+MAX_STREAM_SECONDS = 1200
 MAX_REPLY_BYTES = 2 * 1024 * 1024
 # Providers can send an envelope for every token. Bound transport separately from reply text.
 MAX_TRANSPORT_BYTES = 64 * 1024 * 1024
@@ -22,6 +27,16 @@ class CompletionTruncated(CompletionReadError):
 
 class CompletionInterrupted(CompletionReadError):
     """No terminal response was received. Only a new model decision may be retried."""
+
+    key = "adapters.modelResponseTransmissionInterruptedCompleteResultNotReceived"
+
+
+class StreamIdle(CompletionInterrupted):
+    key = "adapters.streamIdle"
+
+
+class StreamLimit(CompletionInterrupted):
+    key = "adapters.streamLimit"
 
 
 def _check_transport(size):
@@ -41,10 +56,21 @@ def _check_finish(reason):
 
 class _Reply:
     def __init__(self):
+        self.last_delta = time.monotonic()
+        self.deadline = self.last_delta + MAX_STREAM_SECONDS
+        if (deadline := _action_deadline.get()) is not None:
+            self.deadline = min(self.deadline, deadline)
         self.text = StringIO()
         self.size = 0
         self.usage = None
         self.finished = False
+
+    def check_time(self):
+        now = time.monotonic()
+        if now >= self.deadline:
+            raise StreamLimit("接收模型回复已超过本次执行时限")
+        if now - self.last_delta >= MAX_IDLE_SECONDS:
+            raise StreamIdle("等待新内容已超过模型回复的空闲时限")
 
     def append(self, delta):
         self.size += len(delta.encode("utf-8"))
@@ -63,7 +89,11 @@ class _Reply:
             _check_finish(reason)
             if reason == "stop":
                 self.finished = True
-            delta = (choice.get("delta") or {}).get("content")
+            payload = choice.get("delta") or {}
+            delta = payload.get("content")
+            if any(isinstance(payload.get(k), str) and payload[k]
+                   for k in ("content", "reasoning_content", "reasoning")):
+                self.last_delta = time.monotonic()
             if isinstance(delta, str) and delta:
                 self.append(delta)
                 callback = _progress.get()
@@ -79,7 +109,7 @@ class _Reply:
 
 
 @contextmanager
-def progress(callback, *, min_interval=0):
+def progress(callback, *, min_interval=0, deadline=None):
     # Throttle before materializing a growing string, not after copying it for
     # each token. The final action is always read in full by _Reply.result().
     last = None
@@ -94,14 +124,15 @@ def progress(callback, *, min_interval=0):
         callback(buffer.getvalue())
 
     token = _progress.set(emit if callback is not None else None)
+    timing = _action_deadline.set(deadline if deadline is not None else _action_deadline.get())
     try:
         yield
     finally:
         _progress.reset(token)
+        _action_deadline.reset(timing)
 
 
 def read_completion(response):
-    deadline = time.monotonic() + 240
     content_type = response.headers.get("Content-Type", "")
     reply = _Reply()
     if "text/event-stream" not in content_type:
@@ -128,9 +159,9 @@ def read_completion(response):
         return False
 
     while True:
-        if time.monotonic() >= deadline:
-            raise CompletionInterrupted("接收模型回复超时，已超过 4 分钟接收时限")
+        reply.check_time()
         line = response.readline(MAX_TRANSPORT_BYTES - wire_bytes + 1)
+        reply.check_time()
         if not line:
             consume()
             break
@@ -147,13 +178,11 @@ def read_completion(response):
 
 def read_sdk_completion(response):
     """Consume normalized SDK chunks while preserving strict completion/progress semantics."""
-    deadline = time.monotonic() + 240
     reply = _Reply()
     envelope_bytes = 0
     try:
         for chunk in response:
-            if time.monotonic() >= deadline:
-                raise CompletionInterrupted("接收模型回复超时，已超过 4 分钟接收时限")
+            reply.check_time()
             data = chunk.model_dump() if hasattr(chunk, "model_dump") else chunk
             envelope_bytes += len(json.dumps(data, ensure_ascii=False).encode("utf-8"))
             _check_transport(envelope_bytes)

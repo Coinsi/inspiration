@@ -526,9 +526,7 @@ function StoryboardContent() {
                   <span className="storyboard-scene-count">{sc.shot_count}</span>
                 </button>
               ))
-            ) : (
-              <p className="storyboard-directory-empty">{tr("sb.noScenes")}</p>
-            )}
+            ) : null}
             {!scenesLoading && !scenesError && scenes?.length && !scenes.some((sc) =>
               `${sc.title} ${sc.code}`.toLowerCase().includes(sceneSearch.trim().toLowerCase())
             ) ? (
@@ -546,15 +544,15 @@ function StoryboardContent() {
         <section className="storyboard-sequence" aria-label={uiText("production:shotSequence")}>
           <div className="storyboard-sequence-header">
             <div className="storyboard-scene-heading">
-              <h2>{scene ? sceneName : !scenes?.length && !scenesLoading ? (uiText("production:noScenesYet")) : tr("sb.selectScene")}</h2>
+              {(scene || !!scenes?.length) && <h2>{scene ? sceneName : tr("sb.selectScene")}</h2>}
               {scene && durationScope && (
                 <p className="flex flex-wrap gap-x-4 tabular-nums">
-                  <span>{uiText("production:sceneEstimate")} {plannedDuration([scene], lang)}</span>
-                  <span>
-                    {scene.chapter_id
-                      ? (uiText("production:chapterEstimate"))
-                      : (uiText("production:scriptEstimate"))} {plannedDuration(durationScope, lang)}
-                  </span>
+                  {!scene.timed_shot_count && !durationScope.some(item => item.timed_shot_count) ? (
+                    <span>{plannedDuration(durationScope.length ? durationScope : [scene], lang)}</span>
+                  ) : <>
+                    <span>{uiText("production:sceneEstimate")} {plannedDuration([scene], lang)}</span>
+                    <span>{scene.chapter_id ? uiText("production:chapterEstimate") : uiText("production:scriptEstimate")} {plannedDuration(durationScope, lang)}</span>
+                  </>}
                 </p>
               )}
               {scene?.removed_from_script && <p className="text-sm text-muted-foreground">{uiText("production:removedFromTheScriptItsShotsAreKeptHere")}</p>}
@@ -654,10 +652,15 @@ function StoryboardContent() {
             !scenes?.length ? (
               <div className="studio-empty">
                 <Clapperboard size={30} strokeWidth={1.3} aria-hidden="true" />
-                <p>{tr("sb.noScenes")}</p>
-                <Link className="studio-primary" to="../scripts">
-                  {uiText("production:openScripts")}
-                </Link>
+                {scriptFilter || novelId || chapterId || sceneSearch.trim() ? <>
+                  <p>{uiText("production:noMatchingScenes")}</p>
+                  <button className="studio-primary" onClick={() => {
+                    setScriptFilter(""); setNovelId(""); setChapterId(""); setSceneSearch("");
+                  }}>{tr("shots.clearFilter")}</button>
+                </> : <>
+                  <p>{uiText("production:noScenesYet")}</p>
+                  <Link className="studio-primary" to="../scripts">{uiText("production:openScripts")}</Link>
+                </>}
               </div>
             ) : (
               <div className="studio-empty">{tr("sb.selectScene")}</div>

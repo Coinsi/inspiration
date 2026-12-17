@@ -5,6 +5,7 @@ import { SelectField } from "@/components/ui/select-field";
 import "./library-annotation.css";
 import { SearchField } from "@/components/ui/search-field";
 import { useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Search,
@@ -186,6 +187,20 @@ export function LibraryIndexControl({
   );
 }
 
+function SearchPreparation({ projectId, mode, engine }: {
+  projectId: string; mode: "semantic" | "annotated"; engine: "wise" | "local";
+}) {
+  const root = `/projects/${projectId}`;
+  return <div className="mt-4 flex flex-wrap items-center justify-center gap-4 text-sm text-primary">
+    {mode === "annotated" ? <>
+      <Link className="hover:underline" to={`${root}/transcriptions`}>{uiText("library:transcribeEditCaptions")}</Link>
+      <Link className="hover:underline" to={`${root}/library`}>{uiText("library:importCaptions")}</Link>
+    </> : <Link className="hover:underline" to={`${root}/library?prepare=${engine === "local" ? "index" : "processing"}`}>
+      {uiText(engine === "local" ? "library:prepareIndex" : "library:prepareSearch")}
+    </Link>}
+  </div>;
+}
+
 export function LibrarySearch({
   projectId,
   onSelect,
@@ -289,14 +304,7 @@ export function LibrarySearch({
           <span className="rounded-lg bg-primary/10 p-2 text-primary">
             <ScanSearch className="h-6 w-6" />
           </span>
-          <div>
-            <h2 className="font-semibold">
-              {uiText("library:findTheMomentYourStoryNeeds")}
-            </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {uiText("library:findAVisualASoundOrALineOfDialogue")}
-            </p>
-          </div>
+          <h2 className="text-lg font-medium">{uiText("library:findTheMomentYourStoryNeeds")}</h2>
         </div>
         <div className="mb-4 flex flex-wrap gap-2">
           {(["semantic", "annotated"] as const).map((m) => (
@@ -692,13 +700,11 @@ export function LibrarySearch({
             {fileError}
           </p>
         )}
-        <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
-          {mode === "semantic"
-            ? target === "audio"
-              ? uiText("library:searchAcousticContentNotDialogueSearchSavedCaptionsUnderCaptions")
-              : uiText("library:findSimilarImagesAndSampledVideoFramesBriefAppearancesMay")
-            : uiText("library:findWordsInAutomaticTranscriptsImportedCaptionsAndManualAnnotations")}
-        </p>
+        {(mode === "semantic" || !!result.data?.items.length) && <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+          {mode === "annotated" ? uiText("library:findWordsInAutomaticTranscriptsImportedCaptionsAndManualAnnotations")
+            : target === "audio" ? uiText("library:searchAcousticContentNotDialogueSearchSavedCaptionsUnderCaptions")
+            : uiText("library:findSimilarImagesAndSampledVideoFramesBriefAppearancesMay")}
+        </p>}
       </div>
       {mode === "semantic" && (
         <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
@@ -724,25 +730,8 @@ export function LibrarySearch({
         </p>
       ) : null}
       {!submitted ? (
-        <div className="studio-empty min-h-60 rounded-xl border border-dashed">
-          <ScanSearch className="h-9 w-9" />
-          <p>
-            {mode === "annotated"
-              ? uiText("library:findWhereALineIsSpoken")
-              : target === "audio"
-                ? uiText("library:describeTheSoundYouNeed")
-                : target === "face"
-                  ? uiText("library:chooseAnImageAndSelectTheFaceToFind")
-                  : uiText("library:tryDescribingAPersonSceneOrAction")}
-          </p>
-          <span className="max-w-lg text-center text-xs">
-            {mode === "annotated"
-              ? uiText("library:searchAfterTranscriptionImportingSrtOrSavingAnnotationsNoVisual")
-              : engine === "wise"
-                  ? uiText("library:firstCreateCorrespondingIndexesInTheProcessingAndRetrievalSection")
-                  : uiText("library:createABasicSceneIndexOnTheVideoCard")}
-          </span>
-        </div>
+        mode === "annotated" || (engine === "local" && coverage.data?.indexed === 0) || (engine === "wise" && wiseConfigured)
+          ? <SearchPreparation projectId={projectId} mode={mode} engine={engine}/> : null
       ) : result.isFetching ? (
         <div role="status" className="studio-empty">
           {uiText("library:findingRelevantSegments")}
@@ -764,9 +753,7 @@ export function LibrarySearch({
                     ? uiText("library:tryAShorterPhraseOrTranscribeOrImportCaptionsFirst")
                     : uiText("library:noMatchesInTheCurrentIndexedScope")}
                 </p>
-                <span className="text-xs">
-                  {uiText("library:tryAnotherDescriptionOrIndexTheRemainingMedia")}
-                </span>
+                <SearchPreparation projectId={projectId} mode={mode} engine={engine}/>
               </div>
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">

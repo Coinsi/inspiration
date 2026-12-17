@@ -59,20 +59,17 @@ const groups = [
   {
     type: "image",
     get name() { return uiText("models:defaultImageModel"); },
-    get description() { return uiText("models:generateImagesCreateFromReferencesAndExploreVisualIdeas"); },
     icon: Image,
   },
   {
     type: "video",
     get name() { return uiText("models:defaultVideoModel"); },
-    get description() { return uiText("models:videoGenerationImageToVideoAndShotCreation"); },
     icon: Film,
   },
-  { type: "audio", get name() { return uiText("models:defaultAudioModel"); }, get description() { return uiText("models:generateMusicNarrationAndSoundEffects"); }, icon: AudioLines },
+  { type: "audio", get name() { return uiText("models:defaultAudioModel"); }, icon: AudioLines },
   {
     type: "text",
     get name() { return uiText("models:defaultTextModel"); },
-    get description() { return uiText("models:scriptPromptsAndAiAssistedCreation"); },
     icon: MessageSquare,
   },
 ];
@@ -196,8 +193,7 @@ export function DefaultModels({
     <section className="default-models">
       <header className="model-settings-heading">
         <div>
-          <h2>{uiText("models:modelSelection")}</h2>
-          <p>{uiText("models:forDifferentCreationsYouCanChooseTheDefaultModel")}</p>
+          <h2>{uiText(projectId === "platform" ? "models:globalDefaultModel" : "models:defaultModelModelchannels")}</h2>
         </div>
         <Button variant="outline" onClick={services}>{uiText("models:managementServices")}<ArrowRight size={14} />
         </Button>
@@ -249,9 +245,9 @@ export function DefaultModels({
                 </span>
                 <div>
                   <h3>{group.name}</h3>
-                  <p>{group.description}</p>
                 </div>
-                <small>{uiText("models:configuredLength", { length: items.filter((m) => m.ready).length })}</small>
+                {!!items.length && <small>{items.find(m => m.selected)?.name
+                  || uiText("models:noDefaultModelConfigured")}</small>}
                 {items.some((m) => m.selected) && (
                   <Button
                     variant="ghost"
@@ -346,7 +342,7 @@ export function DefaultModels({
                   <p>
                     {platformDefault
                       ? uiText("models:platformModelUsedValue", { value: platformDefault.display_name || platformDefault.provider_name })
-                      : uiText("models:noValueModelConnectedYet", { value: group.name.slice(2, 4) })}
+                      : uiText("models:serviceMissing")}
                   </p>
                   <button onClick={connect}>
                     {platformDefault ? uiText("models:configurationProjectSpecificModel") : uiText("models:addModelService")}

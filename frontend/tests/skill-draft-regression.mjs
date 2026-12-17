@@ -58,7 +58,7 @@ try {
   assert.ok(await name.isVisible());
   await page.screenshot({ path: `${out}/skill-editor-mobile.png`, fullPage: true, animations: 'disabled' });
   await page.getByRole('dialog').getByRole('button', {name: '关闭', exact: true}).click();
-  await page.getByRole('link', { name: '导入外部目录 ↗', exact: true }).click();
+  await page.getByRole('link', { name: '导入资产目录（JSON） ↗', exact: true }).click();
   const file = page.getByLabel('选择外部目录文件', { exact: true });
   await file.setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ items: [{ name: '损坏资料', summary: { invalid: true } }] })) });
   await page.getByText('请选择包含1至100项资产的有效目录', { exact: true }).waitFor();

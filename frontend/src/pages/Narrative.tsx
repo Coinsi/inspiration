@@ -450,7 +450,6 @@ function NarrativeWorkspace() {
           )}
 
           <h1>{novelId ? detail?.title || uiText("writing:readStory") : tr("nar.title")}</h1>
-          {!novelId && <p>{uiText("writing:writeYourOwnStoryOrImportAnExistingManuscript")}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="ghost" onClick={() => navigate(`${base}/scripts`)}>{uiText("writing:scriptLibrary")}</Button>

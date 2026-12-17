@@ -180,18 +180,10 @@ export default function Login() {
         </div>
         <div className="login-story">
           <h1>{uiText("account:creativeTagline")}</h1>
-          <p>
-            {uiText("account:fromTheFirstIdeaToAStoryOfYourOwn")}
-            <br />
-            {uiText("account:yourNextCreativeChapterStartsHere")}
-          </p>
         </div>
       </section>
       <section className="login-pane">
         <div className="login-form-wrap">
-          <p className="text-[11px] tracking-[.2em] text-faint">
-            {t("login.welcome")}
-          </p>
           <h2>
             {registering
               ? uiText("account:createYourAccount")
@@ -199,13 +191,11 @@ export default function Login() {
                 ? uiText("account:signInToPlatformAdministration")
                 : uiText("account:backToYourStudio")}
           </h2>
-          <p className="mt-3 text-sm text-muted-foreground">
+          {(connectingCli || connecting || intent || enteringAdmin) && <p className="text-sm text-muted-foreground">
             {connectingCli ? uiText("agents:loginForTerminal") : connecting ? uiText("agents:loginForAssistant")
               : intent ? (methodName ? uiText("agents:loginForMethod", { name: methodName }) : uiText("agents:loginForTask"))
-              : enteringAdmin
-              ? uiText("account:signInWithAPlatformAdministratorAccountToManageThe")
-              : uiText("account:yourStoriesReferencesAndIdeasAreWaiting")}
-          </p>
+              : uiText("account:signInWithAPlatformAdministratorAccountToManageThe")}
+          </p>}
           {!registering && registeredEmail && (
             <p role="status" className="mt-4 text-sm text-foreground">
               {uiText("account:yourAccountHasBeenCreatedSignInToContinue")}

@@ -126,11 +126,7 @@ export function ProjectDialog({
           void save();
         }}
       >
-        <p className="text-sm text-muted-foreground">
-          {project
-            ? project.name
-            : uiText("account:giveYourStoryANameAndStartCreating")}
-        </p>
+        {project && <p className="text-sm text-muted-foreground">{uiText("account:visibleToProjectMembers")}</p>}
         <label className="block space-y-2 text-sm">
           <span>{uiText("proj.name")}</span>
           <Input

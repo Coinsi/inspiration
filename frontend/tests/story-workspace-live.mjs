@@ -243,7 +243,7 @@ try {
     path: `${out}/bible-dark.png`,
     animations: "disabled",
   });
-  await page.getByRole("button", { name: "从小说提取", exact: true }).click();
+  await page.getByRole("button", { name: "从章节提取", exact: true }).click();
   await page.getByLabel("设定来源小说").selectOption(novel.id);
   await page.getByLabel("起始章", { exact: true }).fill("5");
   await page.getByLabel("结束章", { exact: true }).fill("2");
@@ -253,7 +253,7 @@ try {
       .isDisabled(),
     true,
   );
-  await page.getByRole("button", { name: "从小说提取", exact: true }).click();
+  await page.getByRole("button", { name: "从章节提取", exact: true }).click();
   await page.getByLabel("设定来源小说").selectOption("");
   await page.evaluate(() => {
     document.documentElement.classList.remove("dark");

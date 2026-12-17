@@ -387,9 +387,9 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
                     </span>
                   </div>
                   <h3 className="font-medium">{stage.label}</h3>
-                  <p className="mt-1 min-h-10 text-xs leading-5 text-muted-foreground">
-                    {stage.detail}
-                  </p>
+                  {stage.query.data?.length === 0 && (
+                    <p className="mt-1 text-xs leading-5 text-muted-foreground">{stage.detail}</p>
+                  )}
                   <div className="mt-4 flex items-center justify-between border-t pt-3 text-xs">
                     <span
                       className={

@@ -1,5 +1,6 @@
 import { useI18n } from "@/lib/i18n";
 
+import { ChevronDown, Play } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -11,9 +12,13 @@ import { WorkPicker, type Work } from "./WorkPicker";
 export function WorkEditing({
   projectId,
   workId,
+  timelines,
+  onPreview,
 }: {
   projectId: string;
   workId: string;
+  timelines: Timeline[];
+  onPreview: (timeline: Timeline) => void;
 }) {
   const { t: uiText } = useI18n();
   const base = `/projects/${projectId}`;
@@ -21,10 +26,6 @@ export function WorkEditing({
   const navigate = useNavigate();
   const [choosing, setChoosing] = useState(false);
   const [selected, setSelected] = useState("");
-  const linked = useQuery({
-    queryKey: ["work-timelines", projectId, workId],
-    queryFn: () => api.get<Timeline[]>(`${base}/works/${workId}/timelines`),
-  });
   const all = useQuery({
     queryKey: ["timelines", projectId],
     queryFn: () => api.get<Timeline[]>(`${base}/timelines`),
@@ -41,37 +42,27 @@ export function WorkEditing({
         queryKey: ["work-timelines", projectId, workId],
       });
       await qc.invalidateQueries({ queryKey: ["timelines", projectId] });
+      void qc.invalidateQueries({ queryKey: ["work-overview", projectId] });
       navigate(path(t.id));
     },
   });
+  const associate = <button type="button" className="work-link" aria-expanded={choosing}
+    onClick={() => setChoosing(!choosing)}>{uiText("editing:associateExistingTimelines")}</button>;
   return (
-    <section className="space-y-4 rounded-2xl border bg-surface p-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="font-semibold">{uiText("editing:workingEditing")}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{uiText("editing:theTimelineInEditingIsAlsoPartOfThe")}</p>
-        </div>
-        <div className="flex gap-2">
-          {!linked.isPending && !linked.error && !linked.data?.length && (
-            <Button
-              disabled={connect.isPending}
-              onClick={() => connect.mutate(undefined)}
-            >{uiText("editing:startEditing")}</Button>
-          )}
-          <Button variant="outline" onClick={() => setChoosing(!choosing)}>{uiText("editing:associateExistingTimelines")}</Button>
-        </div>
-      </div>
-      {linked.isPending && <p role="status">{uiText("editing:readingAssociatedClips")}</p>}
-      {linked.data?.map((t) => (
-        <Link
-          key={t.id}
-          className="flex items-center justify-between rounded-xl border p-4 hover:bg-muted"
-          to={path(t.id)}
-        >
-          <span className="truncate">{t.name}</span>
-          <span className="shrink-0 text-sm text-primary">{uiText("editing:continueEditing")}</span>
-        </Link>
-      ))}
+    <div className="work-editing">
+      {!timelines.length && <Button disabled={connect.isPending}
+        onClick={() => connect.mutate(undefined)}>{uiText("editing:startEditing")}</Button>}
+      {!!timelines.length && <details onToggle={event => { if (!event.currentTarget.open) setChoosing(false); }}>
+        <summary>{uiText("editing:workingEditing")} · {timelines.length} <ChevronDown size={14}/></summary>
+        {timelines.map(t => <div key={t.id} className="work-cut">
+          <Link className="min-w-0 truncate" title={t.name} to={path(t.id)}>{t.name}</Link>
+          <span className="shrink-0">{uiText("works:clipCount", { n: t.clip_count || 0 })}</span>
+          {!!t.clip_count && <button type="button" className="p-1" aria-label={uiText("works:playNamedCut", {name:t.name})}
+            onClick={() => onPreview(t)}><Play size={14}/></button>}
+        </div>)}
+        <div className="pt-2">{associate}</div>
+      </details>}
+      {!timelines.length && associate}
       {choosing && (
         <div className="flex flex-wrap gap-2">
           <SelectField
@@ -81,7 +72,7 @@ export function WorkEditing({
             options={[
               { value: "", label: uiText("editing:selectTheTimelineYouWantToAssociate") },
               ...(all.data || [])
-                .filter((t) => !linked.data?.some((l) => l.id === t.id))
+                .filter((t) => !timelines.some((l) => l.id === t.id))
                 .map((t) => ({ value: t.id, label: t.name })),
             ]}
           />
@@ -92,19 +83,18 @@ export function WorkEditing({
           <p className="w-full text-xs text-muted-foreground">{uiText("editing:theConnectionsAreBasedOnTheSameTimelineOf")}</p>
         </div>
       )}
-      {(linked.error || all.error || connect.error) && (
+      {(all.error || connect.error) && (
         <p role="alert" className="text-sm text-danger">
-          {(linked.error || all.error || connect.error)?.message}
+          {(all.error || connect.error)?.message}
           <Button
             variant="ghost"
             onClick={() => {
-              void linked.refetch();
               if (choosing) void all.refetch();
             }}
           >{uiText("editing:refresh")}</Button>
         </p>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -136,6 +126,7 @@ export function TimelineWorks({
         queryKey: ["timeline-works", projectId, timelineId],
       });
       await qc.invalidateQueries({ queryKey: ["work-timelines", projectId] });
+      void qc.invalidateQueries({ queryKey: ["work-overview", projectId] });
       setChoosing(false);
     },
   });

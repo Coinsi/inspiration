@@ -52,7 +52,6 @@ export default function AdminOverview() {
     <>
       <Heading
         title={uiText("administration:platformOverview")}
-        description={uiText("administration:startUnderstandingTheUsageAndOperationOfThePlatformFrom")}
       >
         <Button
           variant="outline"

@@ -2012,8 +2012,6 @@ function Editor({
                 <div className="canvas-empty-mark">
                   <Plus size={28} />
                 </div>
-                <h2>{uiText("canvas:letSLetOurIdeasUnfoldHere")}</h2>
-                <p>{uiText("canvas:aPieceOfTextAReferenceImageOrANew")}</p>
                 <div className="flex flex-wrap justify-center gap-2">
                   <Button variant="outline" onClick={() => add("text")}>
                     <FileText size={15} />{uiText("canvas:writeDownYourIdeas")}</Button>

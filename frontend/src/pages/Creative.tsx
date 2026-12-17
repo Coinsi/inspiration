@@ -167,7 +167,7 @@ export default function Creative({admin=false}: {admin?: boolean}) {
     </header>}
     <main className="creative-main">
       <div className="creative-intro">
-        <div><h1>{label(title)}</h1><p>{label(title+"About")}</p></div>
+        <h1>{label(title)}</h1>
         {!admin && <Button onClick={() => setAdding(true)}><Plus size={16}/>{label("new")}</Button>}
       </div>
       <div className="creative-filters">

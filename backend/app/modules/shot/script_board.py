@@ -18,6 +18,17 @@ from app.models.versioning import Version
 from app.modules.shot.inputs import selected_reference_hashes
 
 
+def visible_scene(project_id):
+    """Match the board's membership, excluding removed scenes and preambles."""
+    return and_(
+        Scene.project_id == project_id, Scene.deleted_at.is_(None),
+        or_(
+            Scene.script_anchor.is_(None),
+            and_(Scene.script_position.is_not(None), Scene.script_anchor != "preamble"),
+        ),
+    )
+
+
 def overview(db: Session, project_id: UUID, script_id: UUID):
     script = db.scalar(
         select(Script.id).where(
@@ -34,13 +45,8 @@ def overview(db: Session, project_id: UUID, script_id: UUID):
         for row in db.execute(
             select(Scene.id, Scene.title)
             .where(
-                Scene.project_id == project_id,
+                visible_scene(project_id),
                 Scene.script_id == script_id,
-                Scene.deleted_at.is_(None),
-                or_(
-                    Scene.script_anchor.is_(None),
-                    and_(Scene.script_position.is_not(None), Scene.script_anchor != "preamble"),
-                ),
             )
             .order_by(Scene.script_position.nulls_last(), Scene.ordinal, Scene.id)
         )

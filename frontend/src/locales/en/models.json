@@ -1,4 +1,5 @@
 {
+  "serviceMissing": "No service configured",
   "chooseFixedRatio": "Keep at least one fixed aspect ratio for text to video.",
   "matchedProtocol": "Matched protocol",
   "omniReference": "Omni reference",
@@ -553,7 +554,7 @@
   "saveModel": "Save model",
   "savePrompt": "Save prompt",
   "saveTemplate": "Save template",
-  "saveTheConnectionFirstThenAddTheModel": "Save the connection first, then add the model.",
+  "saveTheConnectionFirstThenAddTheModel": "Save the connection first",
   "saveTheCreationModel": "Save the creation model",
   "saveUsefulExpressionsSoThatTheNextCreationWill": "Save prompts to reuse in your next project.",
   "savedBailianConnections": "Saved Bailian connections",

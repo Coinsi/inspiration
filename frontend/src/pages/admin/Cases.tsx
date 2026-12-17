@@ -144,7 +144,7 @@ export default function Cases() {
   }
   return (
     <>
-      <Heading title={t("administration:ops.cases")} description={t("administration:ops.caseDesc")}>
+      <Heading title={t("administration:ops.cases")}>
         <Button variant="outline" disabled={list.isFetching} onClick={() => void list.refetch()}>
           <RefreshCw size={15} />
           {t("common:refresh")}

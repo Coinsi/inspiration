@@ -1,4 +1,5 @@
 {
+  "serviceMissing": "未配置服务",
   "chooseFixedRatio": "请至少保留一种固定比例，供文生视频使用",
   "matchedProtocol": "自动匹配的接口",
   "omniReference": "全能参考",
@@ -547,7 +548,7 @@
   "saveModel": "保存模型",
   "savePrompt": "保存提示词",
   "saveTemplate": "保存模板",
-  "saveTheConnectionFirstThenAddTheModel": "先保存连接，再添加模型。",
+  "saveTheConnectionFirstThenAddTheModel": "先保存连接",
   "saveTheCreationModel": "保存创作模型",
   "saveUsefulExpressionsSoThatTheNextCreationWill": "收藏好用的表达，让下一次创作更轻松。",
   "savedBailianConnections": "已保存的百炼连接",

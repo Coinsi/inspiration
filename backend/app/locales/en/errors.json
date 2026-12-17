@@ -73,6 +73,8 @@
   "adapters.modelGatewayResponseTimedOutHttp504PleaseTry": "Model gateway response timed out (HTTP 504). Please try again later.",
   "adapters.modelRequestTimeoutHttp408PleaseTryAgainLater": "Model request timeout (HTTP 408), please try again later.",
   "adapters.modelResponseTransmissionInterruptedCompleteResultNotReceived": "Model response transmission interrupted; complete result not received.",
+  "adapters.streamIdle": "The model stopped sending new content. The stream timed out.",
+  "adapters.streamLimit": "The model response reached the time limit for this step.",
   "adapters.modelServiceIsTemporarilyOverloadedHttp429PleaseTry": "Model service is temporarily overloaded (HTTP 429). Please try again later.",
   "adapters.operationFailedWithSuffixPleaseVerifyTheModelCapability": "{{operation}} failed with {{suffix}}. Please verify the model capability, channel address, and service status.",
   "adapters.partialRedrawingRequiresAReferenceImageMasksAndA": "Partial redrawing requires a reference image, masks, and a model that supports masks.",

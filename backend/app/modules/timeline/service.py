@@ -29,6 +29,11 @@ def create_timeline(db: Session, ctx: ProjectContext, data: schemas.TimelineIn) 
 
 
 def list_timelines(db: Session, project_id: uuid.UUID):
+    return db.execute(timeline_cards(project_id)).mappings().all()
+
+
+def timeline_cards(project_id: uuid.UUID):
+    """Narrow timeline summaries, also usable for a filtered set of works."""
     clip_count = (
         select(func.count(TimelineItem.id))
         .where(TimelineItem.timeline_id == Timeline.id)
@@ -70,7 +75,7 @@ def list_timelines(db: Session, project_id: uuid.UUID):
         .where(Timeline.project_id == project_id, Timeline.deleted_at.is_(None))
         .order_by(Timeline.created_at.desc(), Timeline.id)
     )
-    return db.execute(query).mappings().all()
+    return query
 
 
 def _get_timeline(db: Session, project_id: uuid.UUID, timeline_id: uuid.UUID) -> Timeline:

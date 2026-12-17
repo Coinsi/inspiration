@@ -339,44 +339,6 @@
 .knowledge-card-footer button:hover {
   color: hsl(var(--primary));
 }
-.knowledge-import-card {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  min-height: 236px;
-  padding: 20px;
-  border: 1px dashed hsl(var(--border-strong) / 0.6);
-  border-radius: 13px;
-  background: hsl(var(--fg) / 0.012);
-  transition:
-    background 0.18s,
-    border-color 0.18s;
-}
-.knowledge-import-card:hover {
-  border-color: hsl(var(--primary) / 0.6);
-  background: hsl(var(--primary) / 0.03);
-}
-.knowledge-import-card > span {
-  display: grid;
-  place-items: center;
-  width: 53px;
-  height: 53px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 14px;
-  background: hsl(var(--fg) / 0.025);
-  color: hsl(var(--muted));
-  margin-bottom: 16px;
-}
-.knowledge-import-card strong {
-  font-size: 14px;
-  font-weight: 500;
-  margin-bottom: 7px;
-}
-.knowledge-import-card p {
-  color: hsl(var(--muted));
-  font-size: 11px;
-}
 .knowledge-pagination {
   display: flex;
   justify-content: space-between;
@@ -389,14 +351,6 @@
 .knowledge-pagination > div {
   display: flex;
   gap: 7px;
-}
-.knowledge-empty-layout {
-  display: grid;
-  grid-template-columns: minmax(230px, 0.8fr) 2fr;
-  gap: 16px;
-}
-.knowledge-empty-layout > .knowledge-empty:only-child {
-  grid-column: 1 / -1;
 }
 .knowledge-empty {
   display: flex;
@@ -1119,28 +1073,8 @@
   .knowledge-card {
     min-height: 221px;
   }
-  .knowledge-import-card {
-    min-height: 70px;
-    display: grid;
-    grid-template-columns: 40px minmax(0, 1fr);
-    gap: 2px 12px;
-    padding: 12px 16px;
-    align-content: center;
-    text-align: left;
-  }
-  .knowledge-import-card > span {
-    grid-row: span 2;
-    width: 40px;
-    height: 40px;
-    margin: 0;
-  }
-  .knowledge-import-card strong { margin: 0; }
-  .knowledge-import-card p { font-size: 12px; }
   .knowledge-group + .knowledge-group {
     margin-top: 24px;
-  }
-  .knowledge-empty-layout {
-    grid-template-columns: 1fr;
   }
   .knowledge-page-footer {
     gap: 15px;

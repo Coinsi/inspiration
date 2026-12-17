@@ -1,4 +1,5 @@
 {
+  "visibleToProjectMembers": "Project members can see the cover and details.",
   "aLittleAboutYourStoryOrVision": "A little about your story or vision…",
   "aboutYou": "About you",
   "accountEmail": "Account email",
@@ -24,7 +25,7 @@
   "avatarUpdated": "Avatar updated",
   "backToAccountSettings": "Back to account settings",
   "backToSignIn": "Back to sign in",
-  "backToYourStudio": "Back to your studio",
+  "backToYourStudio": "Sign in",
   "browserAuthorizationTimedOutStartGoogleSignInAgain": "Browser authorization timed out. Start Google sign-in again.",
   "byName": "By name",
   "cancelSignIn": "Cancel sign-in",
@@ -34,7 +35,7 @@
   "changeRole": "Change role",
   "changeValueToValue2AccessChangesTakeEffectImmediately": "Change {{value}} to {{value2}}? Access changes take effect immediately.",
   "chooseAJpgPngOrWebpImageUpTo10": "Choose a JPG, PNG or WebP image up to 10 MB",
-  "chooseOrDropAnImageOptional": "Choose or drop an image · Optional",
+  "chooseOrDropAnImageOptional": "Optional · Choose or drop an image",
   "chooseProjectCover": "Choose project cover",
   "clearSearch": "Clear search",
   "closeNavigation": "Close navigation",

@@ -28,6 +28,8 @@ type TraceItem = {
   attempts: number;
   phase?: string;
   invalid_arguments?: boolean;
+  cancel_origin?: string;
+  stream_reason?: string;
   tool?: string;
   code?: string;
   plan_position?: number;
@@ -221,6 +223,7 @@ export function RunTrace({ id }: { id: string }) {
                         })}
                       </strong>
                       {item.status && <Badge value={item.status} />}
+                      {item.cancel_origin && <small>{t("administration:ops.cancel." + item.cancel_origin)}</small>}
                       <small>
                         #{item.sequence}
                         {item.step_id && " · #" + short(item.step_id)}
@@ -386,6 +389,7 @@ function Step({ id, item, number }: { id: string; item: TraceItem; number: numbe
                   <div>
                     {t("administration:ops.retryN", { number: row.number })} <Badge value={row.status} />
                     <small>{[row.tool, row.phase, row.invalid_arguments && t("workbench:stepInvalidInput"),
+                      row.stream_reason && t("administration:ops.stream." + row.stream_reason),
                       row.code].filter(Boolean).join(" · ")}</small>
                   </div>
                   <small>{date(row.created_at)}</small>

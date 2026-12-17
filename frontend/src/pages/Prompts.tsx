@@ -150,9 +150,7 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
         listHeader={
           <header className="prompt-library-heading">
             <h1 className="text-2xl font-semibold">{uiText("models:promptLibraryPrompts")}</h1>
-            <p className="text-sm text-muted-foreground">{uiText("models:saveUsefulExpressionsSoThatTheNextCreationWill")}{" "}
               <Link className="underline underline-offset-4" to={"/creative?shelf=library&project="+projectId}>{uiText("workbench:creative.library")}</Link>
-            </p>
             <Button size="sm" onClick={() => open("new")}>
               <Plus size={16} />{uiText("prompts.new")}</Button>
           </header>

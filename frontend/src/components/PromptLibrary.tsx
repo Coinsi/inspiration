@@ -241,11 +241,7 @@ export function PromptLibrary({
                   ? uiText("library:noMatchingPromptsFound")
                   : uiText("library:saveFrequentlyUsedVisualDescriptionsHere")}
               </p>
-              <p className="text-sm text-muted-foreground mt-2">
-                {query || category
-                  ? uiText("library:tryAnotherKeywordOrCategory")
-                  : uiText("library:saveDescriptionsOfShotsLightingAndStyleSoYou")}
-              </p>
+              {(query || category) && <p className="mt-2 text-sm text-muted-foreground">{uiText("library:tryAnotherKeywordOrCategory")}</p>}
             </div>
           )}
         </>

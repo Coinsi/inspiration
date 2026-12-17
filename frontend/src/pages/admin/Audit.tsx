@@ -12,7 +12,6 @@ import {
   ErrorNotice,
   Heading,
   Loading,
-  Notice,
   Pager,
   useFilters,
 } from "./shared";
@@ -122,7 +121,7 @@ export default function AdminAudit() {
     <>
       <Heading
         title={uiText("administration:operationRecord")}
-        description={uiText("administration:traceThePerformersTimingAndTargetsOfPlatformManagement")}
+        description={uiText("administration:onlyPlatformLevelOperationSummariesAreDisplayedCreationLogs")}
       />
       <div className="admin-filters">
         <StudioSelect
@@ -243,7 +242,6 @@ export default function AdminAudit() {
           />
         </section>
       )}
-      <Notice>{uiText("administration:onlyPlatformLevelOperationSummariesAreDisplayedCreationLogs")}</Notice>
     </>
   );
 }

@@ -1499,12 +1499,7 @@ function TimelineDraft({
                 <span className="editing-start-icon">
                   <Film size={30} strokeWidth={1.3} />
                 </span>
-                <h2>
-                  {uiText("editing:bringYourStoryTogether")}
-                </h2>
-                <p>
-                  {uiText("editing:addImagesOrVideoThenArrangeYourShotsSoundAnd")}
-                </p>
+                <h2>{uiText("editing:addImagesOrVideoThenArrangeYourShotsSoundAnd")}</h2>
                 <Button
                   disabled={pending}
                   onClick={() => {

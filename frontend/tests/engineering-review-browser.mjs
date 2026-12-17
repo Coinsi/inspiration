@@ -245,6 +245,17 @@ await context.route("**/api/**", async (route) => {
         engineering_revision: revision,
       },
     ]);
+  if (path.endsWith("/works/overview"))
+    return respond({
+      items: [{
+        id: "w", title: "科幻短片", script_id: null, engineering_revision: revision,
+        scenes: 0, shots: 0, selected: 0, images: 0, videos: 0, audios: 0,
+        frames: [], media: [], cover: null,
+        timelines: [{ id: "t", name: "样片时间线", kind: "main", clip_count: 1 }],
+      }],
+      has_more: false,
+    });
+  if (path.endsWith("/works/w/timelines/t/preview")) return respond(doc);
   if (path.endsWith("/works"))
     return respond([
       {
@@ -524,13 +535,15 @@ try {
   await page.getByRole("heading", { name: "作品", exact: true }).waitFor();
   await page.getByRole("link").filter({ hasText: "科幻短片" }).click();
   await page.getByRole("heading", { name: "科幻短片", exact: true }).waitFor();
-  await page
-    .getByRole("heading", { name: "样片时间线", exact: true })
-    .waitFor();
+  await page.getByRole("button", { name: "预览剪辑", exact: true }).click();
+  await page.getByRole("dialog", { name: "样片时间线", exact: true }).waitFor();
+  await page.locator(".timeline-live-controls").waitFor();
+  await page.keyboard.press("Escape");
   await page.screenshot({ path: `${out}/work-desktop.png` });
-  await page.getByRole("link", { name: "样片时间线 继续剪辑 →" }).click();
+  await page.getByRole("link", { name: "继续剪辑", exact: true }).click();
   await page.getByRole("link", { name: "科幻短片 · 返回作品 ↗" }).click();
-  await page.getByRole("heading", { name: "工作剪辑", exact: true }).waitFor();
+  await page.locator(".work-editing summary").click();
+  await page.getByRole("link", { name: "样片时间线", exact: true }).waitFor();
   await page.getByRole("button", { name: "候选预览", exact: true }).click();
   await page.getByRole("button").filter({ hasText: "已采用 · 版本 1" }).click();
   await page.locator("video").waitFor();

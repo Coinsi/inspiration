@@ -14,7 +14,6 @@ export default function AssetImport() {
       <header className="page-heading">
         <div>
           <h1>{uiText("library:importExternalDirectory")}</h1>
-          <p>{uiText("library:organizeTheExistingCharacterSceneAndPropInformationInto")}</p>
         </div>
         <Link className="studio-link" to={`/projects/${projectId}/assets`}>{uiText("trash.back")}</Link>
       </header>

@@ -263,9 +263,6 @@ function ProjectMembersPanel({ projectId }: { projectId: string }) {
       <header className="members-heading">
         <div>
           <h1>{uiText("account:projectMembers")}</h1>
-          <p>
-            {uiText("account:viewProjectMembersRolesAndPermissions")}
-          </p>
         </div>
         {canManage && (
           <Button

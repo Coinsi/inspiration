@@ -9,7 +9,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import case, literal_column, select, text, update
+from sqlalchemy import case, func, literal_column, select, text, update
 from sqlalchemy.orm import SessionTransaction, load_only
 
 from app.core.config import settings
@@ -111,6 +111,19 @@ def get_run(db, ctx, run_id, lock=False):
     if not run:
         raise NotFound(msg('harness.theProductionTaskDoesNotExist'))
     return run
+
+
+def _interrupt_preview(task):
+    # Under the run lock, use the last fenced database write, even when the
+    # scheduler loaded only a narrow task projection. No per-step SELECT or
+    # copying previews into checkpoints. A short second attempt cannot erase
+    # the more useful previous fragment.
+    if task.parent_id is None:
+        live, saved = ProductionTask.model_preview, ProductionTask.interrupted_preview
+        task.interrupted_preview = case(
+            (func.length(live) > func.coalesce(func.length(saved), 0), live), else_=saved,
+        )
+    task.model_preview = None
 
 
 def _view_state(task):
@@ -463,7 +476,7 @@ def _waiting_review(db, rows, data):
     return task, attempt
 
 
-def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=None):
+def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=None, origin=None):
     """Apply a command to a run already locked by get_run in this transaction."""
     require(ctx.role, "agent.run")
     if run.created_by != ctx.user.id or run.project_id != ctx.project.id:
@@ -581,7 +594,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             run.error = {}
         for task in rows:
             if task.status not in TERMINAL:
-                task.model_preview = None
+                _interrupt_preview(task)
                 task.status, task.lease_token, task.lease_expires_at = "canceled", None, None
     elif data.action == "update_limits":
         from app.modules.harness.retry import generation_quota_tasks
@@ -1039,6 +1052,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         for task in rows:
             if task.id in affected and task.status != "superseded":
                 task.model_preview = None
+                task.interrupted_preview = None
                 task.status, task.lease_token, task.lease_expires_at = "superseded", None, None
         run.revision += 1
         replacements = {}
@@ -1158,6 +1172,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             }
             parent.state = {**parent.state, "evidence_invalid_before": now().isoformat()}
             parent.model_preview = None
+            parent.interrupted_preview = None
             parent.status, parent.lease_token, parent.lease_expires_at = (
                 "waiting_children",
                 None,
@@ -1200,7 +1215,9 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         db,
         run,
         f"user.{data.action}",
-        {"request": data.model_dump(mode="json")},
+        {"request": data.model_dump(mode="json"), **(
+            {"origin": origin or "run_control"} if data.action == "cancel" else {}
+        )},
         actor_id=ctx.user.id,
         request_key=data.request_key,
         notify=not defer_wake,
@@ -1482,7 +1499,7 @@ def maintain(db, run_id, *, skip_locked=False, orchestrator="local", wait_hints=
 
             record_elapsed(attempt, task.lease_expires_at, run=run)
         # An expired lease is not proof that an external call never happened.
-        task.model_preview = None
+        _interrupt_preview(task)
         task.status, task.lease_token = "uncertain", None
         task.error = {
             "code": "LEASE_EXPIRED",
@@ -1823,7 +1840,7 @@ def finish_attempt(
         and task.lease_token == attempt.lease_token
         and (not task.lease_expires_at or task.lease_expires_at <= now())
     ):
-        task.model_preview = None
+        _interrupt_preview(task)
         task.status, task.lease_token = "uncertain", None
         task.error = {
             "code": "LEASE_EXPIRED",
@@ -1845,7 +1862,12 @@ def finish_attempt(
             publish_transition(db, run)
         return False
     attempt.status = "failed" if error else "succeeded"
-    task.model_preview = None
+    if error and (error.get("model_retry") or error.get("code") == "PROVIDER_ERROR"):
+        _interrupt_preview(task)
+    else:
+        task.model_preview = None
+        if status == "succeeded":
+            task.interrupted_preview = None
     task.status, task.lease_token, task.lease_expires_at = status, None, None
     task.result, task.error = result or {}, error or {}
     if state is not None:

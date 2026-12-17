@@ -1544,7 +1544,9 @@ def _execute_attempt(ticket, sessions=None):
             deciding = True
             stream = prepared.get("stream_reply") and not kernel.pending_lookup(prepared["packet"])
             preview = writer(sessions, ticket, min_interval=0.4) if stream else None
-            with progress(preview, min_interval=0.06):
+            # Leave room to commit the decision or schedule recovery before
+            # the activity's heartbeat and execution budget expire.
+            with progress(preview, min_interval=0.06, deadline=deadline - 30):
                 if prepared.get("generation_preparation"):
                     from app.modules.harness.generation_context import decide
 

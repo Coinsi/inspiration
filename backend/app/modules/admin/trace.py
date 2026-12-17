@@ -328,6 +328,17 @@ def _jobs(db, actor, run, status, offset, limit):
     ]
 
 
+_CONTROL_ORIGINS = ("composer_stop", "message_menu", "conversation_control", "run_control")
+_STREAM_REASONS = {
+    "adapters.streamIdle": "idle",
+    "adapters.streamLimit": "limit",
+    "adapters.modelResponseTransmissionInterruptedCompleteResultNotReceived": "connection",
+    "adapters.waitingForTheModelServiceResponseTimedOutPleaseTry": "timeout",
+    "adapters.modelGatewayResponseTimedOutHttp504PleaseTry": "gateway",
+    "adapters.modelRequestTimeoutHttp408PleaseTryAgainLater": "request_timeout",
+}
+
+
 def _events(db, run, before, limit):
     query = select(
         Event.sequence,
@@ -335,6 +346,7 @@ def _events(db, run, before, limit):
         Event.created_at,
         Event.payload["task_id"].astext.label("step_id"),
         Event.payload["status"].astext.label("status"),
+        Event.payload["origin"].astext.label("origin"),
     ).where(Event.run_id == run.id)
     if before is not None:
         query = query.where(Event.sequence < before)
@@ -345,6 +357,8 @@ def _events(db, run, before, limit):
             "created_at": row.created_at,
             "step_id": identifier(row.step_id),
             "status": LABEL(row.status),
+            **({"cancel_origin": row.origin} if row.kind == "user.cancel"
+               and row.origin in _CONTROL_ORIGINS else {}),
         }
         for row in db.execute(query.order_by(Event.sequence.desc()).limit(limit + 1))
     ]
@@ -363,6 +377,8 @@ def attempts(db, run_id, task_id, offset, limit):
             ).label("status"),
             Attempt.created_at,
             Attempt.updated_at,
+            # Expose bounded explanations, never a provider-supplied error body.
+            case(_STREAM_REASONS, value=Attempt.error["message_key"].astext).label("stream_reason"),
             Attempt.operation["phase"].astext.label("phase"),
             Attempt.operation["tool"].astext.label("tool"),
             func.coalesce(

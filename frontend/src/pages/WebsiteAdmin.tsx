@@ -75,7 +75,7 @@ function Editor() {
     [documentDraft, setDocumentDraft] = useState<SiteDocument | null>(null),
     [dirty, setDirty] = useState(false);
   const content = documentDraft?.translations?.[edition] ?? documentDraft;
-  const [group, setGroup] = useState<Group>("hero"),
+  const [group, setGroup] = useState<Group>(() => window.location.hash === "#banners" ? "banners" : "hero"),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
@@ -394,17 +394,8 @@ function Editor() {
             <header className="website-editor-heading">
               <p>{uiText("administration:contentStudio")}</p>
               <h1>{groups.find((g) => g.key === group)?.label}</h1>
-              <span>
-                {group === "hero"
-                  ? uiText("administration:setTheBrandNameAndTheContentForThe")
-                  : group === "banners"
-                    ? uiText("administration:replaceTheActivityImageAdjustTheOrderPreviewBefore")
-                  : group === "sections"
-                    ? uiText("administration:adjustTheContentAndDisplayOrderOfEachSectionOn")
-                    : group === "media"
-                      ? uiText("administration:materialsIntendedForPublicDisplaySeparatedFromPrivateProjects")
-                      : uiText("administration:eachReleaseIsRecordedAndAfterRestorationItCan")}
-              </span>
+              {group === "media" && <span>{uiText("administration:materialsIntendedForPublicDisplaySeparatedFromPrivateProjects")}</span>}
+              {group === "history" && <span>{uiText("administration:eachReleaseIsRecordedAndAfterRestorationItCan")}</span>}
             </header>
             {group === "hero" && (
               <>

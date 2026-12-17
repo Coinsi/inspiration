@@ -334,9 +334,6 @@ export function LibraryProcessing({ projectId }: { projectId: string }) {
       <div className="library-processing-intro">
         <div>
           <h2>{uiText("library:makeYourMediaDiscoverable")}</h2>
-          <p>
-            {uiText("library:followPreviewsCaptionsAndSearchPreparationReviewResultsOrRetry")}
-          </p>
         </div>
         <span className="library-processing-auto">
           {providers.data?.enabled && providers.data.automatic
@@ -382,15 +379,7 @@ export function LibraryProcessing({ projectId }: { projectId: string }) {
                         : uiText("library:playbackPreviews")}
                     <span>{provider.name}</span>
                   </h3>
-                  <p>
-                    {provider.id === "wise"
-                      ? provider.capabilities.includes("audio")
-                        ? uiText("library:findVisualsByDescriptionOrImageAndSoundsByDescription")
-                        : uiText("library:findVisualsByDescriptionOrImageSoundIndexingIsNot")
-                      : provider.capabilities.includes("speech")
-                        ? uiText("library:preparePlayablePreviewsAndTranscribeSpokenDialogue")
-                        : uiText("library:prepareLightweightPlayablePreviewsTranscriptionIsNotEnabled")}
-                  </p>
+                  {!configured && <p>{uiText("library:anAdministratorNeedsToEnableAndConnectThisService")}</p>}
                   <span
                     className={`library-processing-service-status ${configured ? "is-configured" : ""}`}
                   >
@@ -408,9 +397,9 @@ export function LibraryProcessing({ projectId }: { projectId: string }) {
       )}
       <div className="library-processing-queue-heading">
         <h3>{uiText("library:processingHistory")}</h3>
-        <span>
-          {uiText("library:startTasksFromProcessingSearchOnAMediaCard")}
-        </span>
+        <Link className="text-sm text-primary hover:underline" to={`/projects/${projectId}/library?prepare=processing`}>
+          {uiText("library:selectSource")}
+        </Link>
       </div>
       {runs.isPending ? (
         <div role="status" className="studio-empty">

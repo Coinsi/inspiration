@@ -399,9 +399,6 @@ function LibraryContent({ projectId }: { projectId: string }) {
                       ? uiText("library:noMediaInThisFolder")
                       : uiText("library:bringInYourFirstMedia")}
               </h2>
-              <p className="max-w-md text-center text-sm">
-                {uiText("library:previewsArePreparedAfterUploadSelectATimeRangeAnd")}
-              </p>
               {canEdit && !deleted && !search && (
                 <Button onClick={() => setUpload({})}>
                   {uiText("library:chooseMedia")}
@@ -612,7 +609,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
                               hasAudio={ready.has_audio}
                             />
                             {kind === "video" && (
-                              <details className="mt-3 text-xs text-muted-foreground">
+                              <details className="mt-3 text-xs text-muted-foreground" open={params.get("prepare") === "index" || undefined}>
                                 <summary className="cursor-pointer">
                                   {uiText("library:basicVisualIndex")}
                                 </summary>

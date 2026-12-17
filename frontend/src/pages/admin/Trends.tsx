@@ -222,7 +222,11 @@ function Cohort({ cohort: c }: { cohort: Report["cohort"] }) {
           ...(c.paying_new == null ? [] : [stat("payRatio", c.paying_new, c.new_users)]),
         ]}
       />
-      <Notice>{t("administration:ops.retentionNote")}</Notice>
+      <p className="mt-3 text-sm text-muted-foreground">{t("administration:ops.completeDays")}</p>
+      <details className="mt-2 text-sm text-muted-foreground">
+        <summary className="w-fit cursor-pointer">{t("administration:ops.formula")}</summary>
+        <p className="mt-2">{t("administration:ops.retentionNote")}</p>
+      </details>
     </section>
   );
 }
@@ -285,7 +289,11 @@ function Cash({ report }: { report: Report }) {
           </div>
         );
       })}
-      <Notice>{t("administration:ops.spendNote")}</Notice>
+      <Notice>{t("administration:ops.netScope")}</Notice>
+      <details className="mt-2 text-sm text-muted-foreground">
+        <summary className="w-fit cursor-pointer">{t("administration:ops.formula")}</summary>
+        <p className="mt-2">{t("administration:ops.spendNote")}</p>
+      </details>
       <Modal
         open={open}
         onClose={() => show(false)}

@@ -120,7 +120,7 @@ try {
     `${base}/projects/${empty.id}/tasks?job=${fixture.retry_job}`,
   );
   await page
-    .getByRole("heading", { name: "从一次创作开始", exact: true })
+    .getByRole("heading", { name: "暂无任务", exact: true })
     .waitFor();
   await page.getByText("任务不存在", { exact: false }).waitFor();
   assert.equal(await page.locator(".task-row").count(), 0);

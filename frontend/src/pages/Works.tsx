@@ -7,13 +7,13 @@ import {
   RestoreWorkVersion,
 } from "@/components/WorkSavedOutputs";
 import { DocumentChangeReview } from "@/components/WorkPackage";
-import { WorkEditing } from "@/components/WorkEditing";
+import { WorkCard, WorkGallery, WorkHeader, type OverviewPage, type WorkSummary } from "@/components/WorkOverview";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowUpRight, Film, Layers, Loader2 } from "lucide-react";
-import { api, blobUrl, type Timeline } from "@/lib/api";
-import { WorkPicker, type Work } from "@/components/WorkPicker";
+import { api, blobUrl } from "@/lib/api";
+import { WorkPicker } from "@/components/WorkPicker";
 import { MediaVideo } from "@/components/MediaVideo";
 import { Button } from "@/components/ui/button";
 import "./cuts.css";
@@ -57,10 +57,15 @@ export default function Works() {
   const { projectId = "", workId } = useParams();
   const navigate = useNavigate();
   const base = `/projects/${projectId}`;
+  const [params, setParams] = useSearchParams();
+  const page = Math.max(0, Math.min(100000, Number.parseInt(params.get("page") || "1", 10) - 1 || 0));
   const works = useQuery({
-    queryKey: ["works", projectId],
-    staleTime: 30_000,
-    queryFn: () => api.get<Work[]>(`${base}/works`),
+    queryKey: ["work-overview", projectId, workId || page],
+    queryFn: ({signal}) => api.get<OverviewPage>(
+      `${base}/works/overview?${workId ? "work_id=" + encodeURIComponent(workId) : "offset=" + page * 24}`,
+      {signal}),
+    staleTime: 0,
+    retry: 1,
   });
   if (workId)
     return (
@@ -68,7 +73,8 @@ export default function Works() {
         key={`${projectId}/${workId}`}
         projectId={projectId}
         workId={workId}
-        works={works.data}
+        work={works.data?.items[0]}
+        refreshWork={() => void works.refetch()}
         error={works.error}
       />
     );
@@ -77,7 +83,6 @@ export default function Works() {
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight [font-family:var(--font-editorial)]">{uiText("nav.works")}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">{uiText("works:fromCreationToFinalizationViewTheContentAndVersionsOf")}</p>
         </div>
         <WorkPicker
           projectId={projectId}
@@ -93,43 +98,17 @@ export default function Works() {
           <Button variant="ghost" onClick={() => works.refetch()}>{uiText("common:retry")}</Button>
         </p>
       )}
-      {works.data?.length === 0 && (
-        <div className="grid overflow-hidden rounded-xl border bg-surface sm:grid-cols-[minmax(180px,2fr)_3fr]">
-          <div aria-hidden="true" className="h-32 bg-[url('/images/studio-scenes.webp')] bg-[length:300%_auto] bg-[position:50%_57%] sm:h-full sm:min-h-52" />
-          <div className="self-center p-6 sm:p-9">
-            <h2 className="text-2xl font-semibold [font-family:var(--font-editorial)]">{uiText("works:createYourFirstPieceOfWork")}</h2>
-            <p className="mt-3 max-w-md text-sm leading-7 text-muted-foreground">{uiText("works:firstGiveTheWorkANameThenEditAnd")}</p>
-          </div>
-        </div>
+      {works.data?.items.length === 0 && page === 0 && (
+        <p className="text-muted-foreground">{uiText("works:createYourFirstPieceOfWork")}</p>
       )}
-      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-        {works.data?.map((work) => (
-          <Link
-            key={work.id}
-            to={`${base}/works/${work.id}`}
-            className="group flex min-w-0 flex-col rounded-xl border bg-surface p-5 transition-colors hover:border-primary/50 focus-visible:border-primary md:p-6"
-          >
-            <div className="mb-5 flex items-center justify-between gap-3">
-              <span className="rounded-md border p-2.5 text-muted-foreground">
-                <Film size={23} />
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {work.engineering_revision
-                  ? uiText("works:usedVersionEngineeringRevision", { engineering_revision: work.engineering_revision })
-                  : uiText("works:noVersionSelectedYet")}
-              </span>
-            </div>
-            <h2 className="line-clamp-2 break-words text-xl font-semibold leading-snug [font-family:var(--font-editorial)]" title={work.title}>{work.title}</h2>
-            <p className="mb-5 mt-2 text-sm text-muted-foreground">
-              {work.script_id ? uiText("works:associatedScript") : uiText("works:independentWorks")}
-            </p>
-            <div className="mt-auto flex items-center justify-between border-t pt-4 text-sm text-muted-foreground group-hover:text-foreground">
-              <span>{uiText("works:viewContentAndCandidates")}</span>
-              <ArrowUpRight size={18} />
-            </div>
-          </Link>
-        ))}
+      <div className="grid gap-x-5 gap-y-9 sm:grid-cols-2 xl:grid-cols-3">
+        {works.data?.items.map(work => <WorkCard key={work.id} projectId={projectId} work={work}/>)}
       </div>
+      {(page > 0 || works.data?.has_more) && <div className="flex items-center justify-end gap-3 text-sm">
+        <Button variant="ghost" disabled={!page} onClick={() => setParams({page:String(page)})}>{uiText("common:previous")}</Button>
+        {uiText("works:pageValue", {value:page+1})}
+        <Button variant="ghost" disabled={!works.data?.has_more} onClick={() => setParams({page:String(page+2)})}>{uiText("common:next")}</Button>
+      </div>}
     </div>
   );
 }
@@ -137,22 +116,25 @@ export default function Works() {
 function WorkDetail({
   projectId,
   workId,
-  works,
+  work,
+  refreshWork,
   error,
 }: {
   projectId: string;
   workId: string;
-  works?: Work[];
+  work?: WorkSummary;
+  refreshWork: () => void;
   error: Error | null;
 }) {
   const { t: uiText } = useI18n();
   const base = `/projects/${projectId}`;
   const path = `${base}/works/${workId}/engineering`;
-  const work = works?.find((w) => w.id === workId);
   const [query, setQuery] = useSearchParams();
-  type WorkTab = "current" | "candidates" | "history" | "documents";
+  type WorkTab = "overview" | "current" | "candidates" | "history" | "documents";
   const requestedTab = query.get("view");
-  const tab: WorkTab = requestedTab === "candidates" || requestedTab === "history" || requestedTab === "documents" ? requestedTab : "current";
+  const tab: WorkTab = requestedTab === "candidates" || requestedTab === "history" ||
+    requestedTab === "documents" || requestedTab === "current" ? requestedTab :
+    query.has("change") ? "candidates" : "overview";
   const setTab = (value: WorkTab) => setQuery(previous => {
     const next = new URLSearchParams(previous);
     next.set("view", value);
@@ -170,6 +152,7 @@ function WorkDetail({
   const current = useQuery({
     queryKey: ["engineering", projectId, workId],
     queryFn: () => api.get<{ revision: number; snapshot: Snapshot }>(path),
+    enabled: tab === "current",
   });
   const changes = useQuery({
     queryKey: ["engineering-changes", projectId, workId, offset],
@@ -180,10 +163,6 @@ function WorkDetail({
     queryKey: ["engineering-history", projectId, workId, offset],
     queryFn: () => api.get<Commit[]>(`${path}/history?offset=${offset}`),
     enabled: tab === "history",
-  });
-  const timelines = useQuery({
-    queryKey: ["timelines", projectId],
-    queryFn: () => api.get<Timeline[]>(`${base}/timelines`),
   });
   const detail = useQuery({
     queryKey: ["engineering-change", projectId, workId, selected],
@@ -203,8 +182,7 @@ function WorkDetail({
   const captures = Object.entries(snapshot?.timeline_captures || {});
   const problem =
     error ||
-    current.error ||
-    timelines.error ||
+    (tab === "current" && current.error) ||
     (tab === "candidates"
       ? changes.error || detail.error
       : tab === "history"
@@ -213,8 +191,8 @@ function WorkDetail({
   const editLink = (id: string, review = false) =>
     `${base}/cuts?timeline=${encodeURIComponent(id)}&work=${workId}${review ? "&review=1" : ""}${review && selected && tab === "candidates" ? "&change=" + encodeURIComponent(selected) : ""}`;
   const retry = () => {
-    void current.refetch();
-    void timelines.refetch();
+    if (error) refreshWork();
+    if (tab === "current") void current.refetch();
     if (tab === "candidates") {
       void changes.refetch();
       if (selected) void detail.refetch();
@@ -228,32 +206,18 @@ function WorkDetail({
         className="inline-flex items-center gap-2 text-sm text-muted-foreground"
       >
         <ArrowLeft size={16} />{uiText("works:allWorks")}</Link>
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="break-words text-3xl font-semibold [font-family:var(--font-editorial)]">
-            {work?.title || (works ? uiText("works:theWorkIsUnavailable") : uiText("works:readingTheWorkWorks"))}
-          </h1>
-          <p className="mt-3 text-sm text-muted-foreground">
-            {current.data?.revision
-              ? uiText("works:currentVersionUsedRevision", { revision: current.data.revision })
-              : uiText("works:noContentSelectedYet")}
-          </p>
-        </div>
-        {work?.script_id && (
-          <Link className={linkStyle} to={`${base}/scripts/${work.script_id}`}>{uiText("works:openScript")}<ArrowUpRight size={16} />
-          </Link>
-        )}
-      </header>
+      {work && <WorkHeader projectId={projectId} work={work} overview={tab === "overview"}/>}
+      {!work && !error && <p role="status">{uiText("works:readingTheWorkWorks")}</p>}
       {problem && (
         <div role="alert" className="rounded-xl border p-4 text-danger">
           {problem.message}
           <Button variant="ghost" onClick={retry}>{uiText("works:refresh")}</Button>
         </div>
       )}
-      {work && <WorkEditing projectId={projectId} workId={workId} />}
-      <nav aria-label={uiText("works:workContent")} className="grid grid-cols-2 gap-1 border-b pb-2 min-[410px]:flex min-[410px]:flex-wrap">
+      <nav aria-label={uiText("works:workContent")} className="work-tabs">
         {(
           [
+            ["overview", uiText("works:overview")],
             ["current", uiText("works:adoptedContent")],
             ["documents", uiText("works:projectContent")],
             ["candidates", uiText("works:candidate")],
@@ -268,13 +232,14 @@ function WorkDetail({
               setRevision(null);
             }}
             aria-current={tab === key ? "page" : undefined}
-            className={`rounded-lg px-4 py-2 text-sm ${tab === key ? "bg-primary/10 font-medium text-primary" : "text-muted-foreground hover:bg-muted"}`}
+            className="shrink-0"
           >
             {label}
           </button>
         ))}
       </nav>
-      {current.isPending && <p role="status">{uiText("works:readingTheContentOfTheWork")}</p>}
+      {tab === "overview" && work && <WorkGallery projectId={projectId} work={work}/>}
+      {tab === "current" && current.isPending && <p role="status">{uiText("works:readingTheContentOfTheWork")}</p>}
       {tab === "documents" && (
         <WorkDocuments projectId={projectId} workId={workId} />
       )}
@@ -296,7 +261,7 @@ function WorkDetail({
           {history.data?.length === 0 && (
             <p className="text-muted-foreground">{uiText("works:thereAreNoAdoptedHistoricalVersionsYet")}</p>
           )}
-          {history.data?.length !== 0 && revision === null && (
+          {!!history.data?.length && revision === null && (
             <p className="w-full text-sm text-muted-foreground">{uiText("works:selectAVersionToViewTheSavedContentAtThat")}</p>
           )}
         </div>
@@ -324,7 +289,7 @@ function WorkDetail({
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <h2 className="text-lg font-semibold">
-                    {timelines.data?.find((t) => t.id === id)?.name ||
+                    {work?.timelines.find((t) => t.id === id)?.name ||
                       uiText("works:editingValue", { value: index + 1 })}
                   </h2>
                   <p className="mt-2 text-sm text-muted-foreground">{uiText("works:lengthSegmentsLength2TracksLength3Subtitles", { length: capture.document.items.length, length2: capture.document.audio.length, length3: capture.document.subtitles.length })}</p>
@@ -364,14 +329,7 @@ function WorkDetail({
           {!captures.length &&
             !snapshot.resources?.length &&
             !Object.keys(snapshot.native_roots || {}).length && (
-              <section className="rounded-2xl border bg-surface px-6 py-16 text-center">
-                <Film
-                  size={32}
-                  className="mx-auto mb-4 text-muted-foreground"
-                />
-                <h2 className="text-xl font-medium">{uiText("works:noWorkVersionSelectedYet")}</h2>
-                <p className="mx-auto my-4 max-w-md text-sm leading-6 text-muted-foreground">{uiText("works:startOrContinueEditingInTheWorkingClipAt")}</p>
-              </section>
+              <p className="text-sm text-muted-foreground">{uiText("works:emptyVersion")}</p>
             )}
         </>
       )}
@@ -462,7 +420,8 @@ function WorkDetail({
           </section>
         </div>
       )}
-      {(tab === "candidates" || tab === "history") && (
+      {(tab === "candidates" || tab === "history") &&
+        (offset > 0 || (tab === "history" ? history.data : changes.data)?.length === 30) && (
         <div className="flex items-center justify-end gap-3 text-sm">
           <Button
             variant="ghost"

@@ -108,7 +108,7 @@ def snapshot(db, run):
     }
 
 
-def receipt(db, run, message, data):
+def progress_text(db, run):
     status = snapshot(db, run)
     parts = [label_ref(f"during.{status['status']}")]
     if status["count"] > 1 or status["unit"] == "generation":
@@ -138,7 +138,11 @@ def receipt(db, run, message, data):
                 **{k: status[k] for k in ("spent", "reserved", "limit", "remaining")},
             )
         )
-    message.content, spans = assemble(parts)
+    return assemble(parts)
+
+
+def receipt(db, run, message, data):
+    message.content, spans = progress_text(db, run)
     message.status = "completed"
     # Do not take the producer's live projection, lease or revision.
     message.context = {

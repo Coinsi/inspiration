@@ -214,7 +214,7 @@ function ChooseProject({item,projectId,op,close,done}: {item:Detail; projectId:s
   const error=projects.error || installed.error || action.error;
   return <Modal open onClose={close} closeDisabled={action.isPending} title={label("chooseProject")} width={480}>
     <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">{label(op==="use"?"useHint":"installHint")}</p>
+      {op === "install" && <p className="text-sm text-muted-foreground">{label("installHint")}</p>}
       {projects.isSuccess && !id ? <Link to="/projects" className="underline">{label("noProject")}</Link> :
         <StudioSelect value={id} onValueChange={v=>{setSelected(v);action.reset();}} disabled={action.isPending}
           aria-label={label("chooseProject")}>{(projects.data||[]).map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</StudioSelect>}

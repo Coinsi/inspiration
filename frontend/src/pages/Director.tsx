@@ -155,6 +155,14 @@ function Workspace({ projectId }: { projectId: string }) {
     [focused, setFocused] = useState(false),
     [exportProgress, setExportProgress] = useState<number | null>(null);
   const [mobilePanel, setMobilePanel] = useState<"preview" | "scene" | "inspector">("preview");
+  const [showGestures, setShowGestures] = useState(() => {
+    try { return !localStorage.getItem("director.gestures.seen"); } catch { return true; }
+  });
+  useEffect(() => {
+    if (stage && view === "layout" && showGestures) {
+      try { localStorage.setItem("director.gestures.seen", "1"); } catch { /* private browsing */ }
+    }
+  }, [!!stage, view, showGestures]);
   const busyRef = useRef(false),
     exportAbort = useRef<AbortController | null>(null);
   useEffect(() => () => exportAbort.current?.abort(), []);
@@ -256,6 +264,18 @@ function Workspace({ projectId }: { projectId: string }) {
     setProgress(0);
     setInspector("camera");
     setCameraTab("camera");
+  }
+  function newStage(preset?: "dialogue" | "interior") {
+    void perform(async () => {
+      if (!(await switchAllowed())) return;
+      const next = await api.post<Stage>(base, { name: uiText("production:newShotPreview") });
+      accept(next);
+      if (preset) {
+        undo.current.push(next.document);
+        setStage({ ...next, document: sceneTemplate(next.document, preset) });
+      }
+      await qc.invalidateQueries({ queryKey: ["director-list", projectId] });
+    });
   }
   async function switchAllowed() {
     return (
@@ -524,15 +544,7 @@ function Workspace({ projectId }: { projectId: string }) {
         <Button
           variant="outline"
           disabled={busy}
-          onClick={() =>
-            void perform(async () => {
-              if (!(await switchAllowed())) return;
-              accept(await api.post<Stage>(base, { name: uiText("production:newShotPreview") }));
-              await qc.invalidateQueries({
-                queryKey: ["director-list", projectId],
-              });
-            })
-          }
+          onClick={() => newStage()}
         >
           <Plus className="mr-1 h-4 w-4" />{uiText("production:createARehearsal")}</Button>
         {offset > 0 && (
@@ -589,8 +601,11 @@ function Workspace({ projectId }: { projectId: string }) {
         <div className="grid min-h-[440px] place-items-center rounded-2xl border border-dashed border-border bg-card p-8 text-center">
           <div className="max-w-lg space-y-4">
             <Camera className="mx-auto h-12 w-12 text-primary/70" />
-            <h2 className="text-xl">{uiText("production:firstArrangeTheScenesThenDecideTheShots")}</h2>
-            <p className="text-sm leading-7 text-muted-foreground">{uiText("production:createANewRehearsalStartingWithATwoPerson")}</p>
+            <h2 className="text-lg">{uiText("production:startingWithTheSet")}</h2>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button variant="outline" disabled={busy} onClick={() => newStage("dialogue")}>{uiText("production:twoPersonDialogue")}</Button>
+              <Button variant="outline" disabled={busy} onClick={() => newStage("interior")}>{uiText("production:indoorScene")}</Button>
+            </div>
           </div>
         </div>
       ) : (
@@ -851,11 +866,16 @@ function Workspace({ projectId }: { projectId: string }) {
                       </button>
                     ))}
                   </div>
-                  <p className="director-view-hint">
-                    {view === "layout"
-                      ? <><span className="director-desktop-hint">{uiText("production:dragToRotateRightClickToPanScrollWith")}</span><span className="director-touch-hint">{uiText("production:singleFingerRotationDoubleFingerPanningAndZoomingDrag")}</span></>
-                      : uiText("production:actualScreeningNoEntryOutsideTheSafetyFrameFor")}
-                  </p>
+                  {view === "layout" ? <div className="director-view-hint">
+                    {showGestures && <p id="director-gesture-guide">
+                      <span className="director-desktop-hint">{uiText("production:dragToRotateRightClickToPanScrollWith")}</span>
+                      <span className="director-touch-hint">{uiText("production:singleFingerRotationDoubleFingerPanningAndZoomingDrag")}</span>
+                    </p>}
+                    <button type="button" className="pointer-events-auto rounded-md bg-black/60 px-2 py-1 text-xs text-white"
+                      aria-expanded={showGestures} onClick={() => setShowGestures(current => !current)}>
+                      {uiText(showGestures ? "production:hideGestures" : "production:showGestures")}
+                    </button>
+                  </div> : <p className="director-view-hint">{uiText("production:actualScreeningNoEntryOutsideTheSafetyFrameFor")}</p>}
                 </div>
                 <div className="director-playback">
                   <Button

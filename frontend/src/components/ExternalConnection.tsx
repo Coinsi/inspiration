@@ -144,7 +144,7 @@ export default function ExternalConnection({ projectId }: { projectId: string })
             ))}
           </select>
         </label>
-        <p>{client.steps}</p>
+        {oauth && <p>{client.steps}</p>}
         <Link className="studio-link" to="/account/connections">{uiText("agents:authorizedApps")}</Link>
       </div>
       {!native && (
@@ -246,16 +246,13 @@ export default function ExternalConnection({ projectId }: { projectId: string })
           <details
             className="settings-config"
             key={client.id}
-            open={params.has("client") || undefined}
+            open
           >
             <summary>{uiText("agents:nameConfigurationExample", { name: client.name })}</summary>
-            <p>
-              {client.id === "codex"
-                ? uiText("agents:storeTheTokenInTheInspirationMcpTokenEnvironment")
-                : client.id === "claude"
-                  ? uiText("agents:addThisConfigurationToMcpJsonInYourWorking")
-                  : uiText("agents:replaceProjectTokenInYourClientConfigurationWithThe")}
-            </p>
+            <p>{client.steps}</p>
+            {client.id !== "codex" && client.id !== "claude" && (
+              <p>{uiText("agents:replaceProjectTokenInYourClientConfigurationWithThe")}</p>
+            )}
             <pre>{config}</pre>
             <Button variant="outline" size="sm" onClick={() => void copy(config, uiText("agents:configuration"))}>{uiText("agents:copyConfiguration")}</Button>
           </details>

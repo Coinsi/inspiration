@@ -16,6 +16,7 @@ const { getWindowChromeOptions, attachWindowChrome } = require('./window-chrome.
 const origin = resolveOrigin(app.isPackaged ? CLOUD_ORIGIN : process.env.INSPIRATION_DESKTOP_ORIGIN, !app.isPackaged);
 const home = `${origin}/projects`;
 const fallback = pathToFileURL(path.join(__dirname, 'offline.html')).href;
+const interruptedWindows = new WeakSet();
 let mainWindow;
 let googleNoticeOpen = false;
 let googleAttempt;
@@ -179,10 +180,12 @@ function createWindow() {
   });
   contents.on('did-fail-load', (_event, code, _description, url, isMainFrame) => {
     if (!isMainFrame || code === -3 || !isInternal(url, origin)) return;
+    interruptedWindows.delete(contents);
     void win.loadFile(path.join(__dirname, 'offline.html')).catch(() => {});
   });
   contents.on('render-process-gone', () => {
     googleAttempt?.abort();
+    interruptedWindows.add(contents);
     void win.loadFile(path.join(__dirname, 'offline.html')).catch(() => {});
   });
   win.once('ready-to-show', async () => {
@@ -258,7 +261,7 @@ function installAppearance() {
     }
     if (locale || changingTheme) saveAppearance();
     if (locale) setLanguage(locale);
-    return { ...offlineCopy(language), theme };
+    return { ...offlineCopy(language, interruptedWindows.has(event.sender)), theme };
   });
   // Restore only explicit recovery-page choices before the workspace reads localStorage.
   ipcMain.on('inspiration:recovery-preferences', event => {

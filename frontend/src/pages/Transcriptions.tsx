@@ -125,7 +125,6 @@ function Workspace({ projectId }: { projectId: string }) {
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-semibold">
             <Captions className="h-6 w-6" />{uiText("nav.transcriptions")}</h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">{uiText("writing:createACaptionDraftFromTheOriginalAudioReview")}</p>
         </div>
         <Link className={buttonVariants({ variant: "outline" })} to={root + "/library"}>{uiText("writing:returnToVideoMaterials")}</Link>
       </header>
@@ -146,7 +145,6 @@ function Workspace({ projectId }: { projectId: string }) {
         <section className="studio-empty !min-h-80">
           <Captions size={36} />
           <h2 className="text-xl text-foreground">{uiText("writing:pleaseInsertAVideoHere")}</h2>
-          <p>{uiText("writing:afterTheVideoProcessingIsCompletedItCanBe")}</p>
           <Link className="studio-primary" to={root + "/library?import=1"}>{uiText("writing:importVideo")}</Link>
         </section>
       ) : (
@@ -301,6 +299,7 @@ function Workspace({ projectId }: { projectId: string }) {
               }
             >{uiText("writing:continuingFromTheCompletedSegments")}</Button>
           )}
+          {current.status === "ready" && <p className="text-sm text-muted-foreground">{uiText("writing:createACaptionDraftFromTheOriginalAudioReview")}</p>}
           <details className="text-xs text-muted-foreground">
             <summary className="cursor-pointer">{uiText("writing:identifyTheSourceAndVersion")}</summary>
             <p className="mt-2 break-all">{current.model_key}</p>

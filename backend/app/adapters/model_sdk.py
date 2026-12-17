@@ -155,7 +155,7 @@ def _chat_failure(exc, *, receiving):
         return _service_error(msg("adapters.waitingForTheModelServiceResponseTimedOutPleaseTry"))
     connection_types = (ConnectionError, httpx.TransportError, openai.APIConnectionError)
     if any(isinstance(err, connection_types) for err in transport):
-        message = "模型回复传输中断，未收到完整结果" if receiving else "无法连接模型服务"
+        message = msg("adapters.modelResponseTransmissionInterruptedCompleteResultNotReceived") if receiving else "无法连接模型服务"
         return _service_error(message)
     if stream_failure and receiving:
         return _service_error(
@@ -203,7 +203,7 @@ def chat(
     except ProviderError:
         raise
     except CompletionInterrupted as exc:
-        raise _service_error(str(exc)) from None
+        raise _service_error(msg(exc.key)) from None
     except CompletionTruncated as exc:
         raise ProviderError(str(exc), {"output_truncated": True}) from None
     except CompletionReadError as exc:

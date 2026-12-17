@@ -359,6 +359,10 @@ def history_snapshot(messages):
         # Approval bubbles retain immutable receipts. Include overlapping
         # results once in the prompt, keeping their newest visible occurrence.
         run = ((m.context or {}).get("production") or {}) if m.role == "assistant" else {}
+        if run.get("incomplete_reply") or run.get("streaming_reply"):
+            # Keep continuity without presenting a preview as an accepted result.
+            item["partial"] = True
+            item["unverified_preview"] = True
         run_id = run.get("run_id")
         if run_id and run.get("is_current") is False:
             for key in ("media_outputs", "saved_resources"):

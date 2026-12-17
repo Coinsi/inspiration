@@ -73,7 +73,6 @@ export default function AdminUsers() {
     <>
       <Heading
         title={uiText("administration:userManagement")}
-        description={uiText("administration:viewRegisteredAccountsUsageInformationAndRelatedTasksAccountPermissions")}
       />
       <div className="admin-filters">
         <SearchBox
@@ -312,7 +311,7 @@ function AccountActions({
   };
   return (
     <section className="admin-account-actions">
-      <h3>{uiText("administration:accountOperations")}</h3>
+      <h3>{uiText("administration:accountOperations")} <small className="font-normal text-muted-foreground">{uiText("administration:superOnly")}</small></h3>
       <div className="admin-form-grid">
         <label>{uiText("common:actions")}<StudioSelect
             aria-label={uiText("administration:accountOperations")}

@@ -258,7 +258,6 @@ function Collection({ projectId }: { projectId: string }) {
       <header className="materials-heading">
         <div>
           <h1>{deleted ? uiText("nav.trash") : uiText("nav.materials")}</h1>
-          {deleted && <p>{uiText("library:uploadingMaterialsGeneratingResultsAndSettingUpCharacterSettings")}</p>}
         </div>
         <div className="materials-heading-actions">
           <Link to={returnTo}>
@@ -358,19 +357,13 @@ function Collection({ projectId }: { projectId: string }) {
             <div className="materials-empty">
               <ImageIcon size={28} />
               <h2>
-                {query || kind || source
-                  ? uiText("library:noMatchingMedia")
-                  : deleted
-                    ? uiText("nar.trashEmpty")
-                    : uiText("library:letTheMaterialsBeTheStartingPointForCreation")}
-              </h2>
-              <p>
-                {query || kind || source
-                  ? uiText("library:tryShorterKeywordsOrClearTheTypeAndSourceFilters")
-                  : deleted
-                    ? uiText("library:theRemovedMaterialsWillBeRetainedHereAndCan")
-                    : uiText("library:importTheFileOrGenerateImagesAndVideosOn")}
-              </p>
+                {source === "generated" && !kind && !query && !deleted
+                  ? uiText("library:noGeneratedResults")
+                  : query || kind || source ? uiText("library:noMatchingMedia")
+                  : deleted ? uiText("nar.trashEmpty") : uiText("library:letTheMaterialsBeTheStartingPointForCreation")}
+                </h2>
+                {query ? <p>{uiText("library:tryShorterKeywordsOrClearTheTypeAndSourceFilters")}</p>
+                  : !deleted && !kind && !source && <p>{uiText("library:importTheFileOrGenerateImagesAndVideosOn")}</p>}
               {(query || kind || source) ? (
                 <Button
                   variant="outline"

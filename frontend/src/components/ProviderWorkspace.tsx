@@ -798,7 +798,7 @@ function ProviderConnection({
             </div>
           )}
         </div>
-        <div className="provider-test-column">
+        {channel && <div className="provider-test-column">
           <section className="provider-models">
             <h3 className="provider-panel-title"><Boxes size={17} aria-hidden />{uiText("models:configuredModel")}</h3>
             {!configured.length && <div className="provider-empty">
@@ -862,7 +862,7 @@ function ProviderConnection({
                 value={code}
                 onChange={setCode}
               />
-              {(!channel || dirty) && <small>{uiText("models:saveTheConnectionFirstThenAddTheModel")}</small>}
+              {dirty && <small>{uiText("models:saveTheConnectionFirstThenAddTheModel")}</small>}
               {discover.error && <small role="alert">{discover.error.message}</small>}
               {discover.isSuccess && codes && (
                 <small role="status">
@@ -917,7 +917,7 @@ function ProviderConnection({
               )}
             </section>
           </section>
-          {purpose !== "text" && (
+          {purpose !== "text" && configured.some(m => m.enabled && !otherPurpose(m.model)) && (
             <ProviderMediaTest
               base={base}
               channel={channel}
@@ -932,7 +932,7 @@ function ProviderConnection({
               }
             />
           )}
-        </div>
+        </div>}
       </div>
       {editing !== undefined && channel && (
         <ModelEditor

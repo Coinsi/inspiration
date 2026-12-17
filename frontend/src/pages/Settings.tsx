@@ -28,35 +28,30 @@ const sections = [
   {
     id: "creative",
     get label() { return uiText("interface:creativePreferences"); },
-    get description() { return uiText("interface:defaultItemsAndPrompts"); },
     icon: Settings2,
     get group() { return uiText("shell.currentProject"); },
   },
   {
     id: "project",
     get label() { return uiText("interface:projectInformation"); },
-    get description() { return uiText("interface:coverAndMembers"); },
     icon: FolderOpen,
     get group() { return uiText("shell.currentProject"); },
   },
   {
     id: "channels",
     get label() { return uiText("interface:modelServices"); },
-    get description() { return uiText("interface:defaultModelAndConnection"); },
     icon: Server,
     get group() { return uiText("shell.currentProject"); },
   },
   {
     id: "quota",
     get label() { return uiText("interface:projectLimit"); },
-    get description() { return uiText("interface:usageAndGenerationLimits"); },
     icon: Wallet,
     get group() { return uiText("shell.currentProject"); },
   },
   {
     id: "connections",
     get label() { return uiText("interface:externalAiConnection"); },
-    get description() { return uiText("interface:connectToDesktopAssistant"); },
     icon: Cable,
     get group() { return uiText("interface:connection"); },
   },
@@ -113,14 +108,13 @@ function SettingsContent({ projectId }: { projectId: string }) {
         </div>
         <div>
           <h1>{uiText("interface:projectSettings")}</h1>
-          <p>{uiText("interface:manageTheMaterialsModelsAndDefaultCreativeSettingsOf")}</p>
         </div>
         <span className="settings-project-badge">
           {project.data?.name || uiText("shell.currentProject")}
         </span>
         <div className="settings-section-picker">
           <SelectField label={uiText("interface:setCategory")} value={active} menuAlign="end"
-            options={sections.map(s => ({ value: s.id, label: s.label, description: s.description, icon: <s.icon size={16} /> }))}
+            options={sections.map(s => ({ value: s.id, label: s.label, icon: <s.icon size={16} /> }))}
             onChange={selectSection} triggerDisplay="label" />
         </div>
       </header>
@@ -141,7 +135,6 @@ function SettingsContent({ projectId }: { projectId: string }) {
                 <s.icon size={18} />
                 <span>
                   <strong>{s.label}</strong>
-                  <small>{s.description}</small>
                 </span>
                 <ChevronRight size={13} />
               </button>
@@ -206,7 +199,6 @@ function ProjectPane({
       <div className="settings-pane-heading">
         <span>{uiText("shell.currentProject")}</span>
         <h2>{uiText("interface:projectInformation")}</h2>
-        <p>{uiText("interface:theCoverAndProjectMaterialsAreForJointUse")}</p>
       </div>
       {project.isPending ? (
         <p role="status">{uiText("interface:readingProjectInformation")}</p>
@@ -239,7 +231,6 @@ function ProjectPane({
           <div className="settings-row">
             <div>
               <h3>{uiText("interface:projectMembers")}</h3>
-              <p>{uiText("interface:viewMembersAndRolesCollaborateWithProjectPermissions")}</p>
             </div>
             <Link className="studio-link" to={`/projects/${projectId}/members`}>
               <Users size={16} />{uiText("interface:viewMembers")}<ChevronRight size={14} />
@@ -248,7 +239,6 @@ function ProjectPane({
           <div className="settings-row">
             <div>
               <h3>{uiText("interface:projectContent")}</h3>
-              <p>{uiText("interface:returnToTheWorkspaceToContinueCreatingAllProjectsAnd")}</p>
             </div>
             <Link className="studio-link" to="/projects">{uiText("interface:allProjects")}<ChevronRight size={14} />
             </Link>
@@ -315,7 +305,6 @@ function QuotaPane({
       <div className="settings-pane-heading">
         <span>{uiText("shell.currentProject")}</span>
         <h2>{uiText("interface:projectLimit")}</h2>
-        <p>{uiText("interface:setTheMaximumGenerationQuotaForTheCurrentProject")}</p>
       </div>
       {query.isPending ? (
         <p role="status">{uiText("interface:loadingProjectUsage")}</p>
@@ -355,12 +344,12 @@ function QuotaPane({
             >
               <div className="settings-row">
                 <label htmlFor="project-quota">
-                  <h3>{uiText("interface:projectLimit")}</h3>
+                  <h3>{uiText("interface:newLimit")}</h3>
                   <p>{uiText("interface:label0IndicatesNoRestrictionAnyChangesThatAffect")}</p>
                 </label>
                 <Input
                   id="project-quota"
-                  aria-label={uiText("interface:projectLimit")}
+                  aria-label={uiText("interface:newLimit")}
                   type="number"
                   min={0}
                   step="0.01"

@@ -156,6 +156,9 @@
   gap: clamp(12px, 1.6vw, 24px);
   align-items: start;
 }
+.provider-panels:has(> .provider-connection:only-child) {
+  grid-template-columns: minmax(0, 760px);
+}
 .provider-connection,
 .provider-models {
   min-width: 0;

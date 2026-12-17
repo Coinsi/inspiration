@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import "./skills-workspace.css";
 import { SkillOverlay } from "@/components/SkillOverlay";
-import { SkillInstall, SkillInstallCard } from "@/components/SkillInstall";
+import { SkillInstall } from "@/components/SkillInstall";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
@@ -378,7 +378,6 @@ function SkillWorkspace({
       <header className="knowledge-hero">
         <div>
           <h1 id="knowledge-title">{uiText("nav.skills")}</h1>
-          <p>{uiText("tasks:manageProjectSkillsOrChooseTheCreativeApproachSuitable")}</p>
         </div>
         <div className="knowledge-create-actions">
           <Link to={"/creative?shelf=library&project="+projectId} className="text-sm hover:underline">{uiText("workbench:creative.library")}</Link>
@@ -663,13 +662,6 @@ function SkillWorkspace({
             );
           })
         ) : (
-          <div className="knowledge-empty-layout">
-            {canEdit && !hasFilters && (
-              <SkillInstallCard
-                disabled={busy}
-                onClick={() => setInstallOpen(true)}
-              />
-            )}
             <div className="knowledge-empty">
               <span className="knowledge-empty-icon">
                 {scope === "favorites" ? (
@@ -685,13 +677,6 @@ function SkillWorkspace({
                     ? uiText("tasks:saveYourFavoriteCreativeMethods")
                     : uiText("tasks:startingWithTheFirstCreativeSkill")}
               </h2>
-              <p>
-                {hasFilters
-                  ? uiText("tasks:tryAnotherKeywordOrCategory")
-                  : scope === "favorites"
-                    ? uiText("tasks:clickTheHeartOnTheSkillCardToQuicklyFind")
-                    : uiText("tasks:installExistingSkillsOrDrawInspirationFromBuiltIn")}
-              </p>
               <Button
                 variant="outline"
                 onClick={() => {
@@ -705,7 +690,6 @@ function SkillWorkspace({
                 {hasFilters ? uiText("shots.clearFilter") : uiText("tasks:browsingMethodTemplate")}
               </Button>
             </div>
-          </div>
         )}
         {!loading && (groups.length > 1 || total > 24) && (
           <div className="knowledge-pagination">
@@ -764,16 +748,11 @@ function SkillWorkspace({
         className="knowledge-editor"
         dismissDisabled={busy || coverBusy}
         title={draft?.id ? uiText("tasks:editingSkillVersionRevision", { revision: draft.revision }) : uiText("tasks:createSkills")}
-        subtitle={uiText("tasks:commonCreativeMethodsOrganizedIntoReusableSkills")}
         onClose={() => void closeEditor()}
       >
         <div className="knowledge-editor-notices">{notices}</div>
         <div className="knowledge-editor-options">
-          <span>
-            {editorAdvanced
-              ? uiText("tasks:addFilesAndToolsAsNeededTheMainInstructions")
-              : uiText("tasks:whenToUseItAndHowToDoIt")}
-          </span>
+          <span>{editorAdvanced && uiText("tasks:addFilesAndToolsAsNeededTheMainInstructions")}</span>
           <button
             type="button"
             aria-expanded={editorAdvanced}
@@ -879,8 +858,8 @@ function SkillWorkspace({
               </div>
               <div className="knowledge-editor-basics">
                 <label className="block text-xs space-y-2">
-                  <span>{uiText("tasks:skillName")}</span>
-                  <input
+                  <span>{uiText("tasks:skillName")} <span aria-hidden="true">*</span></span>
+                  <input required
                     className={field}
                     value={draft.name}
                     maxLength={120}
@@ -891,8 +870,8 @@ function SkillWorkspace({
                 </label>
                 <EffectCoverEditor value={draft.cover_image ?? ""} onChange={(cover_image) => edit({ cover_image })} onBusyChange={setCoverBusy} />
                 <label className="block text-xs space-y-2">
-                  <span>{uiText("tasks:applicableTasks")}</span>
-                  <textarea
+                  <span>{uiText("tasks:applicableTasks")} <span aria-hidden="true">*</span></span>
+                  <textarea required
                     aria-label={uiText("tasks:applicableTasks")}
                     disabled={busy}
                     className={field}
@@ -905,8 +884,8 @@ function SkillWorkspace({
                 </label>
               </div>
               <label className="block text-xs space-y-2">
-                <span>{uiText("tasks:methodsAndSteps")}</span>
-                <textarea
+                <span>{uiText("tasks:methodsAndSteps")} <span aria-hidden="true">*</span></span>
+                <textarea required
                   aria-label={uiText("tasks:methodsAndSteps")}
                   disabled={busy}
                   className={`${field} knowledge-instructions resize-y leading-7`}
@@ -1108,7 +1087,14 @@ function SkillWorkspace({
                     : uiText("tasks:notSavedDraftRetainedOnThisDevice")
                   : draft.id
                     ? uiText("tasks:savedVersionValue", { value: draft.revision ?? 1 })
-                    : uiText("tasks:fillInTheNameApplicableTasksAndMethodsThen")}
+                    : null}
+                    {(!draft.name.trim() || !draft.description.trim() || !draft.instructions.trim()) && (
+                      <span className="block text-sm">{uiText("tasks:missingFields", { fields: [
+                        !draft.name.trim() && uiText("tasks:skillName"),
+                        !draft.description.trim() && uiText("tasks:applicableTasks"),
+                        !draft.instructions.trim() && uiText("tasks:methodsAndSteps"),
+                      ].filter(Boolean).join(" / ") })}</span>
+                    )}
               </span>
               <div className="flex flex-wrap gap-2">
                 <SaveCreative kind="skill" value={{title:draft.name,description:draft.description,

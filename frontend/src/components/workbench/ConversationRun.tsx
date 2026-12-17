@@ -64,7 +64,7 @@ export type Review = {
   proposal?: Record<string, unknown> | null;
   edit?: { expected?: string; before?: Record<string, unknown>; after?: Record<string, unknown> } | null;
 };
-export type Decision = "revise_cut" | "approve_tool" | "reject_tool" | "approve_plan" | "progress" | "revoke_automation";
+export type Decision = "revise_cut" | "approve_tool" | "reject_tool" | "approve_plan" | "revoke_automation";
 export type GenerationConsent = {
   mode: "smart" | "continuous"; media: ("image"|"video"|"audio")[];
   budget_points: number; max_outputs: number; used?: number;
@@ -104,6 +104,8 @@ export type ChatRun = Partial<AgentOptions> & {
   status: string;
   event_sequence?: number;
   streaming_reply?: boolean;
+  incomplete_reply?: boolean;
+  previous_fragment?: string | null;
   draft_reply?: boolean;
   engine?: string;
   model_provider?: string | null;

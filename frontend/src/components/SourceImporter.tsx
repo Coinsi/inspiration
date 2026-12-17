@@ -59,7 +59,6 @@ export function SourceImporter({ base }: { base: string }) {
   return (
     <section className="max-w-4xl space-y-5 rounded-2xl border border-border bg-card p-6">
       <div>
-        <h2 className="text-lg font-medium">{uiText("writing:importCharacterAndAssetsDirectory")}</h2>
         <p className="mt-2 text-sm leading-7 text-muted-foreground">{uiText("writing:readTheJsonDirectoryExportedByOtherToolsAnd")}</p>
       </div>
       <div className="flex flex-wrap gap-3">

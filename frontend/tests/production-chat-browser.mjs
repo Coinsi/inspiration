@@ -5,7 +5,7 @@ import { startChatFixture } from './chat-fixture.mjs';
 const { browser, out, url, close } = await startChatFixture('../test-results/production-chat');
 let run, conversation, rejectSend = false, rejectControl = false;
 let controlGate, controlArrived;
-const sends = [], controls = [], changes = [], errors = [];
+const sends = [], controls = [], changes = [], errors = [], progressReads = [];
 function scenario(status, taskStatus, error = {}) {
   run = { id: 'run', goal: '内部评估用户指导，只提出有证据的影响范围', engine: 'mock', status, revision: 7, event_sequence: 1, policy: { budget_points: 0 }, tasks: [{ id: 'task', key: 'story', role: 'writer', goal: '整理雨夜开场', status: taskStatus, state: { question: '配乐偏悬疑还是舒缓？' }, error, result: {} }] };
   conversation = { id: 'chat', title: '雨夜开场', work_id: null, archived: false, updated_at: new Date().toISOString(), has_older: false, messages: [
@@ -41,6 +41,10 @@ try {
       return ok(run);
     }
     if (path.endsWith('/control') && method === 'POST') { controls.push(route.request().postDataJSON()); controlArrived?.(); if (controlGate) await controlGate; if (rejectControl) { rejectControl = false; return route.fulfill({ status: 503, json: { error: { code: 'PROVIDER_ERROR', message: '测试连接中断，原步骤未变' } } }); } return ok(path.startsWith('/production') ? run : conversation); }
+    if (path === '/conversations/chat/runs/run/progress') {
+      progressReads.push(method);
+      return ok({status:run.status, text:'已用 3 积分', event_sequence:run.event_sequence});
+    }
     if (path.startsWith('/conversations/chat')) return ok(conversation);
     if (path === '/production/runs/run') return ok(run);
     throw new Error(`Unexpected API ${method} ${path}`);
@@ -51,7 +55,11 @@ try {
     if (run.status === 'succeeded') await page.locator('.conversation-message-assistant').waitFor();
     else await page.locator('.production-task[data-status]').waitFor({ state: 'attached' });
   };
-  scenario('needs_attention', 'waiting_input'); await load();
+  scenario('needs_attention', 'waiting_input');
+  conversation.messages[1].context.production.questions = [
+    { task_id: 'task', message: run.tasks[0].state.question },
+  ];
+  await load();
   assert.equal(await page.getByRole('textbox').count(), 1);
   assert.equal(await page.getByText('用量与资源设置', { exact: true }).isVisible(), false);
   assert.equal(await page.getByText(run.goal, { exact: true }).count(), 0);
@@ -280,8 +288,20 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
   scenario('running', 'running'); await load();
   assert.equal(await page.locator('.production-brief-note time').count(),0);
+  const beforeProgress = [sends.length, controls.length];
+  const progress = page.getByRole('button', { name: '查看进度与积分', exact: true });
+  const composer = page.locator('.conversation-compose textarea').last();
+  await composer.fill('保留我的下一条草稿');
+  await progress.click();
+  await page.locator('.conversation-message-assistant .continuity-progress').getByText('已用 3 积分').waitFor();
+  assert.equal(await composer.inputValue(), '保留我的下一条草稿');
+  assert.deepEqual(progressReads, ['GET']);
+  assert.deepEqual([sends.length, controls.length], beforeProgress);
+  await progress.click();
+  await composer.fill('');
   await page.getByRole('button', { name: '停止后续步骤', exact: true }).click();
   assert.equal(controls.at(-1).action, 'cancel');
+  assert.equal(controls.at(-1).origin, 'composer_stop');
   await page.evaluate(() => document.documentElement.className = 'dark');
   await page.screenshot({ path: resolve(out, 'running-dark.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });

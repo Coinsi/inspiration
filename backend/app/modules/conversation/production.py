@@ -976,12 +976,17 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
     roots = [t.result for t in rows if t.result.get("message") and not t.parent_id]
     replies = [result["message"] for result in roots]
     content = "\n\n".join(replies)
-    if not content and run.status == "running":
-        content = "\n\n".join(
-            t.state.get("model_preview", "")
-            for t in rows
-            if t.status == "running" and not t.parent_id
+    active_preview = saved_preview = ""
+    if not content and run.status in {"running", "queued", "paused", "failed", "canceled", "needs_attention"}:
+        active_preview = "\n\n".join(
+            t.state["model_preview"] for t in rows
+            if not t.parent_id and t.status == "running" and t.state.get("model_preview")
         )
+        saved_preview = "\n\n".join(
+            t.state["interrupted_preview"] for t in rows
+            if not t.parent_id and t.state.get("interrupted_preview")
+        )
+        content = active_preview or saved_preview
     estimate = None
     if run.status == "needs_plan_approval":
         waiting = run.context.get("pending_plan_task_id")
@@ -1161,9 +1166,14 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "skills": _frozen_skills(run),
             "profile": run.context.get("profile", "standard"),
             "activity": _activity(rows),
-            "streaming_reply": bool(
-                content and not replies and run.status == "running"
-                and any(t.state.get("model_preview") for t in rows if not t.parent_id)
+            "streaming_reply": bool(active_preview and not parts and run.status == "running"),
+            "incomplete_reply": bool(
+                not parts and (active_preview or saved_preview)
+                and not (active_preview and run.status == "running")
+            ),
+            "previous_fragment": (
+                saved_preview if active_preview and saved_preview and not parts
+                and not active_preview.startswith(saved_preview) else None
             ),
             "draft_reply": any(
                 t.state.get("turn_intent") == "draft" for t in rows if not t.parent_id
@@ -1328,7 +1338,7 @@ def read(db, ctx, message):
     return message_out(message)
 
 
-def _apply_control(db, ctx, run, key, action, *, previous_key=None):
+def _apply_control(db, ctx, run, key, action, *, previous_key=None, origin=None):
     service.control_locked(
         db,
         ctx,
@@ -1336,6 +1346,7 @@ def _apply_control(db, ctx, run, key, action, *, previous_key=None):
         schemas.Control(request_key=key, expected_revision=run.revision, action=action),
         server_revision=True,
         previous_key=previous_key,
+        origin=origin,
     )
     publish(db, run)
 
@@ -1347,8 +1358,9 @@ def control(db, ctx, message, data):
     if getattr(data, "additional_turns", 0):
         raise Conflict(msg("conversation.pleaseSendNewInstructionsToContinueTheProduction"))
     request_key = getattr(data, "request_key", None)
+    origin = getattr(data, "origin", None) or "conversation_control"
     if request_key:
-        _apply_control(db, ctx, run, uuid.uuid5(message.id, str(request_key)), data.action)
+        _apply_control(db, ctx, run, uuid.uuid5(message.id, str(request_key)), data.action, origin=origin)
     else:
         # Legacy clients can only distinguish consecutive identical commands.
         _apply_control(
@@ -1358,6 +1370,7 @@ def control(db, ctx, message, data):
             uuid.uuid5(message.id, f"{run.revision}:{data.action}"),
             data.action,
             previous_key=uuid.uuid5(message.id, f"{run.revision - 1}:{data.action}"),
+            origin=origin,
         )
 
 

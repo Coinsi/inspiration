@@ -89,7 +89,7 @@ def task_query(run_ids):
             Task.id, Task.run_id, Task.parent_id, Task.role, Task.key, Task.kind, Task.goal,
             Task.status, Task.attempts, Task.created_at, Task.updated_at, Task.plan_position,
             Task.error, Task.specification, Task.dependencies, Task.state, Task.result,
-            Task.model_preview,
+            Task.model_preview, Task.interrupted_preview,
             func.sum(Task.attempts).over(partition_by=Task.run_id).label("total_actions"),
         )
         .where(Task.run_id.in_(run_ids))
@@ -137,6 +137,7 @@ def task_query(run_ids):
             case((visible.status == "waiting_review", s.review)).label("review"),
             case((visible.status == "waiting_input", s.question)).label("question"),
             case((visible.status == "running", visible.model_preview)).label("model_preview"),
+            case((visible.parent_id.is_(None), visible.interrupted_preview)).label("interrupted_preview"),
             case((_has_job(s.job_receipt), _job(s.job_receipt))).label("job_receipt"),
             steps.label("steps"),
             case((visible.parent_id.is_(None), r.message)).label("message"),
@@ -173,6 +174,7 @@ def tasks(db, run_ids):
                 "review",
                 "question",
                 "model_preview",
+                "interrupted_preview",
                 "job_receipt",
                 "steps",
             )

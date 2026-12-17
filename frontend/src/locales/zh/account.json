@@ -1,4 +1,5 @@
 {
+  "visibleToProjectMembers": "封面和资料对项目成员可见。",
   "aLittleAboutYourStoryOrVision": "简单写下这个故事，或你想实现的画面…",
   "aboutYou": "个人简介",
   "accountEmail": "注册邮箱",
@@ -24,7 +25,7 @@
   "avatarUpdated": "头像已更新",
   "backToAccountSettings": "返回账户设置",
   "backToSignIn": "返回登录",
-  "backToYourStudio": "回到创作现场",
+  "backToYourStudio": "登录",
   "browserAuthorizationTimedOutStartGoogleSignInAgain": "等待浏览器授权已超时，请重新点击 Google 登录。",
   "byName": "按名称",
   "cancelSignIn": "取消登录",
@@ -34,7 +35,7 @@
   "changeRole": "确认调整",
   "changeValueToValue2AccessChangesTakeEffectImmediately": "将 {{value}} 的角色改为「{{value2}}」。新权限会立即生效。",
   "chooseAJpgPngOrWebpImageUpTo10": "请选择 10 MB 以内的 JPG、PNG 或 WebP 图片",
-  "chooseOrDropAnImageOptional": "点击上传或拖入图片 · 可稍后添加",
+  "chooseOrDropAnImageOptional": "选填 · 点击上传或拖入图片",
   "chooseProjectCover": "选择项目封面",
   "clearSearch": "清除搜索",
   "closeNavigation": "关闭导航",

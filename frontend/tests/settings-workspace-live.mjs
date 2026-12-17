@@ -160,7 +160,7 @@ try {
   await page.getByRole("link", { name: "外部 AI 连接 ↗", exact: true }).click();
   await nav.waitFor();
   await page.goBack();
-  await page.getByRole("link", { name: "导入外部目录 ↗", exact: true }).click();
+  await page.getByRole("link", { name: "导入资产目录（JSON） ↗", exact: true }).click();
   await page
     .getByLabel("选择外部目录文件", { exact: true })
     .setInputFiles({

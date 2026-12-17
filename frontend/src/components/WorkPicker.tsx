@@ -37,6 +37,7 @@ export function WorkPicker({
   const works = useQuery({
     queryKey: ["works", projectId],
     staleTime: 30_000,
+    enabled: !createOnly || open,
     queryFn: () => api.get<Work[]>(`${base}/works`),
   });
   const scripts = useQuery({
@@ -53,6 +54,7 @@ export function WorkPicker({
       }),
     onSuccess: async (w) => {
       await qc.invalidateQueries({ queryKey: ["works", projectId] });
+      void qc.invalidateQueries({ queryKey: ["work-overview", projectId] });
       await qc.invalidateQueries({ queryKey: ["scripts", projectId] });
       onChange(w.id);
       setOpen(false);
@@ -98,7 +100,7 @@ export function WorkPicker({
           to={`${base}/scripts/${chosen.script_id}`}
         >{uiText("works:viewAssociatedScripts")}</Link>
       )}
-      {works.isError && (
+      {(!createOnly || open) && works.isError && (
         <p role="alert">{uiText("works:unableToReadTheWork")}<button onClick={() => works.refetch()}>{uiText("common:retry")}</button>
         </p>
       )}
@@ -130,7 +132,7 @@ export function WorkPicker({
               className="w-full"
               value={script}
               onChange={setScript}
-              disabled={create.isPending || scripts.isPending}
+              disabled={create.isPending || scripts.isPending || works.isPending || works.isError}
               options={[
                 { value: "", label: uiText("works:startingFromScratch") },
                 ...(scripts.data || [])

@@ -266,13 +266,10 @@ export function LibraryUpload({
       width={640}
     >
       <div className="library-upload">
-        <p className="upload-intro">
-          {resume
-              ? uiText("library:selectTheOriginalFileAgainToResumeWhereYou")
-              : mediaId
-                ? uiText("library:addANewVersionOfThisAssetExistingReferences")
-                : uiText("library:bringYourVisualsAndSoundIntoCreation")}
-        </p>
+        {(resume || mediaId) && <p className="text-sm text-muted-foreground">
+          {resume ? uiText("library:selectTheOriginalFileAgainToResumeWhereYou")
+            : uiText("library:addANewVersionOfThisAssetExistingReferences")}
+        </p>}
         <input
           ref={input}
           aria-label={uiText("library:chooseMediaFile")}

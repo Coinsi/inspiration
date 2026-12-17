@@ -125,11 +125,7 @@ export default function AdminTasks({ agents = false }: { agents?: boolean }) {
     <>
       <Heading
         title={agents ? uiText("administration:ops.runs") : uiText("nav.tasks")}
-        description={
-          agents
-            ? uiText("administration:ops.agentDesc")
-            : uiText("administration:focusOnTheTasksOfGenerationProductionUploadingAnd")
-        }
+        description={uiText("administration:metadataOnly")}
       >
         <Button variant="outline" disabled={q.isFetching} onClick={() => void q.refetch()}>
           {uiText("common:refresh")}
@@ -369,7 +365,7 @@ export default function AdminTasks({ agents = false }: { agents?: boolean }) {
           />
         </section>
       )}
-      <Notice>{uiText("administration:thisPageShowsRunMetadataResumeATaskFrom")}</Notice>
+      {user && <Notice>{uiText("administration:historicalUploadsExcluded")}</Notice>}
       <Modal
         open={!!detail}
         onClose={() => set("detail", "")}

@@ -217,9 +217,6 @@ function TaskPage({ projectId }: { projectId: string }) {
             <Activity size={22} />
             {uiText("nav.tasks")}
           </h1>
-          <p>
-            {uiText("tasks:trackGenerationAndExportsFindResultsAndContinueCreating")}
-          </p>
         </div>
         <Button
           variant="outline"
@@ -317,9 +314,10 @@ function TaskPage({ projectId }: { projectId: string }) {
           </button>
         )}
       </div>
-      <p className="task-count-hint">
-        {uiText("tasks:countsReflectTypeSearchFiltersRefreshedEvery5Seconds")}
-      </p>
+      {query.dataUpdatedAt > 0 && <p className="task-count-hint">
+        {(term || category || operation) && <>{uiText("tasks:countsReflectTypeSearchFiltersRefreshedEvery5Seconds")} · </>}
+        {uiText("tasks:refreshedAt", { time: new Date(query.dataUpdatedAt).toLocaleTimeString(formatLocale()) })}
+      </p>}
       <div className={`task-workspace ${open ? "has-detail" : ""}`}>
         <section
           className="task-list"
@@ -347,11 +345,6 @@ function TaskPage({ projectId }: { projectId: string }) {
                     ? uiText("tasks:noTasksThatMatchTheCriteria")
                     : uiText("tasks:fromASingleCreation")}
               </h2>
-              <p>
-                {hasFilters
-                    ? uiText("tasks:pleaseAdjustYourSearchOrFilterCriteriaBeforeTrying")
-                    : uiText("tasks:dialoguesGenerationCanvasMaterialProcessingAndExportRecordsWill")}
-              </p>
               {page > 0 ? (
                 <Button
                   variant="outline"
@@ -364,9 +357,7 @@ function TaskPage({ projectId }: { projectId: string }) {
                   {uiText("tasks:resetAndViewAllTasks")}
                 </Button>
               ) : (
-                <Link to={`${base}/shots`}>
-                  {uiText("tasks:openShots")} →
-                </Link>
+                <Link to={`${base}/workbench`}>{uiText("tasks:startCreating")} →</Link>
               )}
             </div>
           )}

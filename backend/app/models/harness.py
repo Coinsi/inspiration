@@ -56,6 +56,8 @@ class ProductionTask(Base, TimestampMixin):
     specification: Mapped[dict] = mapped_column(JSONB, default=dict)
     state: Mapped[dict] = mapped_column(JSONB, default=dict)
     model_preview: Mapped[str | None] = mapped_column(Text)
+    # Presentation only. Never feed an unfinished action back into execution.
+    interrupted_preview: Mapped[str | None] = mapped_column(Text, deferred=True)
     result: Mapped[dict] = mapped_column(JSONB, default=dict)
     error: Mapped[dict] = mapped_column(JSONB, default=dict)
     attempts: Mapped[int] = mapped_column(Integer, default=0)

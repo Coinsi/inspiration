@@ -92,7 +92,7 @@ import { ConversationText } from "./ConversationText";
 import { api, ApiError, isAccessError, type ProviderConfig } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { usePersistentState } from "@/lib/usePersistentState";
-import { ConsentSettings, RunBar, RunEvidence, hint, validConsent, type Followup } from "./Continuity";
+import { ConsentSettings, LiveProgress, RunBar, RunEvidence, hint, validConsent, type Followup } from "./Continuity";
 import type { GenerationConsent } from "./ConversationRun";
 import { CreativeEditor } from "@/components/CreativeEditor";
 import { creativeDetail, creativeText, recordEditionUse, type Draft as CreativeDraft } from "@/lib/creative";
@@ -152,6 +152,7 @@ type Message = {
     simulated?: boolean;
     system_media_reply?: boolean;
     production_request?: { action: string } | null;
+    progress_for?: string;
     media_progress?: MediaProgress | null;
     generation_brief?: { prompt: string; summary: string; references: { kind: string; id: string }[] } | null;
     ui_blocks?: UIBlock[];
@@ -337,6 +338,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   const [consentOpen, setConsentOpen] = useState(false);
   const [once,setOnce] = useState<GenerationConsent|null>(null);
   const consent = validConsent(once) ? once : validConsent(storedConsent) ? storedConsent : null;
+  const [progressPanel, setProgressPanel] = useState<{id: string; inline: boolean} | null>(null);
   const [followAction,setFollowAction] = useState<Followup>("interact");
   const [saveDraft,setSaveDraft] = useState<Partial<CreativeDraft>>();
   const agent: AgentOptions = {
@@ -638,6 +640,12 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     !!continuing && ["running","queued"].includes(m.status));
   useEffect(()=>setFollowAction("interact"),[continuing?.run_id]);
   const activeText = mode === "text" ? continuing : null;
+  const progressRun = activeText?.run_id === progressPanel?.id ? activeText : null;
+  useEffect(() => setProgressPanel(null), [selected, continuing?.run_id]);
+  const progressView = visible && progressRun && selected ? (
+    <LiveProgress key={progressRun.run_id} path={base + "/" + selected} run={progressRun}
+      close={() => setProgressPanel(null)} />
+  ) : null;
   const visibleTargets = activeText?.scope ?? targets;
   const visibleSkills = activeText?.skills ?? skills;
   const objects = useConversationObjects(projectId, visibleTargets, visible && mode === "text");
@@ -1065,8 +1073,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       const editId = edit && await digest(new Blob([JSON.stringify(edit)]));
       const key = [run.run_id, token, run.revision, ...(editId ? [editId] : [])].join(".");
       const command = prepareControl(scopeKey, key, action);
-      const content = action==="progress" ? uiText("workbench:continuity.progress") :
-        action==="revoke_automation" ? uiText("workbench:continuity.revoke") :
+      const content = action==="revoke_automation" ? uiText("workbench:continuity.revoke") :
         cut ? uiText("workbench:adjustSent") : review
         ? uiText(action === "approve_tool" ? "workbench:runConfirm" : "workbench:runDecline", { name: actionLabel(review.tool) })
         : uiText("workbench:runApproveBudget", { n: budget });
@@ -1103,9 +1110,11 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     decision.mutate(command);
   };
   const control = useMutation({
-    mutationFn: async ({ message, action }: { message: Message; action: string }) => {
+    mutationFn: async ({ message, action, origin }: {
+      message: Message; action: string; origin?: "message_menu" | "composer_stop";
+    }) => {
       const command = prepareControl(scopeKey, message.id, action);
-      const result = await api.post(`${base}/${selected}/messages/${message.id}/control`, command.body);
+      const result = await api.post(`${base}/${selected}/messages/${message.id}/control`, { ...command.body, origin });
       command.acknowledge();
       return result;
     },
@@ -1743,7 +1752,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                   {stamp.updated ? uiText("workbench:productionUpdated", { time: stamp.text }) : stamp.text}
                 </time>}
                 {m.role === "assistant" && (canInspect || canRestore || hasControls || m.content) && <ActionMenu label={uiText("workbench:messageOperation")}>
-                  {m.content && !active.has(m.status) && !detail.data?.archived && !standardReply &&
+                  {m.content && !run?.incomplete_reply && !active.has(m.status) && !detail.data?.archived && !standardReply &&
                     <ActionMenuItem onSelect={() => setLibrary({ mode: "memory", source: { id: m.id, content: m.content } })}>
                       <BookMarked />{uiText("workbench:libraryRemember")}
                     </ActionMenuItem>}
@@ -1767,7 +1776,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                   }}><History />{detailsLabel}</ActionMenuItem>}
                   {hasControls && m.execution_kind !== "generation" && m.id === latest?.id && ["queued", "running"].includes(m.status) &&
                     <ActionMenuItem disabled={control.isPending} onSelect={() => control.mutate({ message: m, action: "pause" })}>{uiText("workbench:pause")}</ActionMenuItem>}
-                  {hasControls && <ActionMenuItem disabled={control.isPending} onSelect={() => control.mutate({ message: m, action: "cancel" })}><Square />{uiText("workbench:stopTheTask")}</ActionMenuItem>}
+                  {hasControls && <ActionMenuItem disabled={control.isPending} onSelect={() => control.mutate({ message: m, action: "cancel", origin: "message_menu" })}><Square />{uiText("workbench:stopTheTask")}</ActionMenuItem>}
                 </ActionMenu>}
                 {m.context.mode === "test" && <span>{uiText("workbench:offlineMechanismTest")}</span>}
               </div>
@@ -1799,6 +1808,13 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
               ) : (
                 <ConversationAnswer
                   content={standardReply ? undefined : m.content}
+                  incomplete={run?.incomplete_reply}
+                  fragment={run?.previous_fragment}
+                  receipt={!!m.context.progress_for}
+                  onContinue={run?.incomplete_reply && m.status === "cancelled" && latestAssistant?.id === m.id &&
+                    !continuing && !busy && !blocked && !hasFollowUp && !detail.data?.archived && !m.context.media
+                    ? () => { setMode("text"); setDraft(uiText("workbench:continuity.continueDraft")); focusComposer(); }
+                    : undefined}
                   waiting={thinking ? () => setDetailsId(m.id) : undefined}
                   queued={m.progress[0]?.status === "queued" && !run?.activity?.count}
                   restore={currentRun && !busy && !blocked && !ongoing && !detail.data?.archived &&
@@ -1878,7 +1894,12 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                       startedAt={m.created_at} detailsOpen={detailsOpen}
                       onDetailsChange={open => setDetailsId(open ? m.id : null)}
                       detailTitle={detailsLabel} detailIntro={detailsContent}
-                      onReply={() => { setMode("text"); focusComposer(); }} />
+                      onReply={() => {
+                        if (run?.run_id === continuing?.run_id && run?.questions?.length === 1 && !run.direct_request)
+                          setFollowAction("respond");
+                        setMode("text");
+                        focusComposer();
+                      }} />
                   ) : !production && !mediaWaiting ? <ConversationTaskState
                     status={m.status}
                     isGeneration={m.execution_kind === "generation"}
@@ -1903,6 +1924,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                     <Button variant="outline" size="sm" disabled={control.isPending} onClick={() => control.mutate({ message: m, action: "resume" })}>{uiText("workbench:resume")}</Button>}
                 </>
               )}
+              {progressPanel?.inline && producer?.id === m.id && progressView}
             </article></MessagePrimitive.Root>;
           }}</ThreadPrimitive.Messages>
           {!unavailable && submission && <>
@@ -2060,10 +2082,18 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             <Clapperboard size={16} aria-hidden="true" /><span>{cutSelection.name} · {(cutSelection.start / 1000).toFixed(2)}–{(cutSelection.end / 1000).toFixed(2)}{uiText("workbench:secondVRevision", { revision: cutSelection.revision })}</span>
             <button aria-label={uiText("workbench:removeEditingSelection")} disabled={busy} onClick={() => setCutSelection(null)}><X size={12}/></button></span>}
           {composerNotice && <div className="conversation-composer-notice" role="status"><span>{composerNotice}</span>{composerUndo && <button type="button" onClick={undoComposer}><Undo2 size={13} />{uiText("workbench:undo")}</button>}<button type="button" aria-label={uiText("workbench:closePrompt")} onClick={() => { setComposerNotice(""); setComposerUndo(null); }}><X size={13} /></button></div>}
+          {!progressPanel?.inline && progressView}
           {mode==="text" && <RunBar run={activeText} consent={consent} disabled={busy || !!detail.data?.archived}
             asking={asking} action={followAction} setAction={v=>{setFollowAction(v);focusComposer();}}
             edit={()=>setSettingsOpen(true)}
-            progress={()=>{if(activeText)decide({run:activeText,action:"progress"});}}
+            expanded={!!progressRun}
+            progress={() => {
+              // In a long thread the producer may be off screen. Keep the current
+              // reading position and show the same read-only view by the composer.
+              if (activeText) setProgressPanel(current => current?.id === activeText.run_id ? null : {
+                id: activeText.run_id, inline: atBottom && producer?.id === messages[messages.length - 1]?.id,
+              });
+            }}
             revoke={()=>{if(activeText)decide({run:activeText,action:"revoke_automation"});else {setOnce(null);setStoredConsent(null);}}}/>}
           <ComposerPrimitive.Input
             ref={input}
@@ -2172,7 +2202,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                 title={uiText("workbench:continuity.webHint")} disabled={busy || !!detail.data?.archived}
                 onClick={() => {
                   setAgent({...agent,allow_web:agent.allow_web ? undefined : true});
-                  setComposerNotice(agent.allow_web ? "" : uiText("workbench:continuity.webHint"));
+                  setComposerNotice(agent.allow_web ? "" : uiText("workbench:continuity.webPrivacy"));
                   setMoreOpen(false); focusComposer();
                 }}>
                 <Globe2 size={17}/><span>{uiText("workbench:continuity.web")}</span>
@@ -2222,7 +2252,10 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                 </button>
                 {stopTarget && stopping &&
                   <button type="button" className={hasFollowUp ? "conversation-tool craft-stop" : "conversation-send craft-stop"} aria-label={uiText("workbench:stopSubsequentSteps")} title={uiText("workbench:stopSubsequentStepsSubmittedGenerationMayStillBeCompleted")} disabled={control.isPending}
-                    onClick={() => control.mutate({message: stopTarget, action: "cancel"})}><Square size={14} fill="currentColor" /></button>}
+                    onClick={event => {
+                      if (event.detail > 1) return;
+                      control.mutate({message: stopTarget, action: "cancel", origin: "composer_stop"});
+                    }}><Square size={14} fill="currentColor" /></button>}
                 {stopping && !hasFollowUp ? null : !draft.trim() && mode === "text" && hasFollowUp ? (
                   <button
                     type="button"

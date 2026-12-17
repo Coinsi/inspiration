@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
 import { ArrowUpRight, BookOpenCheck, CircleGauge, Globe2, ListChecks, Plus, Search, ShieldCheck, Sparkles, X } from "lucide-react";
 import { message, formatLocale } from "@/lib/localization";
 import { useI18n } from "@/lib/i18n";
@@ -60,7 +62,30 @@ export function ConsentSettings({ value, saved, onChange, close }: {
   </Modal>;
 }
 
-export function RunBar({run,consent,edit,disabled,action,setAction,progress,revoke,asking}: {
+export function LiveProgress({ run, path, close }: { run: ChatRun; path: string; close: () => void }) {
+  const { lang, t } = useI18n();
+  const active = ["running", "queued"].includes(run.status);
+  // Only an open disclosure reads the ledger. Token updates never change the key.
+  const info = useQuery({
+    queryKey: ["run-progress", path, run.run_id, run.status, lang],
+    queryFn: ({signal}) => api.get<{ text: string; status: string }>(
+      path + "/runs/" + run.run_id + "/progress", {signal}),
+    refetchInterval: active ? 15000 : false, gcTime: 0, retry: 1,
+  });
+  return <div className="continuity-progress" onKeyDown={event => {
+    if (event.key === "Escape") { event.stopPropagation(); close(); }
+  }}>
+    <div role="status">
+      {info.isError ? <><span>{t("workbench:productionProgressReadingFailed")}</span>{" "}
+        <button type="button" className="underline" onClick={() => void info.refetch()}>{t("common:retry")}</button></>
+        : info.data?.text.replace(/\n\n/g, "\n") || t("workbench:readingProductionProgress")}
+    </div>
+    <button type="button" aria-label={t("workbench:closePrompt")} onClick={close}><X size={15}/></button>
+  </div>;
+}
+
+export function RunBar({run,consent,edit,disabled,action,setAction,progress,expanded,revoke,asking}: {
+  expanded: boolean;
   run:ChatRun|null;consent:GenerationConsent|null;edit:()=>void;
   disabled:boolean;action:Followup;setAction:(mode:Followup)=>void;progress:()=>void;revoke:()=>void;asking:boolean;
 }) {
@@ -70,7 +95,7 @@ export function RunBar({run,consent,edit,disabled,action,setAction,progress,revo
   if (!run && !consent) return null;
   return <div className="continuity-bar">
     {run && <>
-      <button type="button" onClick={progress} disabled={disabled} title={copy("progress")} aria-label={copy("progress")}>
+      <button type="button" onClick={progress} aria-expanded={expanded} disabled={disabled} title={copy("progress")} aria-label={copy("progress")}>
         <CircleGauge size={15}/>{copy("shortProgress")}</button>
       {!run.direct_request && <SelectField label={copy("steering")} disabled={disabled} value={action}
         onChange={v=>setAction(v as Followup)} options={options.map(value=>({value,label:copy(value)}))}/>}

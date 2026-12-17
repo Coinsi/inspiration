@@ -99,11 +99,6 @@ export function ScriptNameDialog({
                 e.preventDefault();
             }}
           />
-          <p className="text-xs text-muted-foreground">
-            {script
-              ? uiText("writing:changingTheNameWillNotAffectTheTextSession")
-              : uiText("writing:firstGiveTheStoryANameYouCanChange")}
-          </p>
         </div>
         {save.error && (
           <p role="alert" className="text-sm text-danger">

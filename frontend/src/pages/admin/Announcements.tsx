@@ -72,6 +72,7 @@ export default function Announcements() {
     <>
       <Heading title={t("account:notice.title")} description={t("administration:ann.intro")}>
         <div className="flex items-center gap-2 shrink-0">
+          <Link className="admin-text-link" to="/admin/website#banners">{t("administration:websiteBanners")} ↗</Link>
           <Button variant="outline" disabled={list.isFetching} onClick={() => void list.refetch()}>
             <RefreshCw size={15} />
             {t("common:refresh")}
@@ -392,6 +393,7 @@ function Manage({
                     onChange={(e) => setStart(e.target.value)}
                     disabled={mutate.isPending}
                   />
+                <small>{t("administration:ann.noStart")}</small>
                 </label>
                 <label>
                   {t("administration:ann.end")}
@@ -401,6 +403,7 @@ function Manage({
                     onChange={(e) => setEnd(e.target.value)}
                     disabled={mutate.isPending}
                   />
+                <small>{t("administration:ann.noEnd")}</small>
                 </label>
               </div>
               <small>
@@ -414,13 +417,7 @@ function Manage({
                 <Eye size={15} />
                 {t("administration:ann.preview")}
               </h3>
-              <NoticeArticle
-                item={{
-                  ...record,
-                  title: record.title || t("administration:ann.subject"),
-                  body: record.body || t("administration:ann.emptyPreview"),
-                }}
-              />
+              {(record.title || record.body) && <NoticeArticle item={record}/>}
             </aside>
           </div>
         ) : (

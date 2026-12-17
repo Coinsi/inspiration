@@ -77,7 +77,7 @@ function ProjectList() {
   }, [grant]);
   if (grant) return <Review grant={grant} close={() => { open.reset(); setGrant(undefined); }} />;
   return <>
-    <Heading title={t("administration:projectReview")} description={t("administration:reviewPolicy")} />
+    <Heading title={t("administration:projectReview")} description={t("administration:reviewScope")} />
     <div className="admin-filters">
       <SearchBox initial={params.get("search") || ""} placeholder={t("administration:searchProjects")}
         onSearch={s => set("search", s)} />

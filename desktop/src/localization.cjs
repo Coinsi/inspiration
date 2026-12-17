@@ -21,7 +21,7 @@ function nativeText(language, key, values = {}) {
   return text.replace(/{{(\w+)}}/g, (_, name) => String(values[name]));
 }
 
-function offlineCopy(locale) {
+function offlineCopy(locale, interrupted = false) {
   const copy = {
     locale, tag: languages[locale].tag, dir: languages[locale].dir,
     options: Object.entries(languages).map(([id, { name, tag }]) => ({ id, name, tag })),
@@ -29,6 +29,7 @@ function offlineCopy(locale) {
   for (const key of ['offlineTitle', 'offlineHeading', 'offlineDescription', 'reconnect', 'language', 'switchToDark', 'switchToLight']) {
     copy[key] = nativeText(locale, key);
   }
+  if (interrupted) copy.offlineHeading = nativeText(locale, 'interruptedHeading');
   return copy;
 }
 

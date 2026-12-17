@@ -197,6 +197,7 @@ def receive_locked(db, ctx, run, request_key, text, anchor=None):
         _store(run, previous)
         old = db.get(ProductionTask, uuid.UUID(previous["impact_task_id"]))
         old.model_preview = None
+        old.interrupted_preview = None
         old.status, old.lease_token, old.lease_expires_at = "superseded", None, None
     gid = uuid.uuid5(request_key, "guidance")
     run.revision += 1

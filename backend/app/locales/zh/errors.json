@@ -73,6 +73,8 @@
   "adapters.modelGatewayResponseTimedOutHttp504PleaseTry": "模型网关响应超时（HTTP 504），请稍后重试",
   "adapters.modelRequestTimeoutHttp408PleaseTryAgainLater": "模型请求超时（HTTP 408），请稍后重试",
   "adapters.modelResponseTransmissionInterruptedCompleteResultNotReceived": "模型回复传输中断，未收到完整结果",
+  "adapters.streamIdle": "模型长时间没有返回新内容，本次接收已中断",
+  "adapters.streamLimit": "模型回复超过单次执行时限，本次接收已中断",
   "adapters.modelServiceIsTemporarilyOverloadedHttp429PleaseTry": "模型服务暂时限流（HTTP 429），请稍后重试",
   "adapters.operationFailedWithSuffixPleaseVerifyTheModelCapability": "{{operation}}失败{{suffix}}，请核对模型能力、渠道地址和服务状态",
   "adapters.partialRedrawingRequiresAReferenceImageMasksAndA": "局部重绘需要原图、蒙版和支持蒙版的模型",

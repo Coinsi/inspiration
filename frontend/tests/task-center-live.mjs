@@ -242,7 +242,7 @@ try {
     .waitFor();
   assert.equal(
     await page
-      .getByRole("heading", { name: "从一次创作开始", exact: true })
+      .getByRole("heading", { name: "暂无任务", exact: true })
       .count(),
     0,
   );

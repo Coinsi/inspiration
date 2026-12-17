@@ -70,7 +70,8 @@ export default function AdminSystem() {
     <>
       <Heading
         title={uiText("administration:systemStatus")}
-        description={uiText("administration:viewServiceConfigurationAndStorageOverviewTheConnectionAddress")}
+        description={!check.data && !check.isPending && !check.error
+          ? uiText("administration:notChecked") : undefined}
       >
         <Button disabled={check.isPending} onClick={() => check.mutate()}>
           {check.isPending ? uiText("administration:checkingServiceStatus") : uiText("administration:checkingServiceConnection")}
@@ -98,7 +99,7 @@ export default function AdminSystem() {
                 {Object.entries(values).map(([name, value]) => (
                   <div key={name}>
                     <span>{names[name] || name}</span>
-                    <Badge value={value as string} />
+                    {value === "ok" ? <span className="text-primary">{uiText("administration:reachable")}</span> : <Badge value={value as string} />}
                   </div>
                 ))}
               </div>
@@ -134,11 +135,10 @@ export default function AdminSystem() {
                 <div key={s.name}>
                   <strong>{s.name}</strong>
                   <span>{s.configured ? uiText("administration:configured") : uiText("administration:unconfigured")}</span>
-                  <Badge value={s.enabled ? "active" : "disabled"} />
+                  <span>{s.enabled ? uiText("administration:serviceOn") : uiText("administration:serviceOff")}</span>
                 </div>
               ))}
             </div>
-            <Notice>{uiText("administration:theConfigurationDoesNotMeanTheServiceIsAvailable")}</Notice>
           </section>
           <section className="admin-panel">
             <div className="admin-section-title">

@@ -78,7 +78,6 @@ function ScriptLibrary() {
         <div>
 
           <h1>{tr("scripts.title")}</h1>
-          <p>{uiText("writing:fromAStoryToEverySceneLetIdeasBecome")}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -180,11 +179,6 @@ function ScriptLibrary() {
         <div className="writing-empty">
           <FileText size={36} strokeWidth={1} />
           <h2>{query ? uiText("writing:noMatchingScriptFound") : uiText("writing:yourFirstSceneStartingFromHere")}</h2>
-          <p>
-            {query
-              ? uiText("writing:tryADifferentNameOrClearTheSearchToView")
-              : uiText("writing:createANewScriptOrAdaptFromAnExisting")}
-          </p>
           <Button
             variant="outline"
             onClick={() => (query ? setQuery("") : setNameDialog("new"))}

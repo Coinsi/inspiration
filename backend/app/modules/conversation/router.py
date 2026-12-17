@@ -97,6 +97,24 @@ def read(
     return service.detail(db, ctx, conversation_id, before)
 
 
+@router.get("/{conversation_id}/runs/{run_id}/progress")
+def progress(
+    conversation_id: uuid.UUID, run_id: uuid.UUID,
+    ctx: ProjectContext = READ, db: Session = DB,
+):
+    """A read-only view. Do not insert a turn, wake a worker or change a lease."""
+    from app.modules.conversation import during_run, production
+    from app.modules.conversation.reply_copy import localize_reply
+
+    conversation = service.get(db, ctx, conversation_id)
+    run = production._owned_run(db, ctx, conversation.id, run_id)
+    text, spans = during_run.progress_text(db, run)
+    return {
+        "status": run.status, "event_sequence": run.event_sequence,
+        "text": localize_reply(text, spans),
+    }
+
+
 @router.patch("/{conversation_id}")
 def update(
     conversation_id: uuid.UUID, data: schemas.Update, ctx: ProjectContext = WRITE, db: Session = DB

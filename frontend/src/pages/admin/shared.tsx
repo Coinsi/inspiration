@@ -41,7 +41,7 @@ export function Heading({
   children,
 }: {
   title: string;
-  description: string;
+  description?: string;
   children?: ReactNode;
 }) {
   useI18n();
@@ -49,7 +49,7 @@ export function Heading({
     <header className="admin-heading">
       <div>
         <h1>{title}</h1>
-        <p>{description}</p>
+        {description && <p>{description}</p>}
       </div>
       {children}
     </header>

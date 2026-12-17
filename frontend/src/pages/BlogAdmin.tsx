@@ -124,7 +124,7 @@ function PostList() {
     <div className="website-admin">
       <AdminHeader />
       <main className="blog-admin-list">
-        <Heading title={uiText("administration:blogPost")} description={uiText("administration:writeArticlesPreviewDraftsAndManageThePublishingStatusOf")}>
+        <Heading title={uiText("administration:blogPost")}>
           <Link to="/admin/blog/new" className={buttonVariants()}>
             <Plus size={16} />{uiText("administration:writingANewArticle")}</Link>
         </Heading>

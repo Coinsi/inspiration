@@ -26,7 +26,11 @@ function AnswerActions({ content, restore }: { content: string; restore?: () => 
 
 /** Legacy prose introduces the answer; a present tree keeps its own narrative order. */
 export function ConversationAnswer({ content, blocks = [], disabled, onReply, children, sources, stream,
-  waiting, restore, queued }: {
+  waiting, restore, queued, incomplete, fragment, onContinue, receipt }: {
+  incomplete?: boolean;
+  fragment?: string | null;
+  onContinue?: () => void;
+  receipt?: boolean;
   waiting?: () => void;
   restore?: () => void;
   queued?: boolean;
@@ -56,9 +60,20 @@ export function ConversationAnswer({ content, blocks = [], disabled, onReply, ch
   return <div className="conversation-answer" ref={answer}>
     <Thinking active={!!waiting} label={queued ? t("workbench:inQueue") : t("workbench:thinking")}
       inspect={waiting} />
+    {receipt && <small className="text-muted-foreground">{t("workbench:continuity.snapshot")}</small>}
+    {fragment && <details className="continuity-fragment">
+      <summary>{t("workbench:continuity.previousFragment")}</summary>
+      <ConversationText content={fragment} user={false} />
+      <AnswerActions content={fragment}/>
+    </details>}
+    {incomplete && <small className="continuity-incomplete">{t("workbench:continuity.incomplete")}</small>}
     {content && <ConversationText content={content} user={false} sources={sources} stream={stream} />}
     {blocks.map(block => <GenerativeMessage key={block.id} block={block} disabled={disabled} onReply={onReply} />)}
     {children}
-    {content && stream === "complete" && <AnswerActions content={content} restore={restore} />}
+    {content && (stream === "complete" || incomplete) && <div className="flex items-center gap-3">
+      <AnswerActions content={content} restore={restore} />
+      {onContinue && <button type="button" disabled={disabled} className="text-xs text-primary hover:underline"
+        onClick={onContinue}>{t("workbench:continuity.continue")}</button>}
+    </div>}
   </div>;
 }

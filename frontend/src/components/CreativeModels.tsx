@@ -175,7 +175,6 @@ export function CreativeModels({
         <div>
           <span className="model-eyebrow">{uiText("models:creatingSettingModelLibrary")}</span>
           <h1>{uiText("models:advancedModelManagement")}</h1>
-          <p>{uiText("models:configureBackupChannelsAssignWeightsAndInternalCreditsFor")}</p>
         </div>
         <div className="model-heading-actions">
           <Button

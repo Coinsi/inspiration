@@ -210,36 +210,34 @@ export function AssistantSettings({ projectId, value, active, onChange, onClose,
       <SelectField value={current.profile} disabled={!!active} label={t("workbench:settingsProfile")}
         onChange={profile => onChange({ ...value, profile: profile === "extended" ? "extended" : "standard" })}
         options={[
-          { value: "standard", label: t("workbench:settingsStd") },
-          { value: "extended", label: t("workbench:settingsExtended") },
+          { value: "standard", label: t("workbench:settingsStd"), description: t("workbench:settingsStandardHelp") },
+          { value: "extended", label: t("workbench:settingsExtended"), description: t("workbench:settingsDesc") },
         ]} />
-      <p>{t(current.profile === "extended" ? "workbench:settingsDesc" : "workbench:settingsStandardHelp")}</p>
       <label className="library-toggle">
         <input type="checkbox" checked={!!current.allow_web} disabled={!!active}
           onChange={e => onChange({...value, allow_web:e.target.checked || undefined})}/>
         {t("workbench:continuity.web")}
       </label>
-      <p>{t("workbench:continuity.webHint")}</p>
+      <p>{t("workbench:continuity.webPrivacy")}</p>
       <div className="flex flex-wrap gap-3 items-center justify-between">
         <span className="text-sm">{t("workbench:continuity.settings")}</span>
         <Button variant="outline" size="sm" disabled={!!active} onClick={editConsent}>
           {permission ? allowance(permission) : t("workbench:continuity.manual")}
         </Button>
       </div>
-      <p>{permission ? t("workbench:continuity.limitsHint") : t("workbench:continuity.manualHint")}</p>
+      {permission && <p>{permission.media.map(m => t("workbench:continuity." + m)).join(" · ")} · {t("workbench:continuity.limitsHint")}</p>}
       <label className="library-toggle">
         <input type="checkbox" checked={current.use_memory} disabled={!!active}
           onChange={e => onChange({ ...value, use_memory: e.target.checked })} />
         {t("workbench:memoryOn")}
       </label>
-      <p>{t("workbench:settingsMemoryHint")}</p>
       {current.use_memory && <>
         <label className="library-toggle">
           <input type="checkbox" checked={!!current.auto_memory} disabled={!!active}
             onChange={e => onChange({ ...value, auto_memory: e.target.checked })} />
           {t("workbench:memoryAutomatic")}
         </label>
-        <p>{t("workbench:memoryAutomaticHint")}</p>
+        <p>{t("workbench:settingsMemoryHint")}</p>
       </>}
       {(sandbox?.available || current.allow_sandbox) && <>
         <label className="library-toggle">

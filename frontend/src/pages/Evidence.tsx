@@ -344,7 +344,6 @@ function Workspace({ projectId }: { projectId: string }) {
               >{uiText("common:next")}</Button>
             )}
           </div>
-          <p className="border-t border-border pt-3 text-xs leading-6 text-muted-foreground">{uiText("tasks:identityRepresentsTheSameCharacterInTheStoryChanges")}</p>
         </aside>
         <section className="min-w-0 space-y-5">
           {identityDraft && (
@@ -352,6 +351,7 @@ function Workspace({ projectId }: { projectId: string }) {
               <h2 className="font-medium">
                 {identityDraft.id ? uiText("tasks:editingCharacterRoles") : uiText("tasks:creatingCharacterIdentities")}
               </h2>
+              {!identityDraft.id && <p className="text-xs text-muted-foreground">{uiText("tasks:identityRepresentsTheSameCharacterInTheStoryChanges")}</p>}
               <fieldset disabled={busy} className="grid gap-3 md:grid-cols-2">
                 <label className="space-y-1 text-xs">{uiText("tasks:characterNames")}<input
                     aria-label={uiText("tasks:characterNames")}
@@ -450,7 +450,6 @@ function Workspace({ projectId }: { projectId: string }) {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-medium">{uiText("tasks:similarVisualClues")}</h2>
-                <p className="mt-1 text-xs text-muted-foreground">{uiText("tasks:describeTheVisibleAppearanceOrSceneAndIdentifyThe")}</p>
               </div>
               <Button
                 variant="outline"
@@ -494,9 +493,10 @@ function Workspace({ projectId }: { projectId: string }) {
               >
                 <Search className="mr-1 h-4 w-4" />{uiText("tasks:findTheClues")}</Button>
             </div>
-            {searched && (
-              <p className="mt-3 text-xs text-muted-foreground">{uiText("tasks:foundLengthSimilarCandidatesDisplayingUpTo8Not", { length: candidates.length })}</p>
-            )}
+            {searched && <p className="mt-2 text-xs text-muted-foreground">
+              {uiText("tasks:foundLengthSimilarCandidatesDisplayingUpTo8Not", { length: candidates.length })}
+              {!!candidates.length && <> · {uiText("tasks:describeTheVisibleAppearanceOrSceneAndIdentifyThe")}</>}
+            </p>}
             {!!candidates.length && (
               <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 {candidates.map((c) => (
@@ -923,6 +923,7 @@ function Workspace({ projectId }: { projectId: string }) {
               </div>
               {historyOpen && (
                 <div className="space-y-2 border-t border-border pt-3">
+                  <p className="text-xs text-muted-foreground">{uiText("tasks:latestIdentityApplies")}</p>
                   {history.isError ? (
                     <Button onClick={() => void history.refetch()}>{uiText("tasks:retryHistoryEvidence")}</Button>
                   ) : (

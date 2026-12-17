@@ -200,6 +200,7 @@ class Send(BaseModel):
 
 class Control(BaseModel):
     action: Literal["pause", "resume", "cancel"]
+    origin: Literal["composer_stop", "message_menu"] | None = None
     request_key: uuid.UUID | None = None
     additional_turns: int = Field(default=0, ge=0, le=12)
 

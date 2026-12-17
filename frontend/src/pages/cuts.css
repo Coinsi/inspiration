@@ -750,6 +750,7 @@
   background: hsl(var(--elevated));
 }
 .timeline-live-controls .timeline-composition-scrub {
+  color: hsl(var(--muted));
   flex: 1;
   min-width: 0;
   padding: 0;
@@ -889,6 +890,12 @@
 }
 .timeline-live-controls span {
   white-space: nowrap;
+}
+.timeline-composition { container-type:inline-size; }
+@container (max-width: 520px) {
+  .timeline-live-controls { flex-wrap:wrap; justify-content:center; }
+  .timeline-live-controls .timeline-composition-scrub { order:-1; flex:1 0 100%; min-height:32px; gap:8px; }
+  .timeline-live-controls .timeline-composition-scrub input { min-width:0; }
 }
 .timeline-composition:fullscreen {
   width: 100vw;

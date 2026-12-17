@@ -397,9 +397,6 @@ function SettingsContent({
           {panel === "security" && (
             <>
               <h2>{uiText("account:accountSecurity")}</h2>
-              <p className="account-description">
-                {uiText("account:manageYourPasswordAndConnectedSignInMethods")}
-              </p>
               {security.isLoading ? (
                 <p>{uiText("account:loading")}</p>
               ) : security.error ? (
