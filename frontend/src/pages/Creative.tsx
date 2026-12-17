@@ -180,9 +180,17 @@ export default function Creative({admin=false}: {admin?: boolean}) {
       </nav>
       <AccountHeaderActions/>
     </header>}
-    <main className="creative-main">
+    <main className={"creative-main" + (isPersonal ? " is-library" : "")}>
       <div className="creative-intro">
-        <h1>{label(title)}</h1>
+        <h1>
+          <span>{label(title)}</span>
+          {isPersonal && <StudioSelect className="creative-shelf" value={shelf}
+            aria-label={label("library")} onValueChange={changeShelf}>
+            {personal.map(key => <option key={key} value={key}>
+              {label(key === "library" ? "allResources" : key)}
+            </option>)}
+          </StudioSelect>}
+        </h1>
         <div className="creative-actions">
           {admin && <ImportSkill onImport={setAdding}/>}
           <Button onClick={newItem}><Plus size={16}/>{label(admin ? "createOfficial" : "new")}</Button>

@@ -120,6 +120,14 @@ try {
   const editor = await signIn(env.TEST_EDITOR_EMAIL, 1440);
   const creator = await signIn(env.TEST_CREATOR_EMAIL, 390);
   await verifySkill(editor, creator);
+  await creator.goto("/creative?shelf=archived");
+  const shelf = creator.locator(".creative-intro .creative-shelf");
+  assert.equal((await shelf.innerText()).trim(), "归档");
+  assert.ok(await shelf.locator("span").evaluate((el) => el.scrollWidth <= el.clientWidth));
+  await shelf.click();
+  await creator.getByRole("option", { name: "未发布", exact: true }).click();
+  await creator.waitForURL("**/creative?shelf=drafts");
+  assert.equal((await shelf.innerText()).trim(), "未发布");
   await verifyHome(editor);
   await verifyHome(await signIn(env.TEST_EDITOR_EMAIL, 390));
   assert.deepEqual(errors, []);

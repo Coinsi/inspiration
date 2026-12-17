@@ -14,6 +14,18 @@
 .is-review .creative-main { padding:6px 0 48px; }
 .creative-intro,.creative-filters,.creative-options { display:flex; align-items:center; justify-content:space-between; gap:18px; }
 .creative-intro { margin-bottom:32px; }
+.creative-intro .creative-shelf { display:none; }
+@media (max-width:1120px) {
+  .is-library .creative-intro { align-items:center; }
+  .is-library .creative-intro h1 { flex:1; min-width:0; }
+  .is-library .creative-intro h1 > span, .is-library .creative-pills { display:none; }
+  .creative-intro .creative-shelf {
+    display:inline-flex; padding:4px 6px; margin-left:-6px; min-height:44px; font-size:clamp(20px, 6vw, 26px);
+    background:transparent; border:0; font-weight:inherit; letter-spacing:inherit;
+  }
+  .creative-intro .creative-shelf > svg { width:18px; height:18px; color:var(--caption); }
+  .is-library .creative-filters > :last-child { width:100%; }
+}
 .creative-intro h1 { font-size:clamp(26px,2.2vw,34px); font-weight:620; line-height:1.26; letter-spacing:-.025em; }
 .creative-intro p { color:var(--caption); font-size:14px; margin-top:10px; line-height:1.65; }
 .creative-filters { border-bottom:1px solid var(--line); padding-bottom:13px; margin-bottom:16px; }
