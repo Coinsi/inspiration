@@ -68,8 +68,8 @@ def resolve(db, ctx, context, run):
     previous = selection(run, context)
     if not previous:
         raise Conflict(msg("harness.assemblyEvidence"))
-    conversation, end = history_tools._boundary(db, ctx, context)
-    if previous["ordinal"] != end - 1 or conversation != run.conversation_id:
+    boundary = history_tools.history_boundary(db, ctx, context)
+    if previous["ordinal"] != boundary.end - 1 or boundary.conversation_id != run.conversation_id:
         raise Conflict(msg("harness.assemblyEvidence"))
     outputs = previous["media_outputs"]
     message = ConversationMessage
@@ -78,12 +78,14 @@ def resolve(db, ctx, context, run):
         .join(message, message.execution_id == ProductionRun.id)
         .where(
             message.id == uuid.UUID(previous["id"]),
-            message.conversation_id == conversation, message.ordinal == end - 1,
+            message.conversation_id == boundary.conversation_id,
+            message.ordinal == boundary.end - 1,
             message.role == "assistant", message.status == "completed",
             message.execution_kind == "production",
             message.context["production"]["is_current"].as_boolean().is_(True),
             func.jsonb_array_length(message.context["outputs"]) == len(outputs),
-            ProductionRun.status == "succeeded", ProductionRun.conversation_id == conversation,
+            ProductionRun.status == "succeeded",
+            ProductionRun.conversation_id == boundary.conversation_id,
             ProductionRun.created_by == ctx.user.id, ProductionRun.project_id == ctx.project.id,
             ProductionRun.work_id == run.work_id,
         )

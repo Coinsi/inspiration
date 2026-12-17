@@ -1,6 +1,8 @@
 """Read quoted earlier turns with an optional, explicitly scoped private search."""
 
 import uuid
+from dataclasses import dataclass
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
@@ -78,7 +80,16 @@ def locators(values, *, limit=12):
     return result
 
 
-def _boundary(db, ctx, context):
+@dataclass(frozen=True, slots=True)
+class HistoryBoundary:
+    conversation_id: uuid.UUID
+    end: int  # Exclusive ordinal of the current user turn.
+    cutoff: datetime
+    work_id: uuid.UUID | None
+    allow_project_history: bool
+
+
+def history_boundary(db, ctx, context) -> HistoryBoundary:
     """Require current ownership, live lease and the assistant turn created for this run."""
     from app.modules.harness.service import now
 
@@ -91,9 +102,13 @@ def _boundary(db, ctx, context):
     except (KeyError, TypeError, ValueError):
         raise NotFound(msg("conversation.theProductionTaskIsNotPartOfThisConversation")) from None
     current = db.execute(
-        select(ConversationMessage.ordinal, ConversationMessage.created_at,
-               Conversation.work_id, ProductionRun.context["use_memory"].astext,
-               ProductionRun.context["use_history"].astext)
+        select(
+            ConversationMessage.ordinal,
+            ConversationMessage.created_at,
+            Conversation.work_id,
+            ProductionRun.context["use_memory"].astext.label("use_memory"),
+            ProductionRun.context["use_history"].astext.label("use_history"),
+        )
         .join(Conversation, Conversation.id == ConversationMessage.conversation_id)
         .join(ProductionRun, ProductionRun.conversation_id == Conversation.id)
         .join(ProductionTask, ProductionTask.run_id == ProductionRun.id)
@@ -124,16 +139,22 @@ def _boundary(db, ctx, context):
     if current is None:
         raise NotFound(msg("conversation.theProductionTaskIsNotPartOfThisConversation"))
     # User/assistant pairs have consecutive ordinals. Exclude both current messages.
-    enabled = current[3] == "true" and current[4] == "true"
-    return conversation_id, current[0] - 1, current[1], current[2], enabled
+    return HistoryBoundary(
+        conversation_id=conversation_id,
+        end=current.ordinal - 1,
+        cutoff=current.created_at,
+        work_id=current.work_id,
+        allow_project_history=current.use_memory == "true" and current.use_history == "true",
+    )
 
 
 def read_history(db, ctx, context, args):
-    conversation_id, end, cutoff, work_id, enabled = _boundary(db, ctx, context)
+    boundary = history_boundary(db, ctx, context)
+    conversation_id = boundary.conversation_id
     detail = args.ordinal is not None
     other = args.conversation_id and args.conversation_id != conversation_id
     across = args.scope == "project"
-    authorized = enabled and context.input_context.get("use_memory")
+    authorized = boundary.allow_project_history and context.input_context.get("use_memory")
     if (other and not across) or (across and not authorized):
         raise NotFound(msg("conversation.theProductionTaskIsNotPartOfThisConversation"))
     if args.query or other or args.since or args.until or args.role or args.offset:
@@ -141,7 +162,8 @@ def read_history(db, ctx, context, args):
 
         size = 1 if detail else args.limit
         messages = excerpts(
-            db, ctx, chat_id=conversation_id, work_id=work_id, end=end, cutoff=cutoff,
+            db, ctx, chat_id=conversation_id, work_id=boundary.work_id,
+            end=boundary.end, cutoff=boundary.cutoff,
             terms=[args.query, *args.related], across=across,
             target=args.conversation_id or (None if across else conversation_id),
             before=args.before, ordinal=args.ordinal, offset=args.text_offset,
@@ -183,7 +205,7 @@ def read_history(db, ctx, context, args):
         message.context["references"].label("refs"),
     ).where(
         message.conversation_id == conversation_id,
-        message.ordinal < end,
+        message.ordinal < boundary.end,
         message.role.in_(("assistant", "user")),
     )
     if detail:
