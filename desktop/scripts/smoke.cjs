@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { nativeText } = require('../src/localization.cjs');
 
 // Deliberately leaves viewport ownership to the shipping chrome stylesheet.
 // A margin on #root used to push the 100dvh body below the fixed drag strip,
@@ -268,12 +269,14 @@ async function main() {
     await new Promise(resolve => server.close(resolve));
     await page.reload().catch(() => {});
     await page.waitForURL('**/offline.html');
-    await page.getByRole('heading', { name: 'Your workspace is unavailable' }).waitFor();
+    await page.getByRole('heading', { name: nativeText('en', 'offlineHeading'), exact: true }).waitFor();
+    await page.getByText(nativeText('en', 'offlineDescription'), { exact: true }).waitFor();
     assert.equal(await page.locator('html').getAttribute('lang'), 'en-US');
     await page.getByRole('button', { name: 'Switch to dark theme' }).click();
     await page.getByRole('button', { name: 'Switch to light theme' }).waitFor();
     await page.getByRole('combobox', { name: 'Language' }).selectOption('zh');
-    await page.getByRole('heading', { name: '暂时无法打开工作台' }).waitFor();
+    await page.getByRole('heading', { name: nativeText('zh', 'offlineHeading'), exact: true }).waitFor();
+    await page.getByText(nativeText('zh', 'offlineDescription'), { exact: true }).waitFor();
     await page.reload();
     await page.getByRole('button', { name: '切换为浅色主题' }).waitFor({ state: 'visible' });
     await page.waitForFunction(() => document.documentElement.classList.contains('dark'));
@@ -287,6 +290,16 @@ async function main() {
     assert.deepEqual(await page.evaluate(() => window.initialAppearance), ['zh', 'dark']);
     assert.equal(await page.evaluate(() => localStorage.getItem('smoke-token')), 'fixture');
     console.log('PASS: offline theme and language switches persist through reload and apply before workspace startup on reconnect.');
+    // Exercise the renderer-exit handler without crashing the test process.
+    await client.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()[0].webContents.emit('render-process-gone', {}, { reason: 'crashed' });
+    });
+    await page.waitForURL('**/offline.html');
+    await page.getByRole('heading', { name: nativeText('zh', 'interruptedHeading'), exact: true }).waitFor();
+    await page.getByRole('link', { name: '重新连接' }).click();
+    await page.waitForURL(`http://127.0.0.1:${port}/projects`);
+    assert.equal(await page.evaluate(() => localStorage.getItem('smoke-token')), 'fixture');
+    console.log('PASS: the renderer-exit event shows its own recovery message and reconnects.');
     console.log('PASS: sandbox, cloud-relative API, session storage, upload, blocked navigation, blob export, offline recovery.');
   } finally {
     if (client) await client.close();
