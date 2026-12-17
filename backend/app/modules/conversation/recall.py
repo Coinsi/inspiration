@@ -293,7 +293,7 @@ def _prefer_recent(statement, ctx, chat_id, work_id, across, first, size):
         chats = chats.where(or_(Chat.work_id.is_(None), Chat.work_id == work_id))
     else:
         chats = chats.where(Chat.id == chat_id)
-    chats = chats.order_by(Chat.updated_at.desc()).limit(8).cte()
+    chats = chats.order_by(Chat.updated_at.desc(), Chat.id).limit(8).cte()
     tail = (
         select(Message.id)
         .where(Message.conversation_id == chats.c.id)
@@ -425,7 +425,9 @@ def excerpts(
         stmt = stmt.where(Message.role == role)
     if terms:
         stmt = stmt.order_by(score.desc(), current.desc())
-    stmt = stmt.order_by(Message.created_at.desc(), Message.id.desc())
+    # Paired messages can have identical timestamps. The conversation and
+    # ordinal form a unique order that also keeps the reply ahead of the request.
+    stmt = stmt.order_by(Message.created_at.desc(), Message.conversation_id, Message.ordinal.desc())
     result = []
     query = stmt.offset(skip).limit(size)
     if picked == [] and terms and not skip:

@@ -116,8 +116,15 @@ def test_tool_authorization_private_pairs_and_followup(studio, enabled, history)
         hidden.archived_at = datetime.now(UTC)
         other.created_by = uuid.uuid4()
         for chat in (old, hidden, other):
-            db.add(message(chat, 1, "曙光" + "a" * 4000 + "终点"))
-            db.add(message(chat, 2, "第二个曙光"))
+            first_turn = message(chat, 1, "曙光" + "a" * 4000 + "终点")
+            second_turn = message(chat, 2, "第二个曙光")
+            if chat is old:
+                # The same transaction can timestamp both messages identically.
+                # Force their UUIDs to sort opposite to their actual order.
+                timestamp = datetime.now(UTC) - timedelta(days=1)
+                first_turn.created_at = second_turn.created_at = timestamp
+                first_turn.id, second_turn.id = uuid.UUID(int=2), uuid.UUID(int=1)
+            db.add_all([first_turn, second_turn])
         db.add(message(old, 5, "曙光 private history", agent_options={"use_history": False}))
         private = message(old, 3, "曙光 private", agent_options={"use_memory": False})
         private_reply = message(old, 4, "曙光 sensitive")
