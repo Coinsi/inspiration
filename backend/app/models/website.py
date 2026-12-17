@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -34,6 +34,7 @@ class WebsiteMedia(Base, TimestampMixin):
     id: Mapped[uuid.UUID] = uuid_pk()
     blob_hash: Mapped[str] = mapped_column(String(64), ForeignKey("blob.hash"), nullable=False)
     name: Mapped[str] = mapped_column(String(180), nullable=False)
+    thumbnail: Mapped[str | None] = mapped_column(Text, deferred=True)
     created_by: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("user.id"), nullable=False
     )

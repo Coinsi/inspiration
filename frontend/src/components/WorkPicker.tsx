@@ -117,7 +117,6 @@ export function WorkPicker({
             create.mutate();
           }}
         >
-          <p className="text-sm text-muted-foreground">{uiText("works:theSameWorkCanBeAssociatedWithMultipleDialogues")}</p>
           <label className="block space-y-2">{uiText("works:titleOfTheWork")}<input
               autoFocus
               required

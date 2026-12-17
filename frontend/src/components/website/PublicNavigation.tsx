@@ -18,7 +18,7 @@ export function PublicHeader({ brand, active, projectUrl, accountUrl, accountLab
   const { t: uiText } = useI18n();
   return <>
     <a className="portal-skip" href={`#${mainId}`}>{skipLabel ?? uiText("website:jumpToMainContent")}</a>
-    <header className={preview ? "portal-nav" : "portal-nav sticky-page-header"}>
+    <header className="portal-nav sticky-page-header" data-site-section="hero">
       <Link className="portal-brand" to="/"><Clapperboard size={25} /><span>{brand}</span></Link>
       <nav aria-label={uiText("website:globalNavigation")}>
         <Link to="/" aria-current={active === "home" ? "page" : undefined}><Home size={17} />{uiText("website:home")}</Link>
@@ -30,7 +30,7 @@ export function PublicHeader({ brand, active, projectUrl, accountUrl, accountLab
       </nav>
       <div className="portal-account">
         <Link to={accountUrl}>{accountLabel}<ArrowRight size={15} /></Link>
-        {!preview && <AppearanceControls />}
+        <div className="contents" ref={node=>{if(node) node.inert = preview;}}><AppearanceControls /></div>
       </div>
     </header>
   </>;
@@ -38,7 +38,7 @@ export function PublicHeader({ brand, active, projectUrl, accountUrl, accountLab
 
 export function PublicFooter({ brand, footer }: { brand: string; footer?: string }) {
   const { t: uiText } = useI18n();
-  return <footer className="portal-footer portal-width">
+  return <footer className="portal-footer portal-width" data-site-section="footer">
     <Link className="portal-brand" to="/"><Clapperboard size={22} />{brand}</Link>
     <p>{footer ?? uiText("website:forThoseWhoCreateWithDedicationLeaveASpace")}</p>
     <Link to="/for-agents">{uiText("agents:forAgents")}</Link>

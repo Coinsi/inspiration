@@ -20,8 +20,10 @@ from app.modules.creative import queries
 from app.modules.creative.catalog_v1 import digest
 
 
-def locked(db, ident, *, owner=None, archived=False):
+def locked(db, ident, *, owner=None, archived=False, official=False):
     stmt = select(Resource).where(Resource.id == ident)
+    if official:
+        stmt = stmt.where(Resource.official)
     if owner:
         stmt = stmt.where(Resource.owner_id == owner)
     if not archived:
@@ -126,23 +128,25 @@ def _thumbnail(cover):
         raise Conflict(msg("creative.cover")) from None
 
 
-def write(db, actor, data, ident=None):
+def write(db, actor, data, ident=None, *, official=False):
     draft = data.draft
+    owner = None if official else actor.id
+    namespace = "creative:official:" if official else "creative:"
     fingerprint = digest(draft.model_dump())
     if not ident:
         # Serialize first-use of a request key, even if two requests arrive before insert.
-        ident = uuid.uuid5(actor.id, "creative:" + str(data.request_key))
+        ident = uuid.uuid5(actor.id, namespace + str(data.request_key))
         db.scalar(select(User.id).where(User.id == actor.id).with_for_update())
         item = db.get(Resource, ident)
         if item:
-            if item.owner_id != actor.id or db.get(Edition, (ident, 1)).digest != fingerprint:
+            if item.owner_id != owner or db.get(Edition, (ident, 1)).digest != fingerprint:
                 raise changed()
             return {"id": ident, "revision": 1}
-        item = Resource(id=ident, kind=draft.kind, owner_id=actor.id)
+        item = Resource(id=ident, kind=draft.kind, owner_id=owner, official=official)
         db.add(item)
         db.flush()
     else:
-        item = locked(db, ident, owner=actor.id)
+        item = locked(db, ident, owner=owner, official=official)
         if item.kind != draft.kind:
             raise changed()
         latest = db.get(Edition, (ident, item.revision))
@@ -151,20 +155,21 @@ def write(db, actor, data, ident=None):
         if data.revision != item.revision:
             raise changed()
         item.revision += 1
-    db.add(
-        Edition(
-            resource_id=ident,
-            revision=item.revision,
-            title=draft.title,
-            description=draft.description,
-            category=draft.category,
-            example=draft.example,
-            document=draft.document(),
-            digest=fingerprint,
-            thumbnail=_thumbnail(draft.cover_image),
-        )
+    edition = Edition(
+        resource_id=ident,
+        revision=item.revision,
+        title=draft.title,
+        description=draft.description,
+        category=draft.category,
+        example=draft.example,
+        document=draft.document(),
+        digest=fingerprint,
+        thumbnail=_thumbnail(draft.cover_image),
     )
-    record(db, actor, item, "write", item.revision)
+    if official:
+        check_distribution(edition)
+    db.add(edition)
+    record(db, actor, item, "write_official" if official else "write", item.revision)
     return {"id": ident, "revision": item.revision}
 
 
@@ -310,6 +315,28 @@ def manage(db, actor, ident, data):
     elif action == "restore":
         item.archived = False
     return _complete(db, entry, result)
+
+
+def publish_official(db, actor, ident, data):
+    item = locked(db, ident, official=True)
+    entry = _command(db, actor, item, data)
+    if isinstance(entry, dict):
+        return entry
+    if (
+        data.revision != item.revision
+        or item.published_at != data.expected_at
+        or item.published == data.revision
+    ):
+        raise changed()
+    edition = db.get(Edition, (ident, item.revision))
+    check_distribution(edition)
+    if not edition.description:
+        raise Conflict(msg("creative.needSummary"))
+    edition.approved = True
+    item.published = item.revision
+    item.published_at = datetime.now(UTC)
+    item.review = None
+    return _complete(db, entry, {"id": ident, "published": item.published})
 
 
 def review(db, actor, ident, data):

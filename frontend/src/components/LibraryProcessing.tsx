@@ -202,10 +202,12 @@ function ProcessingRunRow({
   projectId,
   run,
   compact = false,
+  canRetry,
 }: {
   projectId: string;
   run: ProcessingRun;
   compact?: boolean;
+  canRetry: boolean;
 }) {
   const locale = useI18n().lang;
   const action = useProcessingAction(projectId);
@@ -299,7 +301,7 @@ function ProcessingRunRow({
               : uiText("library:stop")}
           </Button>
         )}
-        {run.status === "failed" && (
+        {canRetry && run.status === "failed" && (
           <Button
             variant="outline"
             size="sm"
@@ -327,11 +329,15 @@ export function LibraryProcessing({ projectId }: { projectId: string }) {
       api.get<{ items: ProcessingRun[]; has_more: boolean }>(
         `/projects/${projectId}/library/processing/runs?offset=${offset}&limit=20`,
       ),
-    refetchInterval: 5000,
+    refetchInterval: query => query.state.data?.items.some(run => activeStates.includes(run.status)) ? 5000 : providers.data?.enabled ? 30000 : false,
   });
+  const services = providers.data?.enabled
+    ? providers.data.providers.filter(p => p.configured && p.capabilities.length)
+    : [];
+  const available = services.length > 0 && !providers.isError;
   return (
     <section className="library-processing">
-      <div className="library-processing-intro">
+      {available && <div className="library-processing-intro">
         <div>
           <h2>{uiText("library:makeYourMediaDiscoverable")}</h2>
         </div>
@@ -340,7 +346,7 @@ export function LibraryProcessing({ projectId }: { projectId: string }) {
             ? uiText("library:automaticProcessing")
             : uiText("library:processOnDemand")}
         </span>
-      </div>
+      </div>}
       {providers.isPending ? (
         <p role="status" className="text-sm text-muted-foreground">
           {uiText("library:loadingServiceConfiguration")}
@@ -355,10 +361,11 @@ export function LibraryProcessing({ projectId }: { projectId: string }) {
             {uiText("common:retry")}
           </button>
         </p>
+      ) : !available ? (
+        <p role="status" className="py-6 text-sm text-muted-foreground">{uiText("library:processingUnavailable")}</p>
       ) : (
         <div className="library-processing-providers">
-          {providers.data.providers.map((provider) => {
-            const configured = providers.data.enabled && provider.configured;
+          {services.map((provider) => {
             const Icon = provider.id === "wise" ? ScanSearch : Film;
             return (
               <article
@@ -379,15 +386,8 @@ export function LibraryProcessing({ projectId }: { projectId: string }) {
                         : uiText("library:playbackPreviews")}
                     <span>{provider.name}</span>
                   </h3>
-                  {!configured && <p>{uiText("library:anAdministratorNeedsToEnableAndConnectThisService")}</p>}
-                  <span
-                    className={`library-processing-service-status ${configured ? "is-configured" : ""}`}
-                  >
-                    {configured
-                      ? uiText("library:configuredVerifiedByTaskResults")
-                      : providers.data.enabled
-                        ? uiText("library:serviceNotConnected")
-                        : uiText("library:notEnabled")}
+                  <span className="library-processing-service-status is-configured">
+                    {uiText("library:configuredVerifiedByTaskResults")}
                   </span>
                 </div>
               </article>
@@ -395,12 +395,12 @@ export function LibraryProcessing({ projectId }: { projectId: string }) {
           })}
         </div>
       )}
-      <div className="library-processing-queue-heading">
+      {(available || !!runs.data?.items.length) && <div className="library-processing-queue-heading">
         <h3>{uiText("library:processingHistory")}</h3>
-        <Link className="text-sm text-primary hover:underline" to={`/projects/${projectId}/library?prepare=processing`}>
+        {available && <Link className="text-sm text-primary hover:underline" to={`/projects/${projectId}/library?prepare=processing`}>
           {uiText("library:selectSource")}
-        </Link>
-      </div>
+        </Link>}
+      </div>}
       {runs.isPending ? (
         <div role="status" className="studio-empty">
           {uiText("library:loadingTasks")}
@@ -415,16 +415,14 @@ export function LibraryProcessing({ projectId }: { projectId: string }) {
       ) : runs.data.items.length ? (
         <div className="library-processing-runs">
           {runs.data.items.map((run) => (
-            <ProcessingRunRow key={run.id} run={run} projectId={projectId} />
+            <ProcessingRunRow key={run.id} run={run} projectId={projectId}
+              canRetry={available && services.some(p => p.id === run.provider)}/>
           ))}
         </div>
-      ) : (
+      ) : available && (
         <div className="studio-empty min-h-52 rounded-xl border border-dashed">
           <ScanSearch size={30} />
           <p>{uiText("library:noProcessingTasksYet")}</p>
-          <span>
-            {uiText("library:importMediaThenChooseVisualSoundOrCaptionProcessing")}
-          </span>
         </div>
       )}
       {(offset > 0 || runs.data?.has_more) && (
@@ -479,11 +477,16 @@ export function LibraryProcessingControl({
         ? []
         : ["preview", "speech"];
   const [expanded, setExpanded] = useState(false);
-  const [provider, setProvider] = useState<ProviderId>("wise");
-  const [capabilities, setCapabilities] = useState<Capability[]>(
-    choicesFor("wise").filter((cap) => cap !== "face" && cap !== "object"),
-  );
   const providers = useLibraryProviders(projectId);
+  const eligible = providers.data?.enabled ? providers.data.providers.filter(p => p.configured &&
+    choicesFor(p.id).some(cap => (p.media_capabilities?.[mediaType] ?? p.capabilities).includes(cap) &&
+      !(noAudioTrack && needsAudio(cap)) &&
+      (cap !== "face" && cap !== "object" || p.optional_models?.[cap]?.ready))) : [];
+  const [chosen, setProvider] = useState<ProviderId>();
+  const provider = eligible.find(p => p.id === chosen)?.id ?? eligible[0]?.id ?? "wise";
+  const [checked, setCapabilities] = useState<Capability[]>();
+  const capabilities = chosen === provider && checked ? checked :
+    choicesFor(provider).filter(cap => cap !== "face" && cap !== "object" && cap !== "speech");
   const action = useProcessingAction(projectId);
   const runs = useQuery({
     queryKey: ["library-processing-runs", projectId, "version", versionId],
@@ -519,6 +522,7 @@ export function LibraryProcessingControl({
       (cap !== "face" && cap !== "object") ||
       availableCapabilities.includes(cap),
   );
+  if (providers.isSuccess && !eligible.length) return null;
   return (
     <div className="library-processing-control">
       <button
@@ -537,9 +541,7 @@ export function LibraryProcessingControl({
             role="group"
             aria-label={uiText("library:processingType")}
           >
-            {(["wise", "mediacms"] as const)
-              .filter((id) => choicesFor(id).length)
-              .map((id) => (
+            {eligible.map(({ id }) => (
                 <button
                   key={id}
                   aria-pressed={provider === id}
@@ -577,13 +579,12 @@ export function LibraryProcessingControl({
                     !!active ||
                     action.isPending
                   }
-                  onChange={(event) =>
-                    setCapabilities((value) =>
-                      event.target.checked
-                        ? [...value, cap]
-                        : value.filter((item) => item !== cap),
-                    )
-                  }
+                  onChange={(event) => {
+                    setProvider(provider);
+                    setCapabilities(event.target.checked
+                      ? [...capabilities, cap]
+                      : capabilities.filter(item => item !== cap));
+                  }}
                 />
                 {capabilityName(cap, locale)}
                 {noAudioTrack && needsAudio(cap) ? (
@@ -664,7 +665,7 @@ export function LibraryProcessingControl({
                 key={run.id}
                 run={run}
                 projectId={projectId}
-                compact
+                compact canRetry={configured}
               />
             ))}
         </div>

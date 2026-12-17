@@ -13,9 +13,9 @@ import "./blog.css";
 
 // Persisted category values are part of the public API and existing article URLs.
 export const categories = ["创作指南", "产品更新", "灵感笔记"] as const;
-export function categoryLabel(value: string) {
+export function categoryLabel(value: string, translate: (key:string) => string = uiText) {
   const keys: Record<string, string> = { "创作指南": "website:creativeGuides", "产品更新": "website:productUpdates", "灵感笔记": "website:studioNotes" };
-  return keys[value] ? uiText(keys[value]) : value;
+  return keys[value] ? translate(keys[value]) : value;
 }
 export interface ArticleContent {
   title: string;

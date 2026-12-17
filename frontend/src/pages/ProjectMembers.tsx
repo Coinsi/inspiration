@@ -515,9 +515,6 @@ function ProjectMembersPanel({ projectId }: { projectId: string }) {
               setAdding(false);
           }}
         >
-          <p>
-            {uiText("account:findARegisteredEmailAddressOrUsernameThenCheckThe")}
-          </p>
           <div className="members-identity-field">
             <label htmlFor="member-lookup-identity">
               {uiText("account:registeredEmailOrUsername")}

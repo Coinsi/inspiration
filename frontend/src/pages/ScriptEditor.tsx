@@ -907,7 +907,7 @@ function ScriptEditorWorkspace() {
                 {blocks.length === 0 ? (
                   <div className="flex flex-col items-center gap-3 py-16 text-center text-muted-foreground">
                     <FileText className="h-8 w-8 opacity-40" />
-                    <p className="text-sm">{tr("se.empty")}</p>
+                    <div className="flex flex-wrap justify-center gap-2">
                     <Button
                       size="sm"
                       variant="outline"
@@ -915,6 +915,11 @@ function ScriptEditorWorkspace() {
                     >
                       <Plus className="mr-1 h-4 w-4" /> {tr("se.addBlock")}
                     </Button>
+                    {(!assistOpen || focusMode) && <Button size="sm" variant="ghost"
+                      onClick={() => { setFocusMode(false); setAssistOpen(true); }}>
+                      <MessageCircle className="mr-1 h-4 w-4" />{uiText("writing:openWritingAssistant")}
+                    </Button>}
+                    </div>
                   </div>
                 ) : (
                   <div className="writing-paper">

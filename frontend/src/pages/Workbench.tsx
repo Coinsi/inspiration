@@ -361,9 +361,6 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
               <h2 id="workflow-heading" className="text-sm font-semibold">
                 {uiText("workbench:productionWorkflow")}
               </h2>
-              <span className="text-xs text-faint">
-                {uiText("workbench:projectOverviewStartAtAnyStage")}
-              </span>
             </div>
             <div className="workbench-stages grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
               {stages.map((stage, index) => (

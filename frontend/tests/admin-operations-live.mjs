@@ -288,7 +288,7 @@ try {
   await login("editor");
   await go("/users");
   await page.waitForURL("**/admin/website");
-  await page.getByRole("heading", { name: "品牌与首屏" }).waitFor();
+  await page.getByRole("heading", { name: "官网首页", exact: true }).waitFor();
   assert.equal(await page.locator("nav a[href='/admin/tasks']").count(), 0);
   await login("finance");
   await go("/trends");

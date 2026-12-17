@@ -124,6 +124,7 @@ export function ModelChannels({
   const { t: uiText } = useI18n();
   const platform = projectId === "platform";
   const [params, setParams] = useSearchParams();
+  const advanced = useRef<HTMLDetailsElement>(null);
   const requestedTab = params.get("tab");
   const tabs = platform
     ? ["defaults", "services", "advanced"]
@@ -168,9 +169,6 @@ export function ModelChannels({
       ) : tab === "defaults" ? (
         <DefaultModels
           projectId={projectId}
-          connect={() => {
-            setTab("services");
-          }}
           services={() => setTab("services")}
         />
       ) : tab === "services" ? (
@@ -179,12 +177,17 @@ export function ModelChannels({
         <>
           <CreativeModels
             projectId={projectId}
-            openChannels={() => setTab("services")}
+            openChannels={() => {
+              if (!advanced.current) return;
+              advanced.current.open = true;
+              advanced.current.querySelector("summary")?.focus();
+              advanced.current.scrollIntoView({ block: "start" });
+            }}
             connectService={() => {
               setTab("services");
             }}
           />
-          <details className="mt-6">
+          <details className="mt-6" ref={advanced}>
             <summary>{uiText("models:advancedConnectionManagementAndImportOfOldConfigurations")}</summary>
             <ChannelsPane
               projectId={projectId}

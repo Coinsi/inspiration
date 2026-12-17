@@ -92,7 +92,6 @@ function NarrativeWorkspace() {
   const toast = useToast();
   const { t: tr, lang } = useI18n();
   const confirm = useConfirm();
-  const importTrigger = useRef<HTMLButtonElement>(null);
   const [naming, setNaming] = useState<"book" | "chapter" | null>(null);
   const [name, setName] = useState("");
   const [editor, setEditor] = useState<{
@@ -451,12 +450,14 @@ function NarrativeWorkspace() {
 
           <h1>{novelId ? detail?.title || uiText("writing:readStory") : tr("nar.title")}</h1>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button variant="ghost" onClick={() => navigate(`${base}/scripts`)}>{uiText("writing:scriptLibrary")}</Button>
           <Button variant="outline" onClick={() => navigate(`${base}/bible`)}>{uiText("writing:storySetting")}</Button>
-          {!novelId && <Button onClick={()=>{setNaming("book");setName("");}}><Plus size={16}/>{uiText("writing:createANewNovel")}</Button>}
-          {!novelId && projectId && userId && (
-            <NovelImportDialog key={projectId + userId} projectId={projectId} userId={userId} trigger={importTrigger}
+        </div>
+        {!novelId && <div className="novel-library-actions">
+          <Button onClick={()=>{setNaming("book");setName("");}}><Plus size={16}/>{uiText("writing:createANewNovel")}</Button>
+          {projectId && userId && (
+            <NovelImportDialog key={projectId + userId} projectId={projectId} userId={userId}
               onImported={(id, existing, chapter, scroll) => {
                 if (chapter && scroll !== undefined) {
                   try { sessionStorage.setItem(`workspace.scroll.reader.${userId}.${projectId}.${id}.${chapter}`, String(scroll)); } catch { /* optional */ }
@@ -468,7 +469,7 @@ function NarrativeWorkspace() {
                 void qc.invalidateQueries({queryKey: ["novels", projectId]});
               }}/>
           )}
-        </div>
+        </div>}
       </div>
 
       {naming && (
@@ -521,13 +522,13 @@ function NarrativeWorkspace() {
       {!novelId ? (
         <>
           <div className="writing-library-toolbar">
-            <SearchField
+            {!!libraryNovels.length && <SearchField
               label={uiText("writing:searchForNovels")}
               placeholder={uiText("writing:searchForNovelNameOrNumber")}
               value={novelQuery}
               onValueChange={setNovelQuery}
               className="w-full sm:w-72"
-            />
+            />}
             <Button
               variant="ghost"
               onClick={() => {
@@ -539,8 +540,8 @@ function NarrativeWorkspace() {
               {showTrash ? <BookOpen size={16} /> : <Trash2 size={16} />}
               {showTrash ? uiText("writing:returnToTheNovel") : uiText("trash.title")}
             </Button>
-            <span className="writing-result-count">
-              {showTrash ? uiText("writing:recycleBin") : ""}{uiText("writing:novelCount", { count: visibleNovels.length })}</span>
+            {!!libraryNovels.length && <span className="writing-result-count">
+              {uiText("writing:novelCount", { count: visibleNovels.length })}</span>}
           </div>
           {(showTrash ? trashError : novelsError) ? (
             <ReadError
@@ -675,18 +676,11 @@ function NarrativeWorkspace() {
                   ? uiText("writing:noMatchingNovelsFound")
                   : showTrash
                     ? uiText("nar.trashEmpty")
-                    : uiText("writing:createANewNovelOrImportTxtMarkdownDocxEpub")}
+                    : uiText("writing:noNovelsYet")}
               </p>
-              {!novelQuery && !showTrash && <Button onClick={()=>{setNaming("book");setName("");}}><Plus size={15}/>{uiText("writing:createANewNovel")}</Button>}
-              {novelQuery ? (
-                <Button variant="outline" onClick={() => setNovelQuery("")}>{uiText("writing:clearSearch")}</Button>
-              ) : (
-                !showTrash && (
-                  <Button
-                    variant="outline" onClick={() => importTrigger.current?.click()}
-                  >{uiText("writing:importTheExistingManuscript")}</Button>
-                )
-              )}
+              {novelQuery && <Button variant="outline" onClick={() => setNovelQuery("")}>
+                {uiText("writing:clearSearch")}
+              </Button>}
             </div>
           )}
         </>

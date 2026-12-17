@@ -243,17 +243,17 @@ export function AgentWorkspace({
   const showHistoryList = !embedded && !emptyHistory && (!list.isError || !!list.data || offset > 0);
   return (
     <div className={embedded ? "space-y-4" : "studio-page !max-w-none"}>
-      {!embedded && (
+      {!embedded && !emptyHistory && (
         <header className="page-heading">
           <div>
             <h1>{uiText("nav.agent")}</h1>
-            {!emptyHistory && <p>{uiText("tasks:viewPreviousExecutionProcessesAndModificationsToBeReviewed")}</p>}
+            <p>{uiText("tasks:viewPreviousExecutionProcessesAndModificationsToBeReviewed")}</p>
           </div>
-          {!emptyHistory && <Link
+          <Link
             className="inline-flex items-center gap-2 text-sm text-primary"
             to={`${root}/workbench?view=chat`}
           >
-            <Plus size={16} />{uiText("tasks:returnToTheCreativeConversation")}</Link>}
+            <Plus size={16} />{uiText("tasks:returnToTheCreativeConversation")}</Link>
         </header>
       )}
       {embedded && !taskOnly && (
@@ -334,8 +334,7 @@ export function AgentWorkspace({
           {emptyHistory ? (
             <div className="flex min-h-64 flex-col items-center justify-center gap-3 rounded-2xl border border-border bg-card p-6 text-center">
               <Bot size={28} className="text-muted-foreground" aria-hidden="true" />
-              <h2 className="text-lg font-semibold">{uiText("tasks:noAssistantTaskRecordsYet")}</h2>
-              <p className="text-sm text-muted-foreground">{uiText("tasks:afterLaunchingTheTaskInTheDialogueCreationYou")}</p>
+              <h1 className="text-lg font-semibold">{uiText("tasks:noAssistantTaskRecordsYet")}</h1>
               <Link className="inline-flex min-h-11 items-center gap-1 text-sm font-medium underline-offset-4 hover:underline" to={`${root}/workbench?view=chat`}>{uiText("tasks:goToCreateConversation")}<ChevronRight size={15} aria-hidden="true" />
               </Link>
             </div>

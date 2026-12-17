@@ -22,6 +22,13 @@ def test_working_save_reopen_fixed_candidate_render_restore(studio):
     post_ok(client, root + "/timelines", {"timeline_id": tid})
     docs = client.get(path + "/documents").json()["documents"]
     seq = next(d for d in docs if d["kind"] == "sequence.timeline")
+    assert all("payload" not in r and "inputs" not in r for d in docs for r in d["revisions"])
+    assert "media" not in seq["revisions"][0]
+    pin = next(d for d in docs if d["kind"] == "resource")
+    rev = pin["revisions"][0]
+    payload = view(client, path, {"id": pin["id"], "revision": rev["revision"]})["payload"]
+    assert rev["media"]["media_type"] == payload["media_type"]
+    assert rev["media"]["blob_hash"] == payload["blob_hash"]
     first_ref = {"id": seq["id"], "revision": seq["working_revision"]}
     original = view(client, path, first_ref)
     assert original["inputs"] and original["payload"]["editor"]["items"]

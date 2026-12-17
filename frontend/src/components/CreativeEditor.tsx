@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { BookmarkPlus, Plus, X } from "lucide-react";
+import { BookmarkPlus, BookOpen, Plus, Upload } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
-import { api } from "@/lib/api";
+import { api, apiUpload } from "@/lib/api";
 import { asDraft, kinds, topics, label, type Draft, type Edition, type Kind } from "@/lib/creative";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +13,39 @@ import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { EffectCoverEditor } from "./EffectCover";
 
-export function CreativeEditor({ initial, edit, close, done }: {
+import { SkillContents, SkillFilesEditor } from "./SkillPackage";
+import type { Skill } from "@/lib/skills";
+
+export function ImportSkill({onImport, replace = false, disabled, onBusy}: {
+  onImport: (draft: Partial<Draft>) => void; replace?: boolean; disabled?: boolean; onBusy?: (busy: boolean) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const toast = useToast(), confirm = useConfirm();
+  const [busy, setBusy] = useState(false);
+  const read = async (file: File) => {
+    if (file.size > 32_000_000) {toast.push(label("sizeLimit"), "error"); return;}
+    if (replace && !await confirm({message: label("replaceAsk")})) return;
+    const data = new FormData();
+    data.append("file", file);
+    setBusy(true); onBusy?.(true);
+    try {
+      const result = await apiUpload<Skill>("/creative/import-preview", data);
+      onImport({kind:"skill", title:result.name, description:result.description, body:result.instructions,
+        category:result.category, files:result.files || [], required_tools:result.required_tools});
+    } catch (e) { toast.push((e as Error).message, "error"); }
+    finally { setBusy(false); onBusy?.(false); }
+  };
+  return <>
+    <input type="file" hidden accept=".md,.markdown,.zip" ref={input} aria-label={label("importSkill")}
+      onChange={e=>{const file=e.target.files?.[0]; e.target.value=""; if(file) void read(file);}}/>
+    <Button type="button" size="sm" variant="outline" disabled={disabled || busy} onClick={()=>input.current?.click()}>
+      <Upload size={15}/>{label(busy?"loading":replace?"replaceSkill":"importSkill")}
+    </Button>
+  </>;
+}
+
+export function CreativeEditor({ initial, edit, close, done, official = false }: {
+  official?: boolean;
   initial?: Partial<Draft>; edit?: Edition; close: () => void; done?: (item: Edition) => void;
 }) {
   useI18n();
@@ -22,17 +54,32 @@ export function CreativeEditor({ initial, edit, close, done }: {
   const [tags, setTags] = useState(draft.tags.join(", ")), [tools, setTools] = useState(draft.required_tools.join(", "));
   const [busy, setBusy] = useState(false), [coverBusy, setCoverBusy] = useState(false);
   const [error, setError] = useState("");
+  const [preview, setPreview] = useState(Boolean(initial?.kind === "skill" && initial.body && !edit && official));
+  const [importing, setImporting] = useState(false);
+  const blocked = busy || importing || coverBusy;
+  const base = official ? "/admin/creative/official" : "/creative";
+  const skill: Skill = {name:draft.title, instructions:draft.body, files:draft.files, description:draft.description,
+    required_tools:draft.required_tools, source:"Inspiration"};
   const key = useRef(""), dirty = useRef(false);
   const update = (data: Partial<Draft>) => {
     setDraft(old => ({...old, ...data}));
     dirty.current = true; key.current = "";
   };
   const attemptClose = async () => {
-    if (!busy && (!dirty.current || await confirm({message: label("discard"), danger: true}))) close();
+    if (!blocked && (!dirty.current || await confirm({message: label("discard"), danger: true}))) close();
   };
   const split = (text: string) => [...new Set(text.split(/[,，]/).map(x => x.trim()).filter(Boolean))];
   async function save() {
-    if (busy || coverBusy) return;
+    if (blocked) return;
+    const missing = (["title", ...(official ? ["description" as const] : []), "body"] as const).find(k=>!draft[k].trim());
+    if (missing) {
+      setPreview(false);
+      requestAnimationFrame(() => {
+        const el = document.getElementById("creative-field-" + missing) as HTMLInputElement | HTMLTextAreaElement | null;
+        el?.focus(); el?.reportValidity();
+      });
+      return;
+    }
     const payload = asDraft({
       ...draft, required_tools: draft.kind === "skill" ? split(tools) : [],
       files: draft.kind === "skill" ? draft.files : [], tags: draft.kind === "prompt" ? split(tags) : [],
@@ -42,29 +89,42 @@ export function CreativeEditor({ initial, edit, close, done }: {
     key.current ||= crypto.randomUUID();
     try {
       const item = edit
-        ? await api.put<Edition>("/creative/" + edit.id, { revision: edit.revision, draft: payload })
-        : await api.post<Edition>("/creative", { request_key: key.current, draft: payload });
+        ? await api.put<Edition>(base + "/" + edit.id, { revision: edit.revision, draft: payload })
+        : await api.post<Edition>(base, { request_key: key.current, draft: payload });
       void qc.invalidateQueries({queryKey:["creative"]});
       void qc.invalidateQueries({queryKey:["composer-commands"]});
-      toast.push(label(edit ? "updated" : "savedNew"), "success");
+      toast.push(label(official ? "draftSaved" : edit ? "updated" : "savedNew"), "success");
       done?.(item);
       close();
     } catch (e) {
       setError(e instanceof Error ? e.message : label("wrong"));
     } finally { setBusy(false); }
   }
-  return <Modal open onClose={() => void attemptClose()} title={label(edit ? "editTitle" : "newTitle")}
-    width={720} closeDisabled={busy} bodyClassName="min-h-0 flex flex-col">
-    <form className="min-h-0 flex flex-col" onSubmit={e => { e.preventDefault(); e.stopPropagation(); void save(); }}>
-      <div className="min-h-0 overflow-y-auto space-y-4 p-5 text-sm">
+  return <Modal open onClose={() => void attemptClose()} title={label(official ? (edit ? "editOfficial" : "createOfficial") : edit ? "editTitle" : "newTitle")}
+    width={preview ? 1040 : 750} closeDisabled={blocked} bodyClassName="min-h-0 flex flex-col">
+    <div className="min-h-0 flex flex-col">
+      {preview && <div className="h-[min(660px,64dvh)] min-h-0 flex flex-col">
+        <div className="px-5 pt-4 pb-3 space-y-2 break-words">
+          <h2 className="font-semibold text-xl">{draft.title}</h2>
+          <p className="text-muted-foreground text-sm">{draft.description}</p>
+        </div>
+        <SkillContents skill={skill}/>
+      </div>}
+      <div className="min-h-0 overflow-y-auto overscroll-contain" hidden={preview}>
+      <fieldset className="min-w-0 space-y-4 p-5 text-sm" disabled={blocked}>
         <div className="flex flex-wrap gap-2">
-          {kinds.map(kind => <Button key={kind} type="button" size="sm" disabled={!!edit && kind !== draft.kind}
+          {!edit && kinds.map(kind => <Button key={kind} type="button" size="sm" disabled={!!edit && kind !== draft.kind}
             aria-pressed={kind === draft.kind} variant={kind === draft.kind ? "default" : "outline"}
             onClick={() => update({kind})}>{label(kind)}</Button>)}
+          {draft.kind==="skill" && <>
+            <ImportSkill disabled={blocked} onBusy={setImporting} replace={!!(draft.body || draft.title || draft.files.length)}
+              onImport={d=>{update(d); setTools(d.required_tools?.join(", ") || ""); setPreview(true);}}/>
+            <span className="text-xs self-center text-muted-foreground">{label("formats")}</span>
+          </>}
         </div>
         <div className="grid gap-3 sm:grid-cols-[1fr_160px]">
           <label className="grid gap-1.5">{label("title")}
-            <Input maxLength={120} autoFocus required value={draft.title} onChange={e => update({title:e.target.value})}/>
+            <Input id="creative-field-title" maxLength={120} autoFocus={!preview} required value={draft.title} onChange={e => update({title:e.target.value})}/>
           </label>
           <div className="grid gap-1.5"><span>{label("category")}</span>
             <StudioSelect value={draft.category} aria-label={label("category")} onValueChange={category => update({category})}>
@@ -73,10 +133,10 @@ export function CreativeEditor({ initial, edit, close, done }: {
           </div>
         </div>
         <label className="grid gap-1.5">{label("description")}
-          <Input maxLength={1000} value={draft.description} placeholder={label("descriptionHint")} onChange={e => update({description:e.target.value})}/>
+          <Input id="creative-field-description" required={official} maxLength={1000} value={draft.description} placeholder={label("descriptionHint")} onChange={e => update({description:e.target.value})}/>
         </label>
         <label className="grid gap-1.5">{label(draft.kind === "skill" ? "instructions" : "body")}
-          <Textarea className="min-h-40 resize-y leading-relaxed" rows={7} required maxLength={20000} value={draft.body}
+          <Textarea id="creative-field-body" className="min-h-40 resize-y leading-relaxed" rows={7} required maxLength={20000} value={draft.body}
             onChange={e => update({body:e.target.value})}/>
           <span className="text-xs text-faint justify-self-end">{draft.body.length} / 20000</span>
         </label>
@@ -88,11 +148,15 @@ export function CreativeEditor({ initial, edit, close, done }: {
         {draft.kind === "skill" && <>
           <label className="grid gap-1.5">{label("tools")}<Input value={tools} onChange={e => {setTools(e.target.value);update({});}}/>
             <span className="text-xs text-muted-foreground">{label("toolsHint")}</span></label>
-          {draft.files.map(file => <div className="flex items-center justify-between" key={file.path}>
-            <span className="break-all">{file.path}</span>
-            <Button type="button" size="icon" variant="ghost" aria-label={label("removeFile", {name:file.path})}
-              onClick={() => update({files:draft.files.filter(f => f !== file)})}><X size={14}/></Button>
-          </div>)}
+          <details className="rounded-xl border border-border p-3">
+            <summary className="cursor-pointer">{label("files")} · {draft.files.length}</summary>
+            <div className="mt-3">
+              {official && <p className="text-xs text-muted-foreground mb-3">{label("textFiles")}</p>}
+              <SkillFilesEditor showCategory={false} skill={skill} disabled={blocked}
+                onChange={data=>update({files:data.files ?? []})}
+                run={async fn=>{setImporting(true);try { await fn(); } finally {setImporting(false);}}}/>
+            </div>
+          </details>
         </>}
         <label className="grid gap-1.5">{label("example")}<Textarea rows={3} maxLength={3000} placeholder={label("exampleHint")}
           value={draft.example} onChange={e => update({example:e.target.value})}/></label>
@@ -104,17 +168,20 @@ export function CreativeEditor({ initial, edit, close, done }: {
               <Input type="url" value={draft.sample_video} onChange={e => update({sample_video:e.target.value})}/></label>
           </div>
         </details>
+      </fieldset>
       </div>
-      <div className="border-t border-border px-5 py-4">
+      <div className="shrink-0 border-t border-border bg-card px-4 py-3 sm:px-5 sm:py-4">
         {error && <p role="alert" className="text-sm text-danger mb-3">{error}</p>}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="flex-1 min-w-36 text-xs text-muted-foreground">{label("private")}</span>
-          <Button type="button" variant="ghost" disabled={busy} onClick={() => void attemptClose()}>{label("cancel")}</Button>
-          <Button type="submit" disabled={busy || coverBusy || !draft.title.trim() || !draft.body.trim() || draft.body.length > 20000}>
-            {edit ? <BookmarkPlus size={15}/> : <Plus size={15}/>}{label("save")}</Button>
+          {draft.kind==="skill" && <Button type="button" size="sm" variant="outline" disabled={blocked || !draft.body.trim()}
+            onClick={()=>setPreview(v=>!v)}><BookOpen size={15}/>{label(preview?"edit":"preview")}</Button>}
+          <span className="flex-1 text-xs text-muted-foreground"><span className="hidden sm:block">{label(official?"draftOnly":"private")}</span></span>
+          <Button type="button" variant="ghost" disabled={blocked} onClick={() => void attemptClose()}>{label("cancel")}</Button>
+          <Button type="button" onClick={()=>void save()} disabled={blocked || draft.body.length > 20000}>
+            {edit ? <BookmarkPlus size={15}/> : <Plus size={15}/>}{label(official?"saveDraft":"save")}</Button>
         </div>
       </div>
-    </form>
+    </div>
   </Modal>;
 }
 

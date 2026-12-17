@@ -1,6 +1,7 @@
 """Website release isolation and public media authorization."""
 
 # ruff: noqa: F811
+import base64
 import io
 import uuid
 
@@ -47,6 +48,7 @@ def test_project_admin_cannot_manage_website_or_escalate(studio):
     )
     assert client.post("/api/v1/admin/website/publish", json={"version": 1}).status_code == 403
     assert client.get("/api/v1/admin/website/history").status_code == 403
+    assert client.get("/api/v1/admin/website/history/1").status_code == 403
     assert client.get("/api/v1/admin/website/media").status_code == 403
     assert (
         client.post(
@@ -113,6 +115,12 @@ def test_explicit_media_publication_and_withdrawal(studio):
     )
     assert result.status_code == 200, result.text
     media = result.json()["id"]
+    assert result.json()["thumbnail"].startswith("data:image/jpeg;base64,")
+    assert (
+        client.get("/api/v1/admin/website/media").json()[0]["thumbnail"]
+        == result.json()["thumbnail"]
+    )
+    assert "thumbnail" not in client.get("/api/v1/website").text
     url = f"/api/v1/website/media/{media}"
     assert client.get(url).status_code == 404
     assert client.get(f"/api/v1/admin/website/media/{media}").content == image.getvalue()
@@ -137,6 +145,28 @@ def test_explicit_media_publication_and_withdrawal(studio):
     ]
     publish(client, save(client, draft, state["version"])["version"])
     assert client.get(url).status_code == 404
+
+
+def test_video_poster_available_before_publication(studio, tmp_path):
+    from app.modules.generation import media_engine
+
+    client = administrator(studio)
+    clip = tmp_path / "video.mp4"
+    media_engine.run(
+        ["-f", "lavfi", "-i", "color=c=blue:s=640x360:r=12:d=1", "-c:v", "libx264", str(clip)]
+    )
+    response = client.post(
+        "/api/v1/admin/website/media", files={"file": ("video.mp4", clip.read_bytes(), "video/mp4")}
+    )
+    assert response.status_code == 200, response.text
+    asset = response.json()
+    assert asset["mime"] == "video/mp4"
+    assert asset["thumbnail"].startswith("data:image/jpeg;base64,")
+    with Image.open(io.BytesIO(base64.b64decode(asset["thumbnail"].split(",")[1]))) as image:
+        assert image.format == "JPEG" and image.size == (320, 180)
+    rows = client.get("/api/v1/admin/website/media").json()
+    assert next(m for m in rows if m["id"] == asset["id"])["thumbnail"] == asset["thumbnail"]
+    assert client.get("/api/v1/website/media/" + asset["id"]).status_code == 404
 
 
 def test_content_and_media_validation(studio):
@@ -243,6 +273,56 @@ def test_banner_edit_publish_hide_restore_and_validation(studio):
     assert client.get(url).status_code == 404
     publish(client, restored["version"])
     assert client.get(url).status_code == 200
+
+
+def test_homepage_actions_blocks_and_read_only_history(studio):
+    client = administrator(studio)
+    state = client.get("/api/v1/admin/website").json()
+    draft = state["draft"]
+    draft["primary"] = {"label": "开始旅程", "href": "/projects"}
+    draft["secondary"] = {"label": "去博客", "href": "https://example.com/notes"}
+    draft["shortcuts"].reverse()
+    draft["shortcuts"][0]["enabled"] = False
+    draft["features"].reverse()
+    draft["features"][0]["href"] = "/blog"
+    draft["blocks"] = ["journal", "features", "banners"]
+    draft["show_banners"] = False
+    draft["translations"]["en"]["primary"]["label"] = "Create"
+    saved = save(client, draft, state["version"])
+    assert client.get("/api/v1/website").json()["content"]["primary"]["label"] == ""
+    first = publish(client, saved["version"])
+    site = client.get("/api/v1/website").json()["content"]
+    assert site["primary"] == draft["primary"] and site["shortcuts"] == draft["shortcuts"]
+    assert (
+        client.get("/api/v1/website", headers={"Accept-Language": "en"}).json()["content"][
+            "primary"
+        ]["label"]
+        == "Create"
+    )
+    draft["primary"]["label"] = "未发布"
+    saved = save(client, draft, first["version"])
+    admin = "/api/v1/admin/website"
+    release = client.get(admin + "/history/1").json()
+    assert release["content"]["primary"]["label"] == "开始旅程"
+    assert client.get(admin).json()["version"] == saved["version"]
+    assert client.get(admin + "/history/9").status_code == 404
+    for invalid in [
+        {"primary": {"href": "//example.com", "label": "new"}},
+        {"secondary": {"href": "javascript:alert(1)"}},
+        {"blocks": ["banners", "banners", "features"]},
+        {"shortcuts": [draft["shortcuts"][0]] * 4},
+        {"features": [{**f, "href": "https://a:b@example.com/"} for f in draft["features"]]},
+    ]:
+        assert (
+            client.put(
+                admin + "/draft",
+                json={
+                    "version": saved["version"],
+                    "content": {**draft, **invalid},
+                },
+            ).status_code
+            == 422
+        )
 
 
 def test_legacy_content_gets_editable_banners_without_overwriting_fields():

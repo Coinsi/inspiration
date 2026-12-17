@@ -65,7 +65,8 @@ export function MaterialViewTools({ view, onChange, children }: {
     <div className="materials-views">
       <Tabs label={uiText("library:mediaView")} value={view} tabs={views} onChange={onChange} />
       <ActionMenu label={uiText("library:mediaToolsAndActions")} trigger={<>
-        <span className="materials-tool-label">{view === "browse" ? uiText("library:tools") : views.find(item => item.key === view)?.label}</span>
+        <span className="materials-tool-label">{uiText("library:tools")}</span>
+        <span className="materials-mobile-view">{views.find(item => item.key === view)?.label}</span>
         <ChevronDown size={14} />
       </>}>
         {views.map(item => <ActionMenuItem key={item.key} className="materials-mobile-view" onSelect={() => onChange(item.key)}>

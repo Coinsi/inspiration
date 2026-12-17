@@ -152,6 +152,23 @@ async function fixture({
     const send = (json, status = 200) => route.fulfill({ status, json });
     const body = () => req.postDataJSON();
     if (path === "/projects") return send([]);
+    if (method === "GET" && path === "/announcements/unread")
+      return send({ unread: 0 });
+    if (role === "admin" && method === "GET" && path === "/admin/overview")
+      return send({
+        as_of: new Date().toISOString(),
+        users: 1, new_users_7d: 0, active_users_7d: 1, projects: 0,
+        active_tasks: 0, attention_tasks: 0, storage_bytes: 0,
+        usage_7d: { estimated: 0, recorded_actual: 0, unknown_jobs: 0 },
+        recent_attention: [],
+      });
+    if (role === "admin" && method === "GET" && path === "/admin/operations/pulse")
+      return send({
+        as_of: new Date().toISOString(),
+        temporal: false, stale_jobs: 0, stale_runs: 0, uncertain_jobs: 0,
+        uncertain_runs: 0, active_jobs: 0, active_runs: 0, failed_day: 0,
+        deliveries_due: 0, expired_leases: 0, cases: 0,
+      });
     if (path === "/me")
       return send({
         user: {
@@ -903,7 +920,7 @@ try {
   await setupShortcut.click();
   const salesSwitch = freshPage.getByRole("checkbox", { name: /^开放套餐购买/ });
   assert.equal(await salesSwitch.isChecked(), false);
-  const exchangeRate = freshPage.getByLabel("订阅美元兑人民币汇率");
+  const exchangeRate = freshPage.getByLabel("订阅汇率（人民币 / 美元）");
   assert.equal(await exchangeRate.inputValue(), "");
   await exchangeRate.fill("7.20");
   await freshPage.getByLabel("网站公开地址").fill("https://example.test");
@@ -2146,9 +2163,9 @@ try {
 
   const denied = await fixture({ role: "admin" });
   await denied.page.goto(`${base}/admin/billing`);
-  await denied.page
-    .getByRole("heading", { name: "支付管理仅供超级管理员使用" })
-    .waitFor();
+  // The admin route guard redirects before mounting the billing page.
+  await denied.page.waitForURL((url) => url.pathname === "/admin");
+  await denied.page.locator("#admin-content").waitFor();
   assert.equal(
     denied.requests.some((r) => r.includes("/admin/billing")),
     false,

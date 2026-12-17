@@ -55,7 +55,7 @@ export default function Trends() {
   const report = q.data;
   return (
     <>
-      <Heading title={t("administration:ops.business")} description={t("administration:ops.trendsInfo")}>
+      <Heading title={t("administration:ops.business")}>
         <Button variant="outline" onClick={() => void q.refetch()} disabled={q.isFetching}>
           <RefreshCw size={14} />
           {t("common:refresh")}

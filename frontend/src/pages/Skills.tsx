@@ -118,6 +118,7 @@ function SkillWorkspace({
     recovered?.baseline ?? null,
   );
   const [recoveredNotice, setRecoveredNotice] = useState(!!recovered);
+  const [checkRequired, setCheckRequired] = useState(false);
   const [editorTab, setEditorTab] = useState("content");
   const [editorAdvanced, setEditorAdvanced] = useState(false);
   const [storageError, setStorageError] = useState(false);
@@ -155,6 +156,7 @@ function SkillWorkspace({
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
   function acceptDraft(value: Skill) {
+    setCheckRequired(false);
     setDraft(value);
     setBaseline(value.id ? value : null);
     setRecoveredNotice(false);
@@ -231,6 +233,17 @@ function SkillWorkspace({
   }
   async function save() {
     if (!draft || coverBusy) return;
+    const missing = (["name", "description", "instructions"] as const).find(field => !draft[field].trim());
+    if (missing) {
+      setCheckRequired(true);
+      setEditorTab("content");
+      requestAnimationFrame(() => {
+        const field = document.getElementById("skill-field-" + missing);
+        field?.focus();
+        field?.scrollIntoView({ block: "center" });
+      });
+      return;
+    }
     const { id, revision, archived: _, ...body } = draft;
     const result = id
       ? await api.put<Skill>(`${base}/skills/${id}`, { ...body, revision })
@@ -861,12 +874,14 @@ function SkillWorkspace({
                   <span>{uiText("tasks:skillName")} <span aria-hidden="true">*</span></span>
                   <input required
                     className={field}
+                    id="skill-field-name" aria-invalid={checkRequired && !draft.name.trim()}
                     value={draft.name}
                     maxLength={120}
                     placeholder={uiText("tasks:movieLikeStoryboardDesign")}
                     data-autofocus
                     onChange={(e) => edit({ name: e.target.value })}
                   />
+                  {checkRequired && !draft.name.trim() && <span className="block text-danger">{uiText("tasks:requiredField")}</span>}
                 </label>
                 <EffectCoverEditor value={draft.cover_image ?? ""} onChange={(cover_image) => edit({ cover_image })} onBusyChange={setCoverBusy} />
                 <label className="block text-xs space-y-2">
@@ -875,12 +890,14 @@ function SkillWorkspace({
                     aria-label={uiText("tasks:applicableTasks")}
                     disabled={busy}
                     className={field}
+                    id="skill-field-description" aria-invalid={checkRequired && !draft.description.trim()}
                     value={draft.description}
                     maxLength={1000}
                     rows={2}
                     placeholder={uiText("tasks:forExampleRewritingAStoryIntoARhythmicVisual")}
                     onChange={(e) => edit({ description: e.target.value })}
                   />
+                  {checkRequired && !draft.description.trim() && <span className="block text-danger">{uiText("tasks:requiredField")}</span>}
                 </label>
               </div>
               <label className="block text-xs space-y-2">
@@ -889,13 +906,15 @@ function SkillWorkspace({
                   aria-label={uiText("tasks:methodsAndSteps")}
                   disabled={busy}
                   className={`${field} knowledge-instructions resize-y leading-7`}
-                  value={draft.instructions}
+                  id="skill-field-instructions" aria-invalid={checkRequired && !draft.instructions.trim()}
+                    value={draft.instructions}
                   maxLength={20000}
                   placeholder={
                     uiText("tasks:pleaseWriteDownTheApproachYouWishTheAi")
                   }
                   onChange={(e) => edit({ instructions: e.target.value })}
-                />
+                  />
+                  {checkRequired && !draft.instructions.trim() && <span className="block text-danger">{uiText("tasks:requiredField")}</span>}
               </label>
               <details className="knowledge-editor-source">
                 <summary>{uiText("tasks:sourceAndAuthor")}<span>{uiText("tasks:optional")}</span>
@@ -1088,27 +1107,13 @@ function SkillWorkspace({
                   : draft.id
                     ? uiText("tasks:savedVersionValue", { value: draft.revision ?? 1 })
                     : null}
-                    {(!draft.name.trim() || !draft.description.trim() || !draft.instructions.trim()) && (
-                      <span className="block text-sm">{uiText("tasks:missingFields", { fields: [
-                        !draft.name.trim() && uiText("tasks:skillName"),
-                        !draft.description.trim() && uiText("tasks:applicableTasks"),
-                        !draft.instructions.trim() && uiText("tasks:methodsAndSteps"),
-                      ].filter(Boolean).join(" / ") })}</span>
-                    )}
               </span>
               <div className="flex flex-wrap gap-2">
                 <SaveCreative kind="skill" value={{title:draft.name,description:draft.description,
                   body:draft.instructions,category:draft.category,files:draft.files,required_tools:draft.required_tools,
                   cover_image:draft.cover_image}}/>
                 <Button
-                  disabled={
-                    busy ||
-                    coverBusy ||
-                    !dirty ||
-                    !draft.name.trim() ||
-                    !draft.description.trim() ||
-                    !draft.instructions.trim()
-                  }
+                  disabled={busy || coverBusy || (!!draft.id && !dirty)}
                   onClick={() => void perform(save)}
                 >
                   <Save size={15} />{uiText("tasks:saveSkill")}</Button>

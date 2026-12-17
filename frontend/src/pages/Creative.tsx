@@ -9,17 +9,17 @@ import { Button } from "@/components/ui/button";
 import { SearchField } from "@/components/ui/search-field";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { useToast } from "@/components/ui/toast";
-import { CreativeEditor } from "@/components/CreativeEditor";
+import { CreativeEditor, ImportSkill } from "@/components/CreativeEditor";
 import { CreativeDetail } from "@/components/CreativeDetail";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
-import { authorName, kinds, topics, label, pin, type Edition, type Listing, type Page } from "@/lib/creative";
+import { authorName, creativeScene, kinds, topics, label, pin, type Draft, type Edition, type Listing, type Page } from "@/lib/creative";
 import "./creative.css";
 
 const market = ["market", "official", "featured"];
 const personal = ["library", "mine", "favorites", "recent", "enabled", "drafts", "published", "archived"];
-const reviews = ["pending", "published"];
+const reviews = ["official", "pending", "published"];
 const logos = { skill: WandSparkles, prompt: Feather, fragment: Quote };
 const illustrations: Record<string,typeof Feather> = {
   image: Image, video: Video, audio: Music, story: FileText, lighting: Lightbulb,
@@ -52,8 +52,7 @@ function CreativeCard({ item, open, admin }: { item: Listing; open: () => void; 
     onError: e => toast.push(e.message, "error"),
   });
   const by = authorName(item);
-  const still = item.official && !item.thumbnail &&
-    ["image","character","video","camera","lighting","edit"].includes(item.category);
+  const still = creativeScene(item);
   const restore = useMutation({
     mutationFn: () => api.post("/creative/"+item.id+"/manage", {
       action:"restore", revision:item.revision, request_key:crypto.randomUUID(),
@@ -65,6 +64,22 @@ function CreativeCard({ item, open, admin }: { item: Listing; open: () => void; 
     },
     onError: e=>toast.push(e.message,"error"),
   });
+  if (admin) return <button type="button" className="creative-admin-entry" onClick={open} aria-label={item.title}>
+    <span className="creative-admin-image" data-kind={item.kind}>
+      {item.thumbnail ? <img src={item.thumbnail} alt=""/> : <Icon size={22}/>}
+    </span>
+    <span className="creative-admin-caption">
+      <strong>{item.title}</strong>
+      <span>{label(item.kind)} · {label("topic." + item.category)} · {by}</span>
+    </span>
+    <span className="creative-admin-version">
+      {item.featured && item.published===item.revision && <span><Star size={13}/>{label("featured")}</span>}
+      {item.pending===item.revision ? <span>{label("waitReview",{v:item.revision})}</span> :
+        item.revision!==item.published && <span>{label("draftVersion",{version:item.revision})}</span>}
+      {item.published && <span className="is-live">{label("live",{v:item.published})}</span>}
+    </span>
+    <ChevronRight size={16} aria-hidden/>
+  </button>;
   return <article className="creative-card" data-kind={item.kind}>
     <button type="button" className="creative-card-open" onClick={item.archived ? ()=>restore.mutate() : open}
       disabled={restore.isPending} aria-label={item.archived ? label("unarchive")+" · "+item.title : item.title}>
@@ -88,12 +103,11 @@ function CreativeCard({ item, open, admin }: { item: Listing; open: () => void; 
         </div>
       </div>
     </button>
-    {!admin && !item.archived && <Button type="button" variant="ghost" size="icon" className="creative-favorite"
+    {!item.archived && <Button type="button" variant="ghost" size="icon" className="creative-favorite"
       aria-label={label(item.favorite ? "unfavorite" : "favorite")} title={label(item.favorite ? "unfavorite" : "favorite")}
       aria-pressed={item.favorite} disabled={favorite.isPending} onClick={() => favorite.mutate()}>
       <Bookmark size={17} fill={item.favorite ? "currentColor" : "none"}/>
     </Button>}
-    {admin && <ChevronRight className="creative-card-next" size={18}/>}
   </article>;
 }
 
@@ -107,7 +121,8 @@ export default function Creative({admin=false}: {admin?: boolean}) {
   const shelf = shelves.includes(store) ? store : shelves[0];
   const [search, setSearch] = useState(""), [term,setTerm] = useState("");
   const [kind, setKind] = useState(""), [topic, setTopic] = useState(""), [sort, setSort] = useState("recommended");
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState<Partial<Draft> | null>(null);
+  const newItem = () => setAdding(admin ? {kind:"skill"} : {});
   const [author, setAuthor] = useState<Listing>();
   const [selected, setSelected] = useState<Edition | null>(() => {
     const id = params.get("item"), revision = Number(params.get("version"));
@@ -133,8 +148,8 @@ export default function Creative({admin=false}: {admin?: boolean}) {
     if (isPersonal) setAuthor(undefined);
   }, [isPersonal]);
   const filters = new URLSearchParams(admin ? {queue:shelf,q:term} : {shelf,sort,q:term});
-  if (kind && !admin) filters.set("kind",kind);
-  if (topic && !admin) filters.set("category", topic);
+  if (kind) filters.set("kind",kind);
+  if (topic) filters.set("category", topic);
   if (author?.creator && !admin) filters.set("creator",author.creator);
   const feed = useInfiniteQuery({
     queryKey: ["creative","list",me?.user.id,admin,filters.toString()],
@@ -152,7 +167,7 @@ export default function Creative({admin=false}: {admin?: boolean}) {
       setParams(bare, {replace:true});
     }
   };
-  const title = admin ? "admin" : isPersonal ? "library" : "market";
+  const title = admin ? "admin" : isPersonal ? (shelf === "library" ? "allResources" : shelf) : "market";
   const filtered = !!(search || kind || topic || author);
   return <div className={"creative-page" + (admin ? " is-review" : "")}>
     {!admin && <header className="creative-header">
@@ -168,16 +183,19 @@ export default function Creative({admin=false}: {admin?: boolean}) {
     <main className="creative-main">
       <div className="creative-intro">
         <h1>{label(title)}</h1>
-        {!admin && <Button onClick={() => setAdding(true)}><Plus size={16}/>{label("new")}</Button>}
+        <div className="creative-actions">
+          {admin && <ImportSkill onImport={setAdding}/>}
+          <Button onClick={newItem}><Plus size={16}/>{label(admin ? "createOfficial" : "new")}</Button>
+        </div>
       </div>
       <div className="creative-filters">
         <div className="creative-pills">
           {shelves.map(s => <button key={s} aria-pressed={shelf===s} onClick={() => changeShelf(s)}>
-            {s === "featured" && <Star size={14}/>}{label(s === "market" || s === "library" ? "all" : s)}</button>)}
+            {s === "featured" && <Star size={14}/>}{label(admin && s==="official"?"officialShelf":admin && s==="pending"?"submissions":s === "market" || s === "library" ? "all" : s)}</button>)}
         </div>
         <SearchField label={label("search")} placeholder={label("search")} maxLength={120} value={search} onValueChange={setSearch}/>
       </div>
-      {!admin && <div className="creative-options">
+      <div className="creative-options">
         <div className="creative-types">
           {kinds.map(k => {
             const Icon = logos[k];
@@ -189,27 +207,29 @@ export default function Creative({admin=false}: {admin?: boolean}) {
             <option value="">{label("allTopics")}</option>
             {topics.map(k=><option key={k} value={k}>{label("topic."+k)}</option>)}
           </StudioSelect>
-          {!isPersonal && <StudioSelect value={sort} aria-label={label("sort")} onValueChange={setSort}>
+          {!admin && !isPersonal && <StudioSelect value={sort} aria-label={label("sort")} onValueChange={setSort}>
             {["recommended","popular","latest"].map(k=><option key={k} value={k}>{label(k)}</option>)}
           </StudioSelect>}
         </div>
-      </div>}
+      </div>
       {author && <Button size="sm" className="mb-4" variant="outline" onClick={() => setAuthor(undefined)}>{authorName(author)} <X size={14}/></Button>}
       {feed.isPending ? <div className="creative-grid" aria-label={label("loading")}>
         {Array.from({length:6},(_,i)=><div key={i} className="h-64 rounded-2xl bg-elevated/50 animate-pulse"/>)}
-      </div> : items.length ? <div className="creative-grid">
+      </div> : items.length ? <div className={admin?"creative-admin-list":"creative-grid"}>
         {items.map(row => <CreativeCard key={row.id} item={row} open={() => setSelected(row)} admin={admin}/>)}
       </div> : !feed.isError && <div className="creative-empty">
-        <Library size={32}/><h2>{label(filtered?"emptySearch":"empty")}</h2>
+        <Library size={32}/><h2>{label(filtered?"emptySearch":isPersonal?"empty."+shelf:admin?"empty."+shelf+"Admin":"empty")}</h2>
         {filtered ? <Button variant="outline" size="sm" onClick={reset}>{label("reset")}</Button> :
-          isPersonal && <><p>{label("emptyLibrary")}</p><Button size="sm" variant="outline" onClick={() => changeShelf("market")}>{label("market")}<ArrowUpRight size={14}/></Button></>}
+          isPersonal && (shelf==="mine" || shelf==="drafts" ? <Button size="sm" variant="outline" onClick={newItem}><Plus size={14}/>{label("new")}</Button> :
+            shelf!=="archived" && <Button size="sm" variant="outline" onClick={() => changeShelf(shelf==="published"?"mine":"market")}>{label(shelf==="published"?"mine":"market")}<ArrowUpRight size={14}/></Button>)}
       </div>}
       {feed.isError && <div className="creative-empty" role="alert"><p>{feed.error.message}</p>
         <Button variant="outline" onClick={() => void feed.refetch()}>{label("retry")}</Button></div>}
       {feed.hasNextPage && <div className="flex justify-center mt-8"><Button variant="outline" disabled={feed.isFetching}
         onClick={() => void feed.fetchNextPage()}>{label(feed.isFetchingNextPage ? "loading" : "load")}</Button></div>}
     </main>
-    {adding && <CreativeEditor close={() => setAdding(false)} done={item => {reset();changeShelf("mine");setSelected(item);}}/>}
+    {adding && <CreativeEditor initial={adding} official={admin} close={() => setAdding(null)}
+      done={item => {reset();changeShelf(admin?"official":"mine");setSelected(item);}}/>}
     {(selected || shared) && <CreativeDetail item={selected} shared={shared} admin={admin} projectId={projectId} close={close}
       select={v => {setShared(null);setSelected(v);}}
       creator={row => {close(); reset();changeShelf("market");setAuthor(row);}}/>}

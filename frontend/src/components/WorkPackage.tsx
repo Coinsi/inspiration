@@ -226,12 +226,10 @@ export function WorkPackage({
     },
   });
   return (
-    <div className="space-y-3 rounded-xl border p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-medium">{uiText("works:saveAndRestoreProject")}</h3>
-          <p className="mt-1 text-xs text-muted-foreground">{uiText("works:theCompleteArchiveIncludesBothTheEditingStructureAnd")}</p>
-        </div>
+    <div className="space-y-3">
+      <details className="work-archive">
+        <summary>{uiText("works:saveAndRestoreProject")}</summary>
+        <p className="my-3 text-sm text-muted-foreground">{uiText("works:theCompleteArchiveIncludesBothTheEditingStructureAnd")}</p>
         <div className="flex flex-wrap gap-2">
           <Button
             variant="outline"
@@ -264,7 +262,7 @@ export function WorkPackage({
             {upload.isPending ? uiText("works:checkingAndRestoring") : uiText("works:restoringFromTheProjectPackage")}
           </Button>
         </div>
-      </div>
+      </details>
       <input
         ref={picker}
         type="file"

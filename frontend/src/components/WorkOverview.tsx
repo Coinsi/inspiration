@@ -33,7 +33,7 @@ export type WorkSummary = Work & {
 };
 export type OverviewPage = { items: WorkSummary[]; has_more: boolean };
 
-function WorkState({ work }: { work: WorkSummary }) {
+export function WorkState({ work }: { work: WorkSummary }) {
   const { t } = useI18n();
   const stage = work.timelines.some(item => item.clip_count) ? t("works:editingNow")
     : work.images + work.videos + work.audios ? t("works:inProduction")
@@ -99,8 +99,8 @@ function CutPreview({ projectId, work, timeline }: {
     time={time} onTime={setTime} selected=""/>;
 }
 
-export function WorkHeader({ projectId, work, overview }: {
-  projectId: string; work: WorkSummary; overview: boolean;
+export function WorkHeader({ projectId, work }: {
+  projectId: string; work: WorkSummary;
 }) {
   const { t } = useI18n();
   const [playing, setPlaying] = useState<Timeline>();
@@ -108,8 +108,6 @@ export function WorkHeader({ projectId, work, overview }: {
   const first = work.timelines[0];
   const base = `/projects/${projectId}`;
   const board = work.first_scene_id ? `${base}/storyboard?scene=${work.first_scene_id}` : null;
-  const title = <h1 className="break-words text-3xl font-semibold [font-family:var(--font-editorial)]">{work.title}</h1>;
-  if (!overview) return <header className="flex flex-wrap items-center justify-between gap-3">{title}<WorkState work={work}/></header>;
   const cover = first?.poster_hash || work.cover;
   // Video originals support the thumbnail view only. For an image, request
   // its larger display rendition instead of enlarging the card thumbnail.
@@ -119,8 +117,6 @@ export function WorkHeader({ projectId, work, overview }: {
     ? "thumbnail" : "display";
   return <header className="work-lead">
     <div className="work-title">
-      <WorkState work={work} />
-      {title}
       <Metrics work={work}/>
       {!!work.shots && <div className="work-selection">
         <div>{t("works:selectedCount", { n: work.selected, total: work.shots })}</div>
@@ -238,6 +234,15 @@ export function WorkGallery({ projectId, work }: { projectId: string; work: Work
   </div>;
 }
 
+export function WorkMedia({ projectId, title, hash, type, poster }: {
+  projectId: string; title: string; hash: string; type: string; poster?: string | null;
+}) {
+  if (type === "image") return <MediaImage src={blobUrl(projectId, hash, "display")} alt={title} priority className="work-full-image"/>;
+  if (type === "video") return <MediaVideo src={blobUrl(projectId, hash, "playback")} label={title}
+    presentation="conversation" poster={blobUrl(projectId, poster || hash, "thumbnail")}/>;
+  return <MediaAudio src={blobUrl(projectId, hash)} label={title}/>;
+}
+
 function TakePreview({ projectId, current, onClose, count = 1, index = 0, move }: {
   projectId: string; current: Take; onClose: () => void;
   count?: number; index?: number; move?: (step: number) => void;
@@ -246,12 +251,8 @@ function TakePreview({ projectId, current, onClose, count = 1, index = 0, move }
   const base = `/projects/${projectId}`;
   return <Modal open width={960} title={current.title} onClose={onClose}>
     <div className="work-lightbox">
-      {current.output_type === "image"
-        ? <MediaImage src={blobUrl(projectId,current.output_blob_hash,"display")} alt={current.title} priority className="work-full-image"/>
-        : current.output_type === "video"
-          ? <MediaVideo src={blobUrl(projectId,current.output_blob_hash,"playback")} label={current.title}
-              presentation="conversation" poster={blobUrl(projectId,current.thumbnail_hash || current.output_blob_hash,"thumbnail")}/>
-          : <MediaAudio src={blobUrl(projectId,current.output_blob_hash)} label={current.title}/>}
+      <WorkMedia projectId={projectId} title={current.title} type={current.output_type}
+        hash={current.output_blob_hash} poster={current.thumbnail_hash}/>
       <div className="flex flex-wrap items-center justify-center gap-3 pt-3">
         {move && count > 1 && <>
           <Button variant="ghost" aria-label={t("works:previousResult")} onClick={() => move(-1)}><ChevronLeft size={16}/></Button>

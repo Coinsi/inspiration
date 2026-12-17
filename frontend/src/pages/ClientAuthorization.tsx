@@ -8,6 +8,17 @@ import { useI18n } from "@/lib/i18n";
 
 type Grant = { id: string; client: string; callback: string; projects: string[]; scope: string };
 
+function completeRequest(params: URLSearchParams) {
+  try {
+    const callback = new URL(params.get("redirect_uri") ?? "");
+    return ["http:", "https:"].includes(callback.protocol) &&
+      !!params.get("client_id")?.trim() && params.get("response_type") === "code" &&
+      params.get("code_challenge_method") === "S256" &&
+      /^[A-Za-z0-9_-]{43}$/.test(params.get("code_challenge") ?? "") &&
+      Array.from(params.keys()).every(key => params.getAll(key).length === 1);
+  } catch { return false; }
+}
+
 export default function ClientAuthorization({ consent = false }: { consent?: boolean }) {
   const { t } = useI18n();
   const [params] = useSearchParams();
@@ -20,15 +31,16 @@ export default function ClientAuthorization({ consent = false }: { consent?: boo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const clientId = params.get("client_id") ?? "";
+  const invalid = consent && !completeRequest(params);
   const profile = (params.get("scope") ?? "").split(" ").includes("profile");
   const projects = useQuery({
     queryKey: ["projects"],
-    enabled: !consent || !profile,
+    enabled: !invalid && (!consent || !profile),
     queryFn: () => api.get<Project[]>("/projects"),
   });
   const client = useQuery({
     queryKey: ["oauth-client", clientId],
-    enabled: consent,
+    enabled: consent && !invalid,
     queryFn: () =>
       api.get<{ name: string }>("/agent-oauth/client?client_id=" + encodeURIComponent(clientId)),
   });
@@ -39,6 +51,7 @@ export default function ClientAuthorization({ consent = false }: { consent?: boo
   });
   const callback = params.get("redirect_uri") ?? "";
   async function decide(allow: boolean) {
+    if (invalid || busy || !client.data) return;
     setBusy(true);
     setError("");
     try {
@@ -76,6 +89,18 @@ export default function ClientAuthorization({ consent = false }: { consent?: boo
       setBusy(false);
     }
   }
+  if (consent && (invalid || !client.data)) return (
+    <main className="grid min-h-screen place-items-center bg-background px-5">
+      <StandaloneAppearance />
+      <section className="w-full max-w-md space-y-4 rounded-2xl border bg-card p-6">
+        {invalid ? <h1 role="alert" className="text-lg font-semibold">{t("agents:incompleteGrant")}</h1>
+          : client.error ? <p role="alert">{client.error.message}</p>
+          : <p role="status">{t("agents:checkingClient")}</p>}
+        {!invalid && client.isError && <Button onClick={() => void client.refetch()}>{t("common:retry")}</Button>}
+        {(invalid || client.isError) && <Link className="studio-link block" to="/account/connections">{t("agents:authorizedApps")}</Link>}
+      </section>
+    </main>
+  );
   return (
     <main className="min-h-screen grid place-items-center bg-background px-5 pb-8 pt-20">
       <StandaloneAppearance />

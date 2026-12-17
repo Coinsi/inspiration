@@ -5,7 +5,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type RefObject,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { BookOpen, Upload } from "lucide-react";
@@ -107,12 +106,10 @@ async function findSavedFile(
 export default function NovelImportDialog({
   projectId,
   userId,
-  trigger,
   onImported,
 }: {
   projectId: string;
   userId: string;
-  trigger: RefObject<HTMLButtonElement>;
   onImported: (
     id: string,
     existing: boolean,
@@ -468,13 +465,14 @@ export default function NovelImportDialog({
         }}
       />
       <Button
-        ref={trigger}
+        title={ticket ? undefined : uiText("writing:createANewNovelOrImportTxtMarkdownDocxEpub")}
         variant="outline"
         onClick={() => (ticket ? setOpen(true) : input.current?.click())}
       >
         {done ? <BookOpen size={16} /> : <Upload size={16} />}
         {ticket ? (done ? uiText("writing:viewImportedNovels") : uiText("writing:checkImportProgress")) : uiText("writing:importTheNovel")}
       </Button>
+      {!ticket && <span className="basis-full text-xs text-muted-foreground sm:text-right">{uiText("writing:createANewNovelOrImportTxtMarkdownDocxEpub")}</span>}
       {(open || book) && (
         <Modal
           open={open}

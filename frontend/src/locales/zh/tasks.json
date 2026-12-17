@@ -1,4 +1,5 @@
 {
+  "requiredField": "请填写此项",
   "latestIdentityApplies": "检索采用最新判断，更正记录保留在这里。",
   "missingFields": "请填写{{fields}}",
   "refreshedAt": "更新于 {{time}}",
@@ -264,7 +265,7 @@
   "newerRevisions": "较新修订",
   "nextResult": "下一个结果",
   "noAliasesYet": "尚无别名",
-  "noAssistantTaskRecordsYet": "还没有助理任务记录",
+  "noAssistantTaskRecordsYet": "暂时没有任务",
   "noEventLogForThisOlderTask": "早期任务未记录执行日志。",
   "noEvidenceFoundForTheCurrentFilterRecordThe": "当前筛选下还没有证据。记录实际观察，或切换到待核对。",
   "noMatchingFilesFound": "没有匹配的文件",

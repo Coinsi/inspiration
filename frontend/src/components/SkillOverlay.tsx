@@ -1,5 +1,5 @@
 import { useI18n } from "@/lib/i18n";
-import { useEffect, useId, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { useDialogFocus } from "@/components/ui/useDialogFocus";
@@ -30,14 +30,6 @@ export function SkillOverlay({
     ref = useDialogFocus(open, () => {
       if (!dismissDisabled) onClose();
     });
-  useEffect(() => {
-    if (!open) return;
-    const old = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = old;
-    };
-  }, [open]);
   if (!open) return null;
   return createPortal(
     <div

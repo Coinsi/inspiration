@@ -544,7 +544,7 @@ try {
   await page.getByRole("link", { name: "科幻短片 · 返回作品 ↗" }).click();
   await page.locator(".work-editing summary").click();
   await page.getByRole("link", { name: "样片时间线", exact: true }).waitFor();
-  await page.getByRole("button", { name: "候选预览", exact: true }).click();
+  await page.getByRole("button", { name: "版本管理", exact: true }).click();
   await page.getByRole("button").filter({ hasText: "已采用 · 版本 1" }).click();
   await page.locator("video").waitFor();
   await page.getByRole("button", { name: "历史版本", exact: true }).click();
@@ -557,7 +557,7 @@ try {
     ),
   );
   await page.screenshot({ path: `${out}/work-mobile.png` });
-  await page.getByRole("button", { name: "工程内容", exact: true }).click();
+  await page.getByRole("button", { name: "工程文件", exact: true }).click();
   await page
     .getByRole("heading", { name: "样片剪辑文档", exact: true })
     .waitFor();
@@ -572,7 +572,7 @@ try {
     .click();
   await page.getByRole("dialog", { name: "作品版本与审核", exact: true }).waitFor();
   await page.goto(`${base}/projects/p/works/w`);
-  await page.getByRole("button", { name: "工程内容", exact: true }).click();
+  await page.getByRole("button", { name: "工程文件", exact: true }).click();
   await page.getByLabel("画布宽度").fill("1000");
   await page.getByRole("button", { name: "保存修改候选", exact: true }).click();
   assert.equal(
@@ -614,6 +614,7 @@ try {
   await page.getByText("工程内容修改", { exact: true }).waitFor();
   await page.screenshot({ path: `${out}/native-document-mobile.png` });
   assert.equal(nativePayload.canvas.width, 1000);
+  await page.getByRole("button", { name: "版本管理", exact: true }).click();
   await page.getByRole("button", { name: "已采用内容", exact: true }).click();
   await page
     .getByRole("heading", { name: "固定工程输出", exact: true })
@@ -629,8 +630,9 @@ try {
     .waitFor();
   assert.equal(revision, 2, "Whole-work restoration must remain a candidate");
   await page.screenshot({ path: `${out}/work-fixed-outputs-mobile.png` });
-  await page.getByRole("button", { name: "工程内容", exact: true }).click();
+  await page.getByRole("button", { name: "工程文件", exact: true }).click();
   const download = page.waitForEvent("download");
+  await page.locator(".work-archive summary").click();
   await page
     .getByRole("button", { name: "导出工程引用包", exact: true })
     .click();
@@ -664,7 +666,7 @@ try {
     "image.document",
   );
   await page.goto(`${base}/projects/p/works/w`);
-  await page.getByRole("button", { name: "工程内容", exact: true }).click();
+  await page.getByRole("button", { name: "工程文件", exact: true }).click();
   await page.getByRole("button", { name: /^编辑文档 · / }).click();
   await page
     .getByRole("option", { name: "配音同步 · 同步规则", exact: true })
@@ -701,7 +703,7 @@ try {
     previews: [],
   });
   await page.goto(`${base}/projects/p/works/w`);
-  await page.getByRole("button", { name: "候选预览", exact: true }).click();
+  await page.getByRole("button", { name: "版本管理", exact: true }).click();
   await page
     .getByRole("button")
     .filter({ hasText: "待审阅候选" })

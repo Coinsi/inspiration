@@ -1,5 +1,6 @@
 import { useI18n } from "@/lib/i18n";
 import { formatLocale } from "@/lib/localization";
+import { WorkResources, type PinnedMedia } from "@/components/WorkResources";
 import { WorkDocuments } from "@/components/WorkDocuments";
 import {
   WorkSavedOutputs,
@@ -7,11 +8,11 @@ import {
   RestoreWorkVersion,
 } from "@/components/WorkSavedOutputs";
 import { DocumentChangeReview } from "@/components/WorkPackage";
-import { WorkCard, WorkGallery, WorkHeader, type OverviewPage, type WorkSummary } from "@/components/WorkOverview";
+import { WorkCard, WorkGallery, WorkHeader, WorkState, type OverviewPage, type WorkSummary } from "@/components/WorkOverview";
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, ArrowUpRight, Film, Layers, Loader2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Film, Loader2, Scissors } from "lucide-react";
 import { api, blobUrl } from "@/lib/api";
 import { WorkPicker } from "@/components/WorkPicker";
 import { MediaVideo } from "@/components/MediaVideo";
@@ -24,7 +25,7 @@ import type { TimelineDocument } from "@/lib/timeline-edit";
 type Snapshot = {
   native_artifacts?: Record<string, SavedArtifact>;
   native_roots?: Record<string, { id: string; revision: number }>;
-  resources?: { usage_id: string; name: string }[];
+  resources?: ({ usage_id: string; name: string } & PinnedMedia)[];
   timeline_captures?: Record<
     string,
     { document: TimelineDocument; source_revision: number }
@@ -199,14 +200,47 @@ function WorkDetail({
     }
     if (tab === "history") void history.refetch();
   };
+  const versions = tab === "current" || tab === "candidates" || tab === "history";
+  const switchView = (value: WorkTab) => {
+    if (value === tab) return;
+    setTab(value);
+    setOffset(0);
+    setRevision(null);
+  };
+  const firstTimeline = work?.timelines[0];
   return (
-    <div className="mx-auto w-full max-w-7xl space-y-7 p-4 md:p-8">
-      <Link
-        to={`${base}/works`}
-        className="inline-flex items-center gap-2 text-sm text-muted-foreground"
-      >
-        <ArrowLeft size={16} />{uiText("works:allWorks")}</Link>
-      {work && <WorkHeader projectId={projectId} work={work} overview={tab === "overview"}/>}
+    <div className="work-detail mx-auto w-full max-w-7xl space-y-6 px-4 pb-8 md:px-8">
+      <header className="work-bar">
+        <div className="work-identity">
+          <Link to={`${base}/works`} title={uiText("works:allWorks")} aria-label={uiText("works:allWorks")}>
+            <ArrowLeft size={19}/>
+          </Link>
+          {work && <>
+            <h1 title={work.title}>{work.title}</h1>
+            <WorkState work={work}/>
+          </>}
+        </div>
+        <nav aria-label={uiText("works:workContent")} className="work-tabs">
+          {([
+            ["overview", uiText("works:overview")],
+            ["documents", uiText("works:files")],
+            ["candidates", uiText("works:versions")],
+          ] as const).map(([key, label]) => (
+            <button key={key} onClick={() => { if (key !== "candidates" || !versions) switchView(key); }}
+              aria-current={(key === "candidates" ? versions : tab === key) ? "page" : undefined}>{label}</button>
+          ))}
+        </nav>
+      </header>
+      {versions && (
+        <div className="work-versions" role="group" aria-label={uiText("works:versions")}>
+          {([
+            ["candidates", uiText("works:candidate")],
+            ["current", uiText("works:adoptedContent")],
+            ["history", uiText("works:previousVersions")],
+          ] as const).map(([key, label]) =>
+            <button key={key} aria-pressed={tab === key} onClick={() => switchView(key)}>{label}</button>)}
+        </div>
+      )}
       {!work && !error && <p role="status">{uiText("works:readingTheWorkWorks")}</p>}
       {problem && (
         <div role="alert" className="rounded-xl border p-4 text-danger">
@@ -214,34 +248,13 @@ function WorkDetail({
           <Button variant="ghost" onClick={retry}>{uiText("works:refresh")}</Button>
         </div>
       )}
-      <nav aria-label={uiText("works:workContent")} className="work-tabs">
-        {(
-          [
-            ["overview", uiText("works:overview")],
-            ["current", uiText("works:adoptedContent")],
-            ["documents", uiText("works:projectContent")],
-            ["candidates", uiText("works:candidate")],
-            ["history", uiText("works:previousVersions")],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            onClick={() => {
-              setTab(key);
-              setOffset(0);
-              setRevision(null);
-            }}
-            aria-current={tab === key ? "page" : undefined}
-            className="shrink-0"
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
-      {tab === "overview" && work && <WorkGallery projectId={projectId} work={work}/>}
+      {tab === "overview" && work && <>
+        <WorkHeader projectId={projectId} work={work}/>
+        <WorkGallery projectId={projectId} work={work}/>
+      </>}
       {tab === "current" && current.isPending && <p role="status">{uiText("works:readingTheContentOfTheWork")}</p>}
       {tab === "documents" && (
-        <WorkDocuments projectId={projectId} workId={workId} />
+        <WorkDocuments key={workId} projectId={projectId} workId={workId} timelines={work?.timelines} />
       )}
       {tab === "history" && (
         <div className="flex flex-wrap gap-2">
@@ -310,22 +323,8 @@ function WorkDetail({
               <p className="mt-5 text-xs text-muted-foreground">{uiText("works:thisIsTheSnapshotTakenWhenTheVersionWas")}</p>
             </section>
           ))}
-          {!!snapshot.resources?.length && (
-            <section>
-              <h2 className="mb-4 flex items-center gap-2 font-medium">
-                <Layers size={18} />{uiText("works:quotedMaterialsLength", { length: snapshot.resources.length })}</h2>
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {snapshot.resources.map((r) => (
-                  <div
-                    key={r.usage_id}
-                    className="truncate rounded-xl border bg-surface px-4 py-3 text-sm"
-                  >
-                    {r.name}
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
+          {!!snapshot.resources?.length && <WorkResources projectId={projectId}
+            items={snapshot.resources.map(r => ({ id: r.usage_id, title: r.name, media: r }))}/>}
           {!captures.length &&
             !snapshot.resources?.length &&
             !Object.keys(snapshot.native_roots || {}).length && (
@@ -333,13 +332,19 @@ function WorkDetail({
             )}
         </>
       )}
-      {tab === "candidates" && (
-        <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
+      {tab === "candidates" && !selected && changes.isPending && <p role="status">{uiText("works:readingCandidate")}</p>}
+      {tab === "candidates" && !problem && !selected && changes.data?.length === 0 && (
+        <div className="work-empty">
+          <Film size={28} strokeWidth={1.4}/>
+          <p>{uiText("works:noCandidates")}</p>
+          {!offset && <Link className={linkStyle} to={firstTimeline ? editLink(firstTimeline.id) : `${base}/cuts?work=${workId}`}>
+            <Scissors size={15}/>{uiText("works:goToEditor")}
+          </Link>}
+        </div>
+      )}
+      {tab === "candidates" && (!!selected || !!changes.data?.length) && (
+        <div className={changes.data?.length ? "grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]" : undefined}>
           <div className="space-y-2">
-            {changes.isPending && <p>{uiText("works:readingCandidate")}</p>}
-            {changes.data?.length === 0 && (
-              <p className="text-sm text-muted-foreground">{uiText("works:theSelectedCandidateHasNotBeenSavedYetYou")}</p>
-            )}
             {changes.data?.map((c) => (
               <button
                 key={c.id}
@@ -367,7 +372,7 @@ function WorkDetail({
                   changeId={selected}
                 />
               )}
-            {(!detail.data || detail.data.timeline_update.timeline_id) && (
+            {!detail.isError && (!detail.data || detail.data.timeline_update.timeline_id) && (
               <div className={detail.data?.preview?.blob_hash
                 ? "overflow-hidden rounded-xl bg-black"
                 : "rounded-xl border bg-surface text-muted-foreground"}>

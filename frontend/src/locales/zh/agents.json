@@ -1,4 +1,6 @@
 {
+  "incompleteGrant": "授权链接不完整，请从原应用重新发起。",
+  "checkingClient": "正在核对应用…",
   "legacyProjectRenewal": "使用期间自动续期，连续 30 天未续期后失效。可在项目设置中撤销。",
   "profileOnlyGrant": "共享账号标识和显示名称。",
   "renewLifetime": "使用期间自动续期。连续 30 天未续期后需要重新授权。可随时在「已授权的应用」里撤销。",

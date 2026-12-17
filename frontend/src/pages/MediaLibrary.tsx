@@ -126,6 +126,13 @@ function LibraryContent({ projectId }: { projectId: string }) {
     return () => clearTimeout(timer);
   }, [search]);
   const [view, setView] = useState("browse");
+  const { key: navigationKey } = useLocation();
+  useEffect(() => {
+    // The search and processing tabs also link here from within the library.
+    if (params.get("prepare") === "processing" || params.get("prepare") === "index") {
+      setView("browse");
+    }
+  }, [navigationKey, params]);
   const [displayOptionsOpen, setDisplayOptionsOpen] = useState(false);
   const [organizing, setOrganizing] = usePersistentState(
     `library.organizing.${projectId}`,

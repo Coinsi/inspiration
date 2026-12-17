@@ -162,7 +162,15 @@
   background: hsl(var(--bg));
   color: hsl(var(--fg));
 }
-.creative-empty {
+.model-route-empty .model-heading-actions,
+.creative-center .model-heading-actions {
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  flex-wrap:wrap;
+  gap:10px;
+}
+.model-route-empty {
   padding: 60px 20px;
   display: flex;
   flex-direction: column;
@@ -172,13 +180,13 @@
   border: 1px dashed hsl(var(--border));
   border-radius: 18px;
 }
-.creative-empty > svg {
+.model-route-empty > svg {
   color: hsl(var(--muted));
 }
-.creative-empty h2 {
+.model-route-empty h2 {
   font-size: 19px;
 }
-.creative-empty p,
+.model-route-empty p,
 .creative-footnote,
 .creative-help {
   font-size: 12px;

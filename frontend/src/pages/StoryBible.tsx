@@ -100,6 +100,7 @@ function StoryBibleWorkspace() {
       ),
   });
   const settings = catalog.data;
+  const emptyProject = !novelId && settings?.length === 0 && !catalog.isError;
   const latest = useQuery({
     queryKey: ["bible-job", projectId, novelId],
     queryFn: () =>
@@ -217,6 +218,24 @@ function StoryBibleWorkspace() {
     setQ("");
     setChFilter("");
   };
+  const sourcePicker = (
+    <StudioSelect
+          aria-label={uiText("writing:sourceNovelForTheseSettings")}
+          value={novelId ?? ""}
+          disabled={startExtract.isPending || cancelExtract.isPending}
+          onValueChange={(selectedValue) => {
+            setNovelId(selectedValue || null);
+            clearFilters();
+          }}
+        >
+          <option value="">{uiText("writing:allNovelsAndProjectSettings")}</option>
+          {novels.data?.map((n) => (
+            <option key={n.id} value={n.id}>
+              {n.title}
+            </option>
+          ))}
+        </StudioSelect>
+  );
   return (
     <div className="story-bible">
       <header className="story-header">
@@ -241,7 +260,7 @@ function StoryBibleWorkspace() {
           )}
         </div>
       </header>
-      <div className={`story-bible-tools${filtersOpen ? " filters-open" : ""}`}>
+      {!emptyProject && <div className={`story-bible-tools${filtersOpen ? " filters-open" : ""}`}>
         <SearchField
           className="min-w-[180px] flex-1"
           label={uiText("writing:searchSettings")}
@@ -259,22 +278,7 @@ function StoryBibleWorkspace() {
           {novelId || chFilter ? uiText("writing:active") : uiText("shots.filter")}
         </button>
         <div className="story-source-filters" id="story-source-filters">
-        <StudioSelect
-          aria-label={uiText("writing:sourceNovelForTheseSettings")}
-          value={novelId ?? ""}
-          disabled={startExtract.isPending || cancelExtract.isPending}
-          onValueChange={(selectedValue) => {
-            setNovelId(selectedValue || null);
-            clearFilters();
-          }}
-        >
-          <option value="">{uiText("writing:allNovelsAndProjectSettings")}</option>
-          {novels.data?.map((n) => (
-            <option key={n.id} value={n.id}>
-              {n.title}
-            </option>
-          ))}
-        </StudioSelect>
+        {!extractOpen && sourcePicker}
         <input
           aria-label={uiText("writing:filterBySourceChapter")}
           aria-invalid={filterInvalid}
@@ -286,7 +290,7 @@ function StoryBibleWorkspace() {
         {(q || chFilter || category) && (
           <Button size="sm" variant="ghost" onClick={clearFilters}>{uiText("shots.clearFilter")}</Button>
         )}
-      </div>
+      </div>}
       {novels.error && (
         <ReadError error={novels.error} retry={() => void novels.refetch()} />
       )}
@@ -298,7 +302,10 @@ function StoryBibleWorkspace() {
           <div>
             <h2>{uiText("writing:settingsOrganizedByChapter")}</h2>
           </div>
+          {novels.data?.length === 0 ?
+            <Link className="story-text-link" to={`${base}/narrative`}>{uiText("writing:chooseNovelFirst")}</Link> :
           <div className="story-extract-controls">
+            <label>{uiText("writing:sourceNovelForTheseSettings")}{sourcePicker}</label>
             <label>{uiText("writing:startingChapter")}<Input unstyled
                 type="number"
                 min={1}
@@ -347,7 +354,7 @@ function StoryBibleWorkspace() {
                   <Loader2 size={14} className="animate-spin" />
                 )}{uiText("writing:startingExtraction")}</Button>
             </GenerationModelSelect>
-          </div>
+          </div>}
           {invalidRange && (
             <p role="alert" className="story-validation">{uiText("writing:theChapterRangeMustBeAPositiveIntegerTheEnding")}</p>
           )}
@@ -407,8 +414,8 @@ function StoryBibleWorkspace() {
           )}
         </div>
       )}
-      <div className="story-bible-layout">
-        <nav className="story-categories" aria-label={uiText("writing:settingCategory")}>
+      <div className={settings?.length ? "story-bible-layout" : "mt-5"}>
+        {!!settings?.length && <nav className="story-categories" aria-label={uiText("writing:settingCategory")}>
           <p className="story-category-label">{uiText("writing:settingCategory")}</p>
           {["", ...categories].map((c) => {
             const Icon = CATEGORY_ICONS[c] ?? (c ? BookMarked : Layers3);
@@ -429,14 +436,14 @@ function StoryBibleWorkspace() {
               </span>
             </button>
           ); })}
-        </nav>
+        </nav>}
         <section className="story-setting-list" aria-label={uiText("writing:listOfSettings")}>
-          <div className="story-results-heading">
+          {!!settings?.length && <div className="story-results-heading">
             <h2>{category ? catLabel(category) : uiText("writing:everythingInTheStory")}</h2>
             <span>
               {settings && !catalog.isError ? uiText("writing:lengthSettingsAvailable", { length: shown.length }) : ""}
             </span>
-          </div>
+          </div>}
           {catalog.isPending ? (
             <p role="status" className="story-state">{uiText("writing:readingSettings")}</p>
           ) : catalog.error ? (
@@ -448,11 +455,11 @@ function StoryBibleWorkspace() {
             <div className="story-empty">
               <BookMarked size={34} strokeWidth={1} />
               <h3>
-                {q || category || chFilter
+                {!emptyProject && (q || category || chFilter || novelId)
                   ? uiText("writing:noMatchingSettingsFound")
                   : uiText("writing:establishTheFirstSettingForTheStory")}
               </h3>
-              {!!(q || category || chFilter) && (
+              {!emptyProject && !!(q || category || chFilter) && (
                 <Button size="sm" variant="outline" onClick={clearFilters}>{uiText("shots.clearFilter")}</Button>
               )}
             </div>

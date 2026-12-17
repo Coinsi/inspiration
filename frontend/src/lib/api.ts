@@ -53,7 +53,7 @@ export function isAccessError(error: unknown): boolean {
 }
 
 export async function fetchApi(input: RequestInfo | URL, options: Omit<RequestInit, "headers"> & { headers?: Record<string, string> }): Promise<Response> {
-  const headers = { ...options.headers, "Accept-Language": formatLocale() };
+  const headers = { "Accept-Language": formatLocale(), ...options.headers };
   try {
     const response = await fetch(input, { ...options, headers });
     const auth = options.headers?.Authorization;
@@ -73,9 +73,10 @@ async function request<T>(
   method: string,
   path: string,
   body?: unknown,
-  options?: { signal?: AbortSignal },
+  options?: { signal?: AbortSignal; language?: string },
 ): Promise<T> {
   const headers: Record<string, string> = {
+    ...(options?.language ? {"Accept-Language": options.language} : {}),
     "Content-Type": "application/json",
   };
   const token = getToken();
@@ -182,7 +183,7 @@ export async function apiUpload<T>(path: string, form: FormData, options?: Uploa
 }
 
 export const api = {
-  get: <T>(p: string, options?: { signal?: AbortSignal }) => request<T>("GET", p, undefined, options),
+  get: <T>(p: string, options?: { signal?: AbortSignal; language?: string }) => request<T>("GET", p, undefined, options),
   post: <T>(p: string, b?: unknown, options?: { signal?: AbortSignal }) => request<T>("POST", p, b, options),
   put: <T>(p: string, b?: unknown) => request<T>("PUT", p, b),
   patch: <T>(p: string, b?: unknown) => request<T>("PATCH", p, b),

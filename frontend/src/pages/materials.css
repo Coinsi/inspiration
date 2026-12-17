@@ -564,6 +564,7 @@
   .materials-views {
     margin-left: auto;
   }
+  .materials-tool-label,
   .materials-views [role="tablist"] {
     display: none;
   }

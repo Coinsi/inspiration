@@ -80,6 +80,7 @@ export default function AdminShell() {
     if (
       !dirty ||
       !link ||
+      link.ownerDocument !== document ||
       link.target === "_blank" ||
       e.ctrlKey ||
       e.metaKey ||

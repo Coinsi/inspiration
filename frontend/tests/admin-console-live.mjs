@@ -61,7 +61,7 @@ try {
   assert(! (await page.locator('body').innerText()).includes('PRIVATE-CONTENT'));
   await page.getByRole('button', { name: '关闭', exact: true }).click();
   await page.goto(base + '/admin/website');
-  await page.getByRole('heading', { name: '品牌与首屏', exact: true }).waitFor();
+  await page.getByRole('heading', { name: '官网首页', exact: true }).waitFor();
   await page.screenshot({ path: resolve(out, 'website-integrated.png'), fullPage: true });
   const field = page.getByRole('textbox').first();
   await field.fill((await field.inputValue()) + ' 验收未保存');

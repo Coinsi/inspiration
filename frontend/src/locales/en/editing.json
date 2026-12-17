@@ -1,4 +1,5 @@
 {
+  "baselineCount": "{{n}} frozen",
   "addABaseClipThenChooseAVisualLayerFor": "Add a base clip, then choose a visual layer for picture-in-picture or split screens.",
   "addAShot": "Add a shot",
   "addAnImageOrVideoBeforeAddingAnAudio": "Add an image or video before adding an audio track.",

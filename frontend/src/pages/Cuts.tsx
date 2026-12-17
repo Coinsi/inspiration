@@ -205,9 +205,7 @@ export default function Cuts() {
         <details className="cuts-delivery-management">
           <summary>
             {uiText("editing:deliveryVersionComparison")}
-            <span>
-              {uiText("editing:freezeCutsPreserveBaselinesAndCompare")}
-            </span>
+            {!!baselines?.length && <span>{uiText("editing:baselineCount", { n: baselines.length })}</span>}
           </summary>
           <div className="cuts-delivery-grid">
             {/* 定剪冻结基线 */}

@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { I18nextProvider, useTranslation } from "react-i18next";
-import { currentLanguage, i18n, languages, languageStorageKey, reflectDocumentMessages, selectLanguage, storedLanguage } from "./localization";
+import { type Lang, currentLanguage, i18n, languages, languageStorageKey, reflectDocumentMessages, selectLanguage, storedLanguage } from "./localization";
 
 export type { Lang } from "./localization";
 
@@ -37,7 +37,10 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   return <I18nextProvider i18n={i18n}>{children}</I18nextProvider>;
 }
 
+// A content preview may use another locale without changing the account preference.
+export const PreviewLanguage = createContext<Lang | undefined>(undefined);
 export function useI18n() {
-  const { t } = useTranslation(undefined, { i18n, useSuspense: false });
-  return { lang: currentLanguage(), setLang: selectLanguage, t };
+  const preview = useContext(PreviewLanguage);
+  const { t } = useTranslation(undefined, { i18n, lng: preview, useSuspense: false });
+  return { lang: preview ?? currentLanguage(), setLang: selectLanguage, t };
 }

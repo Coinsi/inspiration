@@ -18,11 +18,15 @@ export type Listing = Edition & Pick<Draft, "kind" | "title" | "description" | "
   latest?: number; linked?: number | null; pending?: number | null; published: number | null;
   review?: string | null; from_link?: boolean;
   submitted_at?: string | null; published_at: string | null;
-  archived?: boolean; thumbnail?: string;
+  archived?: boolean; thumbnail?: string; illustrated?: boolean;
 };
 export type Page = { items: Listing[]; more: boolean; offset: number };
 export type Detail = Listing & Draft;
 
+export function creativeScene(item: Listing) {
+  return item.illustrated && item.official && !item.thumbnail && ["image","character","video","camera","lighting","edit"].includes(item.category)
+    ? item.category : undefined;
+}
 export const label = (key: string, values?: Record<string, unknown>) => t("workbench:creative." + key, values);
 export const authorName = (r: Listing) => r.official ? label("official") :
   (r.author || label("user", {code: r.creator?.slice(0, 5)}));

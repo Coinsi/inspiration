@@ -444,7 +444,8 @@
 }
 .knowledge-overlay {
   position: fixed;
-  z-index: 105;
+  /* Match the shared modal stack so the most recently opened portal wins. */
+  z-index: 100;
   inset: 0;
   display: flex;
   align-items: center;
@@ -1147,14 +1148,21 @@
     min-height: 0;
     background: hsl(var(--card));
   }
+  .knowledge-file-breadcrumb:has(.knowledge-mobile-files) > span { display:none; }
   .knowledge-mobile-files {
     display: inline-flex;
-    padding: 4px;
+    max-width:100%;
+    gap:5px;
+    border-radius:8px;
+    background:hsl(var(--surface));
+    font-size:12px;
+    padding:4px 7px;
     min-width: 44px;
     justify-content: center;
     align-items: center;
     flex-shrink: 0;
   }
+  .knowledge-mobile-files svg { flex-shrink:0; }
   .knowledge-file-breadcrumb > svg {
     display: none;
   }

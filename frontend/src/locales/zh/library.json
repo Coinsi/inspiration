@@ -1,4 +1,5 @@
 {
+  "processingUnavailable": "素材处理暂不可用。可继续导入素材，如需处理请联系管理员。",
   "noGeneratedResults": "暂无生成结果",
   "importCaptions": "从素材导入字幕",
   "prepareIndex": "选择视频，建立索引",

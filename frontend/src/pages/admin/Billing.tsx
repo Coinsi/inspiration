@@ -792,12 +792,12 @@ function SettingsForm({
   return (
     <form
       className="admin-panel billing-form billing-settings"
+      aria-label={uiText("administration:paymentSettings")}
       onSubmit={(e) => {
         e.preventDefault();
         void save();
       }}
     >
-      <h2>{uiText("administration:paymentSettings")}</h2>
       <label>{uiText("administration:publicWebsiteAddress")}<Input
           type="url"
           required={form.enabled}
@@ -808,7 +808,7 @@ function SettingsForm({
             setSaved(false);
           }}
         />
-        <small>{initial.public_origin
+        <small>{form.public_origin.trim()
           ? uiText("administration:requiresHttps")
           : uiText("administration:thisIsForPaymentRefundAndNotificationPurposesWhen")}</small>
       </label>
@@ -836,7 +836,9 @@ function SettingsForm({
         />
         <span>
           <strong>{uiText("administration:openPackagePurchase")}</strong>
-          <small>{uiText("administration:enableThePaymentChannelAndLaunchMembershipPackagesOr")}</small>
+          <small>{!initial.enabled && form.enabled
+            ? uiText("administration:enableThePaymentChannelAndLaunchMembershipPackagesOr")
+            : uiText("administration:stopPurchases")}</small>
         </span>
       </label>
       <label className="billing-toggle">

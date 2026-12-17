@@ -15,7 +15,6 @@ import {
   Plus,
   Pencil,
   Network,
-  ArrowRight,
   FlaskConical,
 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -177,14 +176,10 @@ export function CreativeModels({
           <h1>{uiText("models:advancedModelManagement")}</h1>
         </div>
         <div className="model-heading-actions">
-          <Button
-            variant="outline"
-            onClick={() => setEdit(null)}
-            disabled={!available.some((c) => c.models.length)}
-          >
-            <Plus size={16} />{uiText("models:customModel")}</Button>
-          <Button onClick={connectService}>
-            <Plus size={16} />{uiText("models:connectModelService")}</Button>
+          {available.some(c => c.models.length) && <Button variant="outline" onClick={() => setEdit(null)}>
+            <Plus size={16} />{uiText("models:customModel")}</Button>}
+          {!!models.length && <Button onClick={connectService}>
+            <Plus size={16} />{uiText("models:connectModelService")}</Button>}
         </div>
       </header>
       {(query.error || channels.error) && (
@@ -219,7 +214,7 @@ export function CreativeModels({
           </Button>
         </div>
       )}
-      <div className="creative-toolbar">
+      {!!models.length && <div className="creative-toolbar">
         <div className="creative-tabs" aria-label={uiText("models:modelType")}>
           {["all", "image", "video", "audio", "text"].map((k) => (
             <button
@@ -238,8 +233,8 @@ export function CreativeModels({
           value={search}
           onValueChange={(value) => setSearch(value)}
         />
-      </div>
-      {query.isPending ? (
+      </div>}
+      {query.isPending || channels.isPending ? (
         <p role="status">{uiText("models:readingTheModel")}</p>
       ) : (
         <div className="creative-model-grid">
@@ -316,27 +311,17 @@ export function CreativeModels({
           })}
         </div>
       )}
-      {!query.isPending && !visible.length && (
-        <div className="creative-empty">
-          <Network size={36} />
-          <h2>
-            {models.length ? uiText("models:noMatchingModelFound") : uiText("models:connectToTheServiceFirstThenStartCreating")}
-          </h2>
-          <p>
-            {models.length
-              ? uiText("models:tryOtherNamesOrModelTypes")
-              : uiText("models:selectTheServiceEnterTheKeySelectTheRequiredModel")}
-          </p>
-          {!models.length && (
+      {query.isSuccess && channels.isSuccess && !visible.length && (
+        <div className="model-route-empty">
+          <Network size={32} />
+          {models.length ? <h2>{uiText("models:noMatchingModelFound")}</h2> :
             <div className="model-heading-actions">
-              <Button onClick={connectService}>{uiText("models:chooseModelService")}<ArrowRight size={16} />
-              </Button>
+              <Button onClick={connectService}><Plus size={16}/>{uiText("models:connectModelService")}</Button>
               <Button variant="outline" onClick={openChannels}>{uiText("models:manageExistingChannels")}</Button>
-            </div>
-          )}
+            </div>}
         </div>
       )}
-      <p className="creative-footnote">{uiText("models:configuredIndicatesThatAvailableConfigurationsExistButTheActual")}</p>
+      {!!visible.length && <p className="creative-footnote">{uiText("models:configuredIndicatesThatAvailableConfigurationsExistButTheActual")}</p>}
       {edit !== undefined && (
         <CreativeEditor
           root={root}
@@ -483,7 +468,7 @@ function CreativeEditor({
             <h3>{uiText("models:supplierLine")}</h3>
             <span>{uiText("models:lengthItemsHaveBeenBound", { length: routes.length })}</span>
           </div>
-          <p className="creative-help">{uiText("models:prioritizeThoseWithHigherValuesWithinTheSamePriority")}</p>
+          {routes.length > 1 && <p className="creative-help">{uiText("models:prioritizeThoseWithHigherValuesWithinTheSamePriority")}</p>}
           <div className="creative-route-list">
             {options.map((p) => {
               const r = routes.find((r) => r.profile_id === p.id);

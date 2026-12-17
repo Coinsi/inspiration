@@ -1,11 +1,14 @@
 import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, UploadFile
+from pydantic import ValidationError
 from sqlalchemy import select
 
 from app.core.database import get_db
 from app.core.deps import get_project_context
+from app.core.errors import CapabilityUnsupported
+from app.core.localization import msg
 from app.core.platform_permissions import CURRENT_USER, content_editor
 from app.models.creative import Edition, Resource
 from app.modules.creative import installation, queries, schemas, service
@@ -50,6 +53,18 @@ def create(data: schemas.Create, db=DB, actor=CURRENT_USER):
     return service.write(db, actor, data)
 
 
+@router.post("/creative/import-preview")
+def import_preview(file: UploadFile, actor=CURRENT_USER):
+    from app.modules.skill.packages import parse_package
+    from app.modules.skill.schemas import SkillIn
+
+    # Parse as data only. Previewing never writes a draft, installs a skill or grants tools.
+    try:
+        return SkillIn(**parse_package(file.file.read(32_000_001), file.filename or "SKILL.md"))
+    except (ValidationError, RecursionError):
+        raise CapabilityUnsupported(msg("skill.invalidSkillMdMetaInfoFormat")) from None
+
+
 @router.post("/creative/shared")
 def shared(data: schemas.Share, db=DB, actor=CURRENT_USER):
     return queries.describe(
@@ -64,12 +79,16 @@ def details(ident: uuid.UUID, revision: int = Query(ge=1), db=DB, actor=CURRENT_
 
 @router.get("/creative/{ident}/history")
 def history(ident: uuid.UUID, db=DB, actor=CURRENT_USER):
+    return _history(db, ident, Resource.owner_id == actor.id)
+
+
+def _history(db, ident, scope):
     return [
         {"revision": row.revision, "title": row.title, "created_at": row.created_at}
         for row in db.execute(
             select(Edition.revision, Edition.title, Edition.created_at)
             .join(Resource, Resource.id == Edition.resource_id)
-            .where(Resource.id == ident, Resource.owner_id == actor.id)
+            .where(Resource.id == ident, scope)
             .order_by(Edition.revision.desc())
             .limit(50)
         )
@@ -103,13 +122,44 @@ def install(ident: uuid.UUID, data: schemas.Install, db=DB, ctx=PROJECT):
 
 @router.get("/admin/creative")
 def moderation(
-    queue: Literal["pending", "published"] = "pending",
+    queue: Literal["pending", "published", "official"] = "pending",
+    kind: schemas.Kind | None = None,
+    category: schemas.Category | None = None,
     offset: int = Query(0, ge=0, le=100000),
     q: str = Query("", max_length=120),
     db=DB,
     actor=MODERATOR,
 ):
-    return queries.listing(db, actor, shelf="market", moderation=queue, offset=offset, q=q)
+    return queries.listing(
+        db,
+        actor,
+        shelf="market",
+        moderation=queue,
+        offset=offset,
+        q=q,
+        kind=kind,
+        category=category,
+    )
+
+
+@router.post("/admin/creative/official")
+def create_official(data: schemas.Create, db=DB, actor=MODERATOR):
+    return service.write(db, actor, data, official=True)
+
+
+@router.put("/admin/creative/official/{ident}")
+def edit_official(ident: uuid.UUID, data: schemas.Update, db=DB, actor=MODERATOR):
+    return service.write(db, actor, data, ident, official=True)
+
+
+@router.get("/admin/creative/official/{ident}/history")
+def official_history(ident: uuid.UUID, db=DB, actor=MODERATOR):
+    return _history(db, ident, Resource.official)
+
+
+@router.post("/admin/creative/official/{ident}/publish")
+def publish(ident: uuid.UUID, data: schemas.OfficialRelease, db=DB, actor=MODERATOR):
+    return service.publish_official(db, actor, ident, data)
 
 
 @router.get("/admin/creative/{ident}")

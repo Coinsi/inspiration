@@ -8,7 +8,18 @@ export interface SiteBanner {
   href: string;
   enabled: boolean;
 }
+export type SiteBlock = "banners" | "features" | "journal";
+export type SiteSection = SiteBlock | "hero" | "shortcuts" | "footer";
+export type ShortcutKey = "director" | "scripts" | "bible" | "storyboard";
+export type SiteAction = { label: string; href: string };
+export type SiteShortcut = SiteAction & { key: ShortcutKey; enabled: boolean };
 export interface SiteContent {
+  primary?: SiteAction;
+  secondary?: SiteAction;
+  shortcuts?: SiteShortcut[];
+  blocks?: SiteBlock[];
+  show_banners?: boolean;
+  show_journal?: boolean;
   banners?: SiteBanner[];
   banner_autoplay?: boolean;
   banner_interval?: number;
@@ -24,6 +35,7 @@ export interface SiteContent {
   features_title: string;
   features: {
     key: FeatureKey;
+    href?: string;
     title: string;
     description: string;
     media_id: string | null;
@@ -41,6 +53,7 @@ export type SiteDocument = SiteContent & { translations?: Partial<Record<string,
 export interface SiteState {
   version: number;
   published_revision: number;
+  assets?: SiteAsset[];
   draft: SiteDocument;
   published: SiteDocument;
   updated_at: string;
@@ -51,4 +64,5 @@ export interface SiteAsset {
   name: string;
   mime: string;
   bytes: number;
+  thumbnail?: string | null;
 }

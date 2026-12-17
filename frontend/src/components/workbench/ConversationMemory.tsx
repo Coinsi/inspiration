@@ -129,6 +129,7 @@ export function ConversationMemory({ projectId, workId, workName, source, onDone
       </label>
       <label>{t("workbench:memoryContent")}
         <textarea value={draft.content} required rows={6} disabled={busy || confirm}
+          placeholder={t("workbench:memoryExample")}
           onChange={e => setDraft({ ...draft, content: Array.from(e.target.value).slice(0, 800).join("") })} />
       </label>
       <small>{Array.from(draft.content).length} / 800</small>
@@ -165,7 +166,6 @@ export function ConversationMemory({ projectId, workId, workName, source, onDone
       <Button type="button" variant="outline" onClick={() => editing(createDraft())}><Plus size={15} />{t("workbench:libraryNew")}</Button>
       {list.isPending && <p role="status">{t("workbench:libraryLoading")}</p>}
       {list.isError && <p role="alert">{list.error.message} <button type="button" onClick={() => void list.refetch()}>{t("common:retry")}</button></p>}
-      {list.data?.length === 0 && <p className="library-hint">{t("workbench:memoryEmpty")}</p>}
       <ul>{list.data?.map(note => <li key={note.id}>
         <button type="button" className="memory-note" onClick={() => editing(note)}>
           <strong>{note.pinned && <Pin size={13} aria-label={t("workbench:memoryPin")} />}{note.title}</strong>

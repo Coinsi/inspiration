@@ -10,12 +10,14 @@ import json
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import and_, column, func, select, tuple_, values
+from sqlalchemy import String, and_, case, cast, column, func, select, tuple_, values
 
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.core.localization import msg
 from app.models.engineering import EngineeringDocument as Document
 from app.models.engineering import EngineeringDocumentRevision as Revision
+from app.models.engineering import EngineeringResource as Resource
+from app.models.storage import Blob
 from app.models.timeline import Timeline
 from app.modules.engineering import document_types
 
@@ -389,13 +391,22 @@ def index(db, work_id):
     """The revision picker needs neither document payloads nor their input graphs."""
     from app.models.work import WorkTimeline
 
+    # Resolve only leaf pins belonging to this work. Do not deserialize timeline
+    # payloads or query the media library separately for every material.
+    pin = case((Document.kind == "resource", Revision.payload["resource_id"].astext))
     query = (
         select(
             Document.id, Document.title, Document.kind, Document.source_timeline_id,
             WorkTimeline.document_revision, Revision.revision, Revision.schema_version,
-            Revision.content_hash, Revision.created_at,
+            Revision.content_hash, Revision.created_at, Resource.media_type,
+            Blob.hash.label("blob_hash"), Blob.width, Blob.height, Blob.duration_ms,
         )
         .outerjoin(Revision, Revision.document_id == Document.id)
+        .outerjoin(
+            Resource,
+            and_(Resource.work_id == work_id, cast(Resource.id, String) == pin),
+        )
+        .outerjoin(Blob, Blob.hash == Resource.blob_hash)
         .outerjoin(
             WorkTimeline,
             and_(
@@ -427,6 +438,14 @@ def index(db, work_id):
                 "content_hash": row.content_hash,
                 "created_at": row.created_at,
             })
+            if row.blob_hash:
+                documents[row.id]["revisions"][-1]["media"] = {
+                    "blob_hash": row.blob_hash,
+                    "media_type": row.media_type,
+                    "width": row.width,
+                    "height": row.height,
+                    "duration_ms": row.duration_ms,
+                }
     return list(documents.values())
 
 

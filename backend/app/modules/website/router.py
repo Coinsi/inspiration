@@ -1,5 +1,7 @@
 """Website publication is separate from project permissions and project media."""
 
+import base64
+import io
 import re
 import tempfile
 import uuid
@@ -73,13 +75,29 @@ def state(db, *, locked=False):
 
 
 def out(row, db):
+    ids = [uuid.UUID(value) for value in media_ids(row.draft)]
+    active = (
+        [
+            {
+                "id": m.id,
+                "name": m.name,
+                "mime": m.mime,
+                "bytes": m.size_bytes,
+                "thumbnail": m.thumbnail,
+            }
+            for m in db.execute(_asset_query().where(WebsiteMedia.id.in_(ids)))
+        ]
+        if ids
+        else []
+    )
     return {
         "version": row.version,
         "published_revision": row.published_revision,
         "draft": Content.model_validate(row.draft).model_dump(mode="json"),
         "published": Content.model_validate(row.published).model_dump(mode="json"),
         "updated_at": row.updated_at,
-        "media_types": types(db, row.draft),
+        "media_types": {str(m["id"]): m["mime"] for m in active},
+        "assets": active,
     }
 
 
@@ -88,7 +106,8 @@ def media_ids(content, active_only=False):
     ids.update(
         b["media_id"]
         for b in content.get("banners", [])
-        if b.get("media_id") and (not active_only or b.get("enabled", True))
+        if b.get("media_id")
+        and (not active_only or (content.get("show_banners", True) and b.get("enabled", True)))
     )
     enabled = {s["key"] for s in content["sections"] if s["enabled"]}
     if content.get("hero_media_id"):
@@ -104,14 +123,23 @@ def media_ids(content, active_only=False):
 
 
 def validate_media(db, content, verify_storage=False):
-    for value in media_ids(content):
-        media = db.get(WebsiteMedia, uuid.UUID(value))
-        if media is None:
-            raise CapabilityUnsupported(
-                msg("website.theOfficialWebsiteMaterialDoesNotExistPleaseUpload")
-            )
-        if verify_storage:
-            blob = db.get(Blob, media.blob_hash)
+    ids = {uuid.UUID(value) for value in media_ids(content)}
+    if not ids:
+        return
+    # A single join even for a twelve-slide, multilingual homepage.
+    blobs = list(
+        db.scalars(
+            select(Blob)
+            .join(WebsiteMedia, WebsiteMedia.blob_hash == Blob.hash)
+            .where(WebsiteMedia.id.in_(ids))
+        )
+    )
+    if len(blobs) != len(ids):
+        raise CapabilityUnsupported(
+            msg("website.theOfficialWebsiteMaterialDoesNotExistPleaseUpload")
+        )
+    if verify_storage:
+        for blob in {blob.hash: blob for blob in blobs}.values():
             try:
                 with cas.open_range(blob, 0, 1) as stream:
                     if not stream.read(1):
@@ -140,7 +168,7 @@ def types(db, content):
 
 def match_version(row, version):
     if row.version != version:
-        raise Conflict(msg('website.theContentHasBeenUpdatedInAnotherWindowPlease'))
+        raise Conflict(msg("website.theContentHasBeenUpdatedInAnotherWindowPlease"))
 
 
 @router.get("/website")
@@ -198,9 +226,19 @@ def publish(data: Publish, user: User = ADMIN, db: Session = DB):
 @router.get("/admin/website/history")
 def history(offset: int = Query(0, ge=0), user: User = ADMIN, db: Session = DB):
     return [
-        {"revision": r.revision, "note": r.note, "created_at": r.created_at, "author": name}
-        for r, name in db.execute(
-            select(WebsiteRelease, User.display_name)
+        {
+            "revision": r.revision,
+            "note": r.note,
+            "created_at": r.created_at,
+            "author": r.display_name,
+        }
+        for r in db.execute(
+            select(
+                WebsiteRelease.revision,
+                WebsiteRelease.note,
+                WebsiteRelease.created_at,
+                User.display_name,
+            )
             .join(User, User.id == WebsiteRelease.created_by)
             .order_by(WebsiteRelease.revision.desc())
             .offset(offset)
@@ -209,13 +247,22 @@ def history(offset: int = Query(0, ge=0), user: User = ADMIN, db: Session = DB):
     ]
 
 
+@router.get("/admin/website/history/{revision}")
+def preview_release(revision: int, user: User = ADMIN, db: Session = DB):
+    release = db.get(WebsiteRelease, revision)
+    if release is None:
+        raise NotFound(msg("website.releaseRecordDoesNotExist"))
+    content = Content.model_validate(release.content).model_dump(mode="json")
+    return {"revision": revision, "content": content, "media_types": types(db, content)}
+
+
 @router.post("/admin/website/history/{revision}/restore")
 def restore(revision: int, data: Restore, user: User = ADMIN, db: Session = DB):
     row = state(db, locked=True)
     match_version(row, data.version)
     release = db.get(WebsiteRelease, revision)
     if release is None:
-        raise NotFound(msg('website.releaseRecordDoesNotExist'))
+        raise NotFound(msg("website.releaseRecordDoesNotExist"))
     row.draft = release.content
     row.version += 1
     db.flush()
@@ -223,18 +270,36 @@ def restore(revision: int, data: Restore, user: User = ADMIN, db: Session = DB):
     return out(row, db)
 
 
+def _asset_query():
+    return select(
+        WebsiteMedia.id, WebsiteMedia.name, WebsiteMedia.thumbnail, Blob.mime, Blob.size_bytes
+    ).join(Blob, Blob.hash == WebsiteMedia.blob_hash)
+
+
 @router.get("/admin/website/media")
 def media_list(offset: int = Query(0, ge=0), user: User = ADMIN, db: Session = DB):
     return [
-        {"id": m.id, "name": m.name, "mime": b.mime, "bytes": b.size_bytes}
-        for m, b in db.execute(
-            select(WebsiteMedia, Blob)
-            .join(Blob, Blob.hash == WebsiteMedia.blob_hash)
+        {
+            "id": m.id,
+            "name": m.name,
+            "mime": m.mime,
+            "bytes": m.size_bytes,
+            "thumbnail": m.thumbnail,
+        }
+        for m in db.execute(
+            _asset_query()
             .order_by(WebsiteMedia.created_at.desc(), WebsiteMedia.id)
             .offset(offset)
             .limit(30)
         )
     ]
+
+
+def _thumbnail(source):
+    source.thumbnail((320, 220))
+    buf = io.BytesIO()
+    source.convert("RGB").save(buf, format="JPEG", quality=78)
+    return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
 
 
 @router.post("/admin/website/media")
@@ -256,6 +321,7 @@ def upload_media(file: UploadFile = MEDIA_UPLOAD, user: User = ADMIN, db: Sessio
             if header[4:8] == b"ftyp":
                 from app.modules.generation.media_engine import run
 
+                frame = Path(tmp) / "poster.jpg"
                 run(
                     [
                         "-protocol_whitelist",
@@ -264,14 +330,16 @@ def upload_media(file: UploadFile = MEDIA_UPLOAD, user: User = ADMIN, db: Sessio
                         str(path),
                         "-map",
                         "0:v:0",
-                        "-t",
-                        "0.1",
-                        "-f",
-                        "null",
-                        "-",
+                        "-frames:v",
+                        "1",
+                        "-vf",
+                        "scale=320:220:force_original_aspect_ratio=decrease",
+                        str(frame),
                     ],
                     timeout=30,
                 )
+                with Image.open(frame) as image:
+                    thumbnail = _thumbnail(image)
                 mime = "video/mp4"
             else:
                 with Image.open(path) as image:
@@ -285,6 +353,7 @@ def upload_media(file: UploadFile = MEDIA_UPLOAD, user: User = ADMIN, db: Sessio
                     ):
                         raise ValueError()
                     image.load()
+                    thumbnail = _thumbnail(image)
         except Exception as exc:
             raise CapabilityUnsupported(
                 msg("website.pleaseSelectAValidStaticJpgPngWebpImageOr")
@@ -292,18 +361,25 @@ def upload_media(file: UploadFile = MEDIA_UPLOAD, user: User = ADMIN, db: Sessio
         blob = cas.put_file(db, path, mime)
         media = WebsiteMedia(
             blob_hash=blob.hash,
+            thumbnail=thumbnail,
             name=Path(file.filename or "展示素材").name[:180],
             created_by=user.id,
         )
         db.add(media)
         db.flush()
-        return {"id": media.id, "name": media.name, "mime": mime, "bytes": size}
+        return {
+            "id": media.id,
+            "name": media.name,
+            "mime": mime,
+            "bytes": size,
+            "thumbnail": thumbnail,
+        }
 
 
 def stream_media(db, media_id, range_value):
     media = db.get(WebsiteMedia, media_id)
     if media is None:
-        raise NotFound(msg('website.theMaterialShownDoesNotExist'))
+        raise NotFound(msg("website.theMaterialShownDoesNotExist"))
     blob = db.get(Blob, media.blob_hash)
     size = blob.size_bytes
     start, end = 0, size - 1
@@ -330,7 +406,7 @@ def stream_media(db, media_id, range_value):
     try:
         stream = manager.__enter__()
     except Exception as exc:
-        raise NotFound(msg('website.theMaterialDisplayedIsCurrentlyNotReadable')) from exc
+        raise NotFound(msg("website.theMaterialDisplayedIsCurrentlyNotReadable")) from exc
     closed = False
 
     def close():
@@ -377,7 +453,7 @@ def public_media(
         .limit(1)
     )
     if not website_uses and not blog_uses:
-        raise NotFound(msg('website.theMaterialIsNotYetReleased'))
+        raise NotFound(msg("website.theMaterialIsNotYetReleased"))
     return stream_media(db, media_id, range_value)
 
 

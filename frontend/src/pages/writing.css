@@ -19,6 +19,11 @@
   font-weight: 600;
   letter-spacing: -0.03em;
 }
+.novel-library-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-inline-start:auto; justify-content:flex-end; max-width:100%; }
+@media(max-width:760px) {
+  .story-catalog .writing-library-header { gap:14px; }
+  .novel-library-actions { width:100%; margin:0; justify-content:flex-start; }
+}
 .writing-library-header p {
   color: hsl(var(--muted));
   font-size: 13px;

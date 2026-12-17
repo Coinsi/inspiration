@@ -68,7 +68,10 @@ export function NewWorkDocument({
   });
   return (
     <div className="space-y-3">
-      <Button variant="outline" onClick={() => setOpen(!open)}>{uiText("works:createNewProjectDocument")}</Button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2>{uiText("interface:engineeringDocumentation")}</h2>
+        <Button variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>{uiText("works:createNewProjectDocument")}</Button>
+      </div>
       {open && (
         <form
           className="flex flex-wrap items-end gap-3 rounded-xl border p-4"

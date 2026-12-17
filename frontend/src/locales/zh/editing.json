@@ -1,4 +1,5 @@
 {
+  "baselineCount": "已冻结 {{n}} 个版本",
   "addABaseClipThenChooseAVisualLayerFor": "先添加主画面，再从镜头素材中选择一段叠加画面。可制作画中画、分屏或图片贴片。",
   "addAShot": "添加镜头",
   "addAnImageOrVideoBeforeAddingAnAudio": "请先添加图片或视频，再加入声音轨。",

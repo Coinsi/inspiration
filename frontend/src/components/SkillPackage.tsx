@@ -6,6 +6,7 @@ import { SearchField } from "@/components/ui/search-field";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useState, type ReactNode } from "react";
+import "@/pages/skills-workspace.css";
 import { SkillOverlay } from "@/components/SkillOverlay";
 import {
   FileText,
@@ -13,7 +14,9 @@ import {
   Download,
   Files,
   ChevronRight,
-  BookOpen,
+  ChevronDown,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import { fetchApi, getToken } from "@/lib/api";
 import type { Skill, SkillFile } from "@/lib/skills";
@@ -49,38 +52,6 @@ export function SkillReader({
   feedback?: ReactNode;
 }) {
   const { t: uiText } = useI18n();
-  const [path, setPath] = useState("SKILL.md"),
-    [source, setSource] = useState(false),
-    [filter, setFilter] = useState(""),
-    [filesOpen, setFilesOpen] = useState(false);
-  const files = skill
-    ? [
-        {
-          path: "SKILL.md",
-          content: skill.instructions,
-          encoding: "utf-8" as const,
-        },
-        ...(skill.files ?? []),
-      ]
-    : [];
-  const file = files.find((f) => f.path === path) ?? files[0];
-  const visible = files.filter((f) =>
-    f.path.toLowerCase().includes(filter.toLowerCase()),
-  );
-  const directories = Array.from(
-    new Set(
-      visible.map((f) =>
-        f.path.includes("/")
-          ? f.path.substring(0, f.path.lastIndexOf("/"))
-          : "",
-      ),
-    ),
-  );
-  function chooseFile(path: string) {
-    setPath(path);
-    setSource(false);
-    setFilesOpen(false);
-  }
   return (
     <SkillOverlay
       open={!!skill}
@@ -105,239 +76,269 @@ export function SkillReader({
             <span>{skill.source}</span>
           </div>
           <div className="knowledge-reader-notices">{feedback}</div>
-          <div
-            className={`knowledge-reader-workspace ${filesOpen ? "show-files" : ""}`}
-          >
-            <aside className="knowledge-file-sidebar" aria-label={uiText("tasks:skillFile")}>
-              <div className="knowledge-files-heading">
-                <Files size={15} />
-                <strong>{uiText("tasks:skillFile")}</strong>
-                <span>{files.length}</span>
-              </div>
-              <SearchField
-                className="my-3.5"
-                label={uiText("tasks:filteringSkillFiles")}
-                placeholder={uiText("tasks:filteringFiles")}
-                value={filter}
-                onValueChange={(value) => setFilter(value)}
-              />
-              <nav className="knowledge-file-tree">
-                {directories.map((dir) => (
-                  <div key={dir}>
-                    {dir && (
-                      <div className="knowledge-file-folder">
-                        <FolderOpen size={14} />
-                        {dir}
-                      </div>
-                    )}
-                    {visible
-                      .filter(
-                        (f) =>
-                          (f.path.includes("/")
-                            ? f.path.substring(0, f.path.lastIndexOf("/"))
-                            : "") === dir,
-                      )
-                      .map((f) => (
-                        <button
-                          key={f.path}
-                          className={`${file.path === f.path ? "is-active" : ""} ${dir ? "is-child" : ""}`}
-                          onClick={() => chooseFile(f.path)}
-                          aria-label={f.path}
-                          aria-current={
-                            file.path === f.path ? "page" : undefined
-                          }
-                        >
-                          <FileText size={15} />
-                          <span>{f.path.split("/").pop()}</span>
-                          {f.path === "SKILL.md" && <small>{uiText("tasks:entryPoint")}</small>}
-                        </button>
-                      ))}
-                  </div>
-                ))}
-                {!visible.length && (
-                  <p className="knowledge-empty-note">{uiText("tasks:noMatchingFilesFound")}</p>
-                )}
-              </nav>
-              <div className="knowledge-files-note">
-                <BookOpen size={14} />
-                <span>{uiText("tasks:letSStartReadingFromSkillMdForSpecific")}</span>
-              </div>
-            </aside>
-            <section className="knowledge-reader-pane">
-              <div className="knowledge-file-toolbar">
-                <div className="knowledge-file-breadcrumb">
-                  <button
-                    className="knowledge-mobile-files"
-                    aria-label={uiText("tasks:switchFileDirectory")}
-                    aria-expanded={filesOpen}
-                    onClick={() => setFilesOpen(!filesOpen)}
-                  >
-                    <Files size={17} />
-                  </button>
-                  <FileText size={15} />
-                  <span>{file.path}</span>
-                </div>
-                <div className="knowledge-file-controls">
-                  <div role="group" aria-label={uiText("tasks:howToReadFiles")}>
-                    <button
-                      aria-pressed={!source}
-                      onClick={() => setSource(false)}
-                    >{uiText("tasks:read")}</button>
-                    <button
-                      aria-pressed={source}
-                      onClick={() => setSource(true)}
-                    >{uiText("tasks:sourceCode")}</button>
-                  </div>
-                  <button
-                    aria-label={uiText("tasks:downloadTheFile")}
-                    title={uiText("tasks:downloadTheFile")}
-                    className="knowledge-icon-button"
-                    onClick={() => downloadFile(file)}
-                  >
-                    <Download size={16} />
-                  </button>
-                </div>
-              </div>
-              <div className="knowledge-file-body">
-                {file.encoding === "base64" ? (
-                  <div className="knowledge-binary">
-                    <FileText size={35} />
-                    <h3>{file.path.split("/").pop()}</h3>
-                    <p>{uiText("tasks:thisAttachmentCanBeDownloadedForReviewTheOriginal")}</p>
-                    <Button
-                      variant="outline"
-                      onClick={() => downloadFile(file)}
-                    >
-                      <Download size={15} />{uiText("tasks:downloadAttachment")}</Button>
-                  </div>
-                ) : source ? (
-                  <pre className="knowledge-source">{file.content}</pre>
-                ) : (
-                  <article className="knowledge-markdown">
-                    {" "}
-                    <Markdown
-                      skipHtml
-                      remarkPlugins={[remarkGfm]}
-                      components={{
-                        h1: ({ children }) => (
-                          <h1 className="text-2xl font-semibold my-4">
-                            {children}
-                          </h1>
-                        ),
-                        h2: ({ children }) => (
-                          <h2 className="text-xl font-semibold mt-5 mb-3">
-                            {children}
-                          </h2>
-                        ),
-                        h3: ({ children }) => (
-                          <h3 className="text-lg font-semibold mt-4 mb-2">
-                            {children}
-                          </h3>
-                        ),
-                        p: ({ children }) => <p className="my-3">{children}</p>,
-                        ul: ({ children }) => (
-                          <ul className="list-disc pl-5 my-3">{children}</ul>
-                        ),
-                        ol: ({ children }) => (
-                          <ol className="list-decimal pl-5 my-3">{children}</ol>
-                        ),
-                        blockquote: ({ children }) => (
-                          <blockquote className="border-l-2 border-primary/40 pl-4 text-muted-foreground">
-                            {children}
-                          </blockquote>
-                        ),
-                        pre: ({ children }) => (
-                          <pre className="overflow-auto rounded-lg bg-background p-3 text-xs leading-6 my-3">
-                            {children}
-                          </pre>
-                        ),
-                        table: ({ children }) => (
-                          <div className="overflow-auto">
-                            <table className="w-full border-collapse text-xs">
-                              {children}
-                            </table>
-                          </div>
-                        ),
-                        th: ({ children }) => (
-                          <th className="border border-border p-2 text-left">
-                            {children}
-                          </th>
-                        ),
-                        td: ({ children }) => (
-                          <td className="border border-border p-2">
-                            {children}
-                          </td>
-                        ),
-                        img: ({ alt }) => (
-                          <span className="text-muted-foreground">{uiText("tasks:imageValuePleaseViewInTheFileList", { value: alt ?? uiText("tasks:attachment") })}</span>
-                        ),
-                        a: ({ href, children }) => {
-                          let linked: string | undefined;
-                          try {
-                            const url = new URL(
-                              href ?? "",
-                              `https://skill.local/${file.path}`,
-                            );
-                            if (url.origin === "https://skill.local")
-                              linked = decodeURIComponent(
-                                url.pathname.slice(1),
-                              );
-                          } catch {
-                            /* display plain text */
-                          }
-                          if (linked && files.some((f) => f.path === linked))
-                            return (
-                              <button
-                                className="text-primary underline"
-                                onClick={() => chooseFile(linked!)}
-                              >
-                                {children}
-                              </button>
-                            );
-                          return href && /^https?:\/\//i.test(href) ? (
-                            <a
-                              className="text-primary underline"
-                              href={href}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              {children}
-                            </a>
-                          ) : (
-                            <span>{children}</span>
-                          );
-                        },
-                      }}
-                    >
-                      {file.path.toLowerCase().endsWith(".md")
-                        ? file.content.replace(
-                            /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/,
-                            "",
-                          )
-                        : "```\n" + file.content + "\n```"}
-                    </Markdown>
-                  </article>
-                )}
-              </div>
-              <footer className="knowledge-reader-footnote">
-                <span>
-                  {file.encoding === "utf-8"
-                    ? uiText("tasks:valueCharactersUtf8", { value: file.content.length.toLocaleString(formatLocale()) })
-                    : uiText("tasks:binaryAttachments")}
-                </span>
-                <span>
-                  {skill.source_metadata?.commit
-                    ? uiText("tasks:sourceSubmittedByValue", { value: skill.source_metadata.commit.slice(0, 12) })
-                    : skill.required_tools.length
-                      ? uiText("tasks:lengthToolsDependOnThis", { length: skill.required_tools.length })
-                      : uiText("tasks:referenceForCreationMethod")}
-                </span>
-              </footer>
-            </section>
-          </div>
+          <SkillContents skill={skill} key={skill.id + ":" + skill.revision} />
         </>
       )}
     </SkillOverlay>
+  );
+}
+
+export function SkillContents({ skill, onExpand, expanded }: {
+  skill: Pick<Skill, "instructions" | "files" | "source_metadata" | "required_tools">;
+  onExpand?: () => void;
+  expanded?: boolean;
+}) {
+  const { t: uiText } = useI18n();
+  const [path, setPath] = useState("SKILL.md"),
+    [source, setSource] = useState(false),
+    [filter, setFilter] = useState(""),
+    [filesOpen, setFilesOpen] = useState(false);
+  const files = [
+    { path: "SKILL.md", content: skill.instructions, encoding: "utf-8" as const },
+    ...(skill.files ?? []),
+  ];
+  const file = files.find((f) => f.path === path) ?? files[0];
+  const visible = files.filter((f) =>
+    f.path.toLowerCase().includes(filter.toLowerCase()),
+  );
+  const directories = Array.from(
+    new Set(
+      visible.map((f) =>
+        f.path.includes("/")
+          ? f.path.substring(0, f.path.lastIndexOf("/"))
+          : "",
+      ),
+    ),
+  );
+  function chooseFile(path: string) {
+    setPath(path);
+    setSource(false);
+    setFilesOpen(false);
+  }
+  return (
+    <div
+      className={`knowledge-reader-workspace ${filesOpen ? "show-files" : ""}`}
+    >
+      {files.length > 1 && <aside className="knowledge-file-sidebar" aria-label={uiText("tasks:skillFile")}>
+        {files.length > 7 && <SearchField
+          className="my-3.5"
+          label={uiText("tasks:filteringSkillFiles")}
+          placeholder={uiText("tasks:filteringFiles")}
+          value={filter}
+          onValueChange={setFilter}
+        />}
+        <nav className="knowledge-file-tree">
+          {directories.map((dir) => (
+            <div key={dir}>
+              {dir && (
+                <div className="knowledge-file-folder">
+                  <FolderOpen size={14} />
+                  {dir}
+                </div>
+              )}
+              {visible
+                .filter(
+                  (f) =>
+                    (f.path.includes("/")
+                      ? f.path.substring(0, f.path.lastIndexOf("/"))
+                      : "") === dir,
+                )
+                .map((f) => (
+                  <button
+                    key={f.path}
+                    className={`${file.path === f.path ? "is-active" : ""} ${dir ? "is-child" : ""}`}
+                    onClick={() => chooseFile(f.path)}
+                    aria-label={f.path}
+                    aria-current={
+                      file.path === f.path ? "page" : undefined
+                    }
+                  >
+                    <FileText size={15} />
+                    <span>{f.path.split("/").pop()}</span>
+                  </button>
+                ))}
+            </div>
+          ))}
+          {!visible.length && (
+            <p className="knowledge-empty-note">{uiText("tasks:noMatchingFilesFound")}</p>
+          )}
+        </nav>
+      </aside>}
+      <section className="knowledge-reader-pane">
+        <div className="knowledge-file-toolbar">
+          <div className="knowledge-file-breadcrumb">
+            {files.length > 1 && <button
+              className="knowledge-mobile-files"
+              aria-label={uiText("tasks:switchFileDirectory")}
+              aria-expanded={filesOpen}
+              onClick={() => setFilesOpen(!filesOpen)}
+            >
+              <Files size={15} />
+              <span className="min-w-0 truncate">{file.path.slice(file.path.lastIndexOf("/") + 1)}</span>
+              <ChevronDown size={13}/>
+            </button>}
+            <FileText size={15} />
+            <span title={file.path}>{file.path}</span>
+          </div>
+          <div className="knowledge-file-controls">
+            <div role="group" aria-label={uiText("tasks:howToReadFiles")}>
+              <button
+                aria-pressed={!source}
+                onClick={() => setSource(false)}
+              >{uiText("tasks:read")}</button>
+              <button
+                aria-pressed={source}
+                onClick={() => setSource(true)}
+              >{uiText("tasks:sourceCode")}</button>
+            </div>
+            <button
+              aria-label={uiText("tasks:downloadTheFile")}
+              title={uiText("tasks:downloadTheFile")}
+              className="knowledge-icon-button"
+              onClick={() => downloadFile(file)}
+            >
+              <Download size={16} />
+            </button>
+            {onExpand && <button className="knowledge-icon-button" type="button" onClick={onExpand}
+              aria-label={uiText(expanded?"interface:restoreSize":"interface:maximize")} title={uiText(expanded?"interface:restoreSize":"interface:maximize")}>
+              {expanded ? <Minimize2 size={16}/> : <Maximize2 size={16}/>}
+            </button>}
+          </div>
+        </div>
+        <div key={file.path} className="knowledge-file-body">
+          {file.encoding === "base64" ? (
+            <div className="knowledge-binary">
+              <FileText size={35} />
+              <h3>{file.path.split("/").pop()}</h3>
+              <p>{uiText("tasks:thisAttachmentCanBeDownloadedForReviewTheOriginal")}</p>
+              <Button
+                variant="outline"
+                onClick={() => downloadFile(file)}
+              >
+                <Download size={15} />{uiText("tasks:downloadAttachment")}</Button>
+            </div>
+          ) : source ? (
+            <pre className="knowledge-source">{file.content}</pre>
+          ) : (
+            <article className="knowledge-markdown">
+              {" "}
+              <Markdown
+                skipHtml
+                remarkPlugins={[remarkGfm]}
+                components={{
+                  h1: ({ children }) => (
+                    <h1 className="text-2xl font-semibold my-4">
+                      {children}
+                    </h1>
+                  ),
+                  h2: ({ children }) => (
+                    <h2 className="text-xl font-semibold mt-5 mb-3">
+                      {children}
+                    </h2>
+                  ),
+                  h3: ({ children }) => (
+                    <h3 className="text-lg font-semibold mt-4 mb-2">
+                      {children}
+                    </h3>
+                  ),
+                  p: ({ children }) => <p className="my-3">{children}</p>,
+                  ul: ({ children }) => (
+                    <ul className="list-disc pl-5 my-3">{children}</ul>
+                  ),
+                  ol: ({ children }) => (
+                    <ol className="list-decimal pl-5 my-3">{children}</ol>
+                  ),
+                  blockquote: ({ children }) => (
+                    <blockquote className="border-l-2 border-primary/40 pl-4 text-muted-foreground">
+                      {children}
+                    </blockquote>
+                  ),
+                  pre: ({ children }) => (
+                    <pre className="overflow-auto rounded-lg bg-background p-3 text-xs leading-6 my-3">
+                      {children}
+                    </pre>
+                  ),
+                  table: ({ children }) => (
+                    <div className="overflow-auto">
+                      <table className="w-full border-collapse text-xs">
+                        {children}
+                      </table>
+                    </div>
+                  ),
+                  th: ({ children }) => (
+                    <th className="border border-border p-2 text-left">
+                      {children}
+                    </th>
+                  ),
+                  td: ({ children }) => (
+                    <td className="border border-border p-2">
+                      {children}
+                    </td>
+                  ),
+                  img: ({ alt }) => (
+                    <span className="text-muted-foreground">{uiText("tasks:imageValuePleaseViewInTheFileList", { value: alt ?? uiText("tasks:attachment") })}</span>
+                  ),
+                  a: ({ href, children }) => {
+                    let linked: string | undefined;
+                    try {
+                      const url = new URL(
+                        href ?? "",
+                        `https://skill.local/${file.path}`,
+                      );
+                      if (url.origin === "https://skill.local")
+                        linked = decodeURIComponent(
+                          url.pathname.slice(1),
+                        );
+                    } catch {
+                      /* display plain text */
+                    }
+                    if (linked && files.some((f) => f.path === linked))
+                      return (
+                        <button
+                          className="text-primary underline"
+                          onClick={() => chooseFile(linked!)}
+                        >
+                          {children}
+                        </button>
+                      );
+                    return href && /^https?:\/\//i.test(href) ? (
+                      <a
+                        className="text-primary underline"
+                        href={href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {children}
+                      </a>
+                    ) : (
+                      <span>{children}</span>
+                    );
+                  },
+                }}
+              >
+                {file.path.toLowerCase().endsWith(".md")
+                  ? file.content.replace(
+                      /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/,
+                      "",
+                    )
+                  : "```\n" + file.content + "\n```"}
+              </Markdown>
+            </article>
+          )}
+        </div>
+        {source && <footer className="knowledge-reader-footnote">
+          <span>
+            {file.encoding === "utf-8"
+              ? uiText("tasks:valueCharactersUtf8", { value: file.content.length.toLocaleString(formatLocale()) })
+              : uiText("tasks:binaryAttachments")}
+          </span>
+          <span>
+            {skill.source_metadata?.commit
+              ? uiText("tasks:sourceSubmittedByValue", { value: skill.source_metadata.commit.slice(0, 12) }) : null}
+          </span>
+        </footer>}
+      </section>
+    </div>
   );
 }
 
@@ -346,7 +347,9 @@ export function SkillFilesEditor({
   onChange,
   disabled,
   run,
+  showCategory = true,
 }: {
+  showCategory?: boolean;
   skill: Skill;
   onChange: (change: Partial<Skill>) => void;
   disabled: boolean;
@@ -359,7 +362,7 @@ export function SkillFilesEditor({
     file = files.find((f) => f.path === active);
   return (
     <div className="space-y-3">
-      <label className="block text-xs">{uiText("tasks:skillCategories")}<StudioSelect
+      {showCategory && <label className="block text-xs">{uiText("tasks:skillCategories")}<StudioSelect
           className={`${field} mt-2`}
           value={skill.category ?? "general"}
           onValueChange={(selectedValue) =>
@@ -372,7 +375,7 @@ export function SkillFilesEditor({
             </option>
           ))}
         </StudioSelect>
-      </label>
+      </label>}
       <div className="flex justify-between gap-2 text-sm">
         <span>{uiText("tasks:supportingFilesLength40", { length: files.length })}</span>
         <label className="cursor-pointer text-primary">{uiText("tasks:addFile")}<input

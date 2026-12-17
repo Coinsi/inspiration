@@ -1,6 +1,7 @@
 """One page query. No packages, covers, private drafts or user records in lists."""
 
 import hashlib
+import uuid
 from types import SimpleNamespace
 
 from sqlalchemy import String, and_, case, cast, func, or_, select, tuple_
@@ -12,6 +13,12 @@ from app.models.creative import Collection as C
 from app.models.creative import Edition as E
 from app.models.creative import Resource as R
 from app.models.identity import User
+from app.modules.creative.catalog_v1 import CATALOG
+
+# The bundled illustrations belong to the original catalog, not to future uploads.
+_ILLUSTRATED = {
+    uuid.uuid5(uuid.NAMESPACE_URL, "inspiration/creative/v1/" + item[1]) for item in CATALOG
+}
 
 
 def missing():
@@ -66,6 +73,7 @@ def describe(row, actor_id, *, detail=False, moderator=False, share=False):
         "description": edition.description,
         "category": edition.category,
         "official": resource.official,
+        "illustrated": edition.revision == 1 and resource.id in _ILLUSTRATED,
         "featured": resource.featured,
         "owned": owner,
         "author": author,
@@ -87,6 +95,8 @@ def describe(row, actor_id, *, detail=False, moderator=False, share=False):
         result.update(
             pending=resource.pending, submitted_at=resource.submitted_at, review=resource.review
         )
+    if moderator and resource.official:
+        result["latest"] = resource.revision
     if owner:
         result.update(linked=resource.linked, latest=resource.revision, archived=resource.archived)
     if detail:
@@ -128,7 +138,9 @@ def listing(
     current = case((own, R.revision), else_=func.coalesce(C.saved, R.published))
     order = (E.created_at.desc(),)
     if moderation:
-        if moderation == "pending":
+        if moderation == "official":
+            query = query.where(R.official, E.revision == R.revision)
+        elif moderation == "pending":
             query = query.where(E.revision == R.pending)
             order = (R.submitted_at.asc(),)
         else:
@@ -198,7 +210,7 @@ def fetch(db, actor, ident=None, revision=None, *, token=None, moderator=False):
     else:
         query = query.where(R.id == ident, E.revision == revision)
         if moderator:
-            query = query.where(or_(E.revision == R.pending, E.revision == R.published))
+            query = query.where(or_(R.official, E.revision == R.pending, E.revision == R.published))
         else:
             query = query.where(visible(actor.id))
     if not (row := db.execute(query).one_or_none()):

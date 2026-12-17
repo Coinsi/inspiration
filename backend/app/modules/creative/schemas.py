@@ -133,6 +133,12 @@ class Publish(Version):
     request_key: uuid.UUID
 
 
+class OfficialRelease(Version):
+    action: Literal["publish_official"] = "publish_official"
+    request_key: uuid.UUID
+    expected_at: AwareDatetime | None
+
+
 class Review(Version):
     action: Literal["approve", "reject", "remove", "feature", "unfeature"]
     request_key: uuid.UUID

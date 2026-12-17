@@ -1,4 +1,11 @@
 {
+  "files": "Files",
+  "versions": "Versions",
+  "noCandidates": "No candidates yet",
+  "goToEditor": "Open editor",
+  "allPins": "Show all {{n}} items",
+  "pinRevision": "Revision {{n}} · {{date}}",
+  "cuts": "Edits",
   "playVideo": "Play video",
   "viewImage": "View image",
   "allMedia": "View all",

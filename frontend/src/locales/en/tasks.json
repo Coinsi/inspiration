@@ -1,4 +1,5 @@
 {
+  "requiredField": "This field is required",
   "latestIdentityApplies": "Search uses the latest decision. Earlier assessments are kept here.",
   "missingFields": "Required fields · {{fields}}",
   "refreshedAt": "Updated at {{time}}",
@@ -265,7 +266,7 @@
   "newerRevisions": "Newer revisions",
   "nextResult": "Next result",
   "noAliasesYet": "No aliases yet",
-  "noAssistantTaskRecordsYet": "No assistant task records yet.",
+  "noAssistantTaskRecordsYet": "No tasks yet",
   "noEventLogForThisOlderTask": "No event log for this older task.",
   "noEvidenceFoundForTheCurrentFilterRecordThe": "No evidence found for the current filter. Record the actual observation, or switch to the pending verification state.",
   "noMatchingFilesFound": "No matching files found",

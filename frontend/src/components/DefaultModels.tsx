@@ -76,11 +76,9 @@ const groups = [
 
 export function DefaultModels({
   projectId,
-  connect,
   services,
 }: {
   projectId: string;
-  connect: () => void;
   services: () => void;
 }) {
   const { t: uiText } = useI18n();
@@ -188,16 +186,17 @@ export function DefaultModels({
         })),
     ),
   ];
-  const error = models.error || channels.error;
+  const platform = projectId === "platform";
+  const inheritedModels = (shared.data || []).filter(m =>
+    m.enabled && m.config.scope === "platform" && !m.config.hidden_from_catalog);
+  const empty = !choices.length && !inheritedModels.length;
+  const sharedError = !platform && shared.error;
+  const error = models.error || channels.error || (empty && sharedError);
   return (
-    <section className="default-models">
-      <header className="model-settings-heading">
-        <div>
-          <h2>{uiText(projectId === "platform" ? "models:globalDefaultModel" : "models:defaultModelModelchannels")}</h2>
-        </div>
-        <Button variant="outline" onClick={services}>{uiText("models:managementServices")}<ArrowRight size={14} />
-        </Button>
-      </header>
+    <section className="default-models" aria-label={uiText(platform ? "models:globalDefaultModel" : "models:defaultModelModelchannels")}>
+      {!empty && <header className="flex justify-end">
+        <Button variant="outline" onClick={services}>{uiText("models:managementServices")}<ArrowRight size={14}/></Button>
+      </header>}
       {(notice || choose.error || clearDefault.error) && (
         <p
           className="model-settings-notice"
@@ -205,6 +204,14 @@ export function DefaultModels({
         >
           {choose.error?.message || clearDefault.error?.message || notice}
         </p>
+      )}
+      {!error && sharedError && (
+        <div className="model-settings-notice" role="alert">
+          {sharedError.message}
+          <Button variant="ghost" onClick={() => void shared.refetch()}>
+            {uiText("models:refresh")}
+          </Button>
+        </div>
       )}
       {error ? (
         <div className="model-settings-empty" role="alert">
@@ -214,24 +221,28 @@ export function DefaultModels({
             onClick={() => {
               void models.refetch();
               void channels.refetch();
+              if (!platform) void shared.refetch();
             }}
           >{uiText("models:refresh")}</Button>
         </div>
-      ) : models.isPending || channels.isPending ? (
+      ) : models.isPending || channels.isPending || (empty && !platform && shared.isPending) ? (
         <p role="status">{uiText("models:readingTheModel")}</p>
+      ) : empty ? (
+        <div className="model-settings-empty">
+          <p>{uiText("models:noDefaultModelConfigured")}</p>
+          <Button onClick={services}>{uiText("models:addModelService")}<ArrowRight size={15}/></Button>
+        </div>
       ) : (
         groups.map((group) => {
           const items = choices.filter((m) => m.modality === group.type);
-          const inherited = (shared.data || []).filter(
+          const inherited = inheritedModels.filter(
             (m) =>
-              m.enabled &&
-              m.config.scope === "platform" &&
-              !m.config.hidden_from_catalog &&
               (m.config.modality || (m.kind === "llm" ? "text" : "image")) ===
                 group.type,
           );
           const platformDefault =
             inherited.find((m) => m.config.is_default) || inherited[0];
+          if (!items.length && !platformDefault) return null;
           const Icon = group.icon;
           return (
             <section
@@ -339,15 +350,9 @@ export function DefaultModels({
                 </div>
               ) : (
                 <div className="default-model-empty">
-                  <p>
-                    {platformDefault
-                      ? uiText("models:platformModelUsedValue", { value: platformDefault.display_name || platformDefault.provider_name })
-                      : uiText("models:serviceMissing")}
-                  </p>
-                  <button onClick={connect}>
-                    {platformDefault ? uiText("models:configurationProjectSpecificModel") : uiText("models:addModelService")}
-                    <ArrowRight size={13} />
-                  </button>
+                  {platformDefault && <p>{uiText("models:platformModelUsedValue", {
+                    value: platformDefault.display_name || platformDefault.provider_name,
+                  })}</p>}
                 </div>
               )}
             </section>

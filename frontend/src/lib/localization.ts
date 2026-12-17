@@ -46,9 +46,7 @@ export function formatList(items: string[], locale: Lang = currentLanguage()) {
 }
 const loading = new Map<Lang, Promise<void>>();
 let latest = 0;
-export async function selectLanguage(value: string) {
-  const locale = resolveLanguage(value);
-  const version = ++latest;
+export async function loadLanguage(locale: Lang) {
   if (!bundles[locale]) {
     let request = loading.get(locale);
     if (!request) {
@@ -60,6 +58,12 @@ export async function selectLanguage(value: string) {
     }
     await request;
   }
+}
+
+export async function selectLanguage(value: string) {
+  const locale = resolveLanguage(value);
+  const version = ++latest;
+  await loadLanguage(locale);
   if (version === latest && locale !== currentLanguage()) await i18n.changeLanguage(locale);
 }
 export function message(key: string, values?: Record<string, unknown>): string {

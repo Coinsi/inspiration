@@ -484,13 +484,7 @@ export default function Billing() {
                   ? uiText("billing:myMemberships")
                   : uiText("billing:orderHistory")}
             </h1>
-            <p>
-              {section === "purchase"
-                ? uiText("billing:chooseWhatYouNeedPayForEachTermSeparately")
-                : section === "memberships"
-                  ? uiText("billing:viewMembershipTermsAllowancesAndPermanentPoints")
-                  : uiText("billing:trackPaymentsRefundsAndPointsActivity")}
-            </p>
+            {section === "purchase" && <p>{uiText("billing:chooseWhatYouNeedPayForEachTermSeparately")}</p>}
           </div>
           <Button variant="outline" onClick={() => void refresh()}>
             <RefreshCw size={15} />
@@ -1092,9 +1086,8 @@ function ProjectUsage({ projectId, userId, locale, onSelect }: {
       {projects.error && <BillingError error={projects.error} retry={() => void projects.refetch()} locale={locale} />}
       {overview.error && <BillingError error={overview.error} retry={() => void overview.refetch()} locale={locale} />}
       {projectId && overview.isLoading && <p role="status">{uiText("billing:loadingProjectUsage", { lng: locale })}</p>}
-      {!projectId && !projects.isPending && !projects.error && <p className="billing-muted">
-        {projects.data?.length ? (uiText("billing:selectAProjectToSeeItsLimitAndYours", { lng: locale }))
-          : (uiText("billing:projectUsageAppearsHereAfterYouJoinAProject", { lng: locale }))}
+      {!projectId && projects.data?.length === 0 && <p className="billing-muted">
+        {uiText("billing:projectUsageAppearsHereAfterYouJoinAProject", { lng: locale })}
       </p>}
       {overview.data && (
         <>

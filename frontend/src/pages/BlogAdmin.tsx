@@ -8,6 +8,7 @@ import {
   ArrowLeft,
   ArrowUpRight,
   BookOpen,
+  CircleHelp,
   Eye,
   ImagePlus,
   Plus,
@@ -23,6 +24,7 @@ import { ArticleBody } from "@/components/website/ArticleBody";
 import { SiteMedia } from "@/components/website/SiteMedia";
 import {
   articleDate,
+  BlogCover,
   categories, categoryLabel,
   type ArticleContent,
 } from "@/components/website/BlogShared";
@@ -217,6 +219,8 @@ function Editor({ id }: { id: string }) {
     [draft, setDraft] = useState<ArticleContent>(blank),
     [slug, setSlug] = useState("");
   const [edition, setEdition] = useState<Lang>(defaultLanguage);
+  const [formatHelp, setFormatHelp] = useState(false);
+  const slugInput = useRef<HTMLInputElement>(null);
   const content = { ...draft, ...draft.translations?.[edition] };
   function setContent(next: ArticleContent) {
     if (edition === defaultLanguage) setDraft(next);
@@ -296,6 +300,12 @@ function Editor({ id }: { id: string }) {
       navigate(target);
   }
   async function save() {
+    if (!post && slug.trim() && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug.trim())) {
+      setPreview(false);
+      setError(uiText("administration:slugInvalid"));
+      requestAnimationFrame(() => slugInput.current?.focus());
+      return;
+    }
     await run(async () => {
       const next = post
         ? await api.put<Post>(`/admin/blog/${post.id}`, {
@@ -426,10 +436,10 @@ function Editor({ id }: { id: string }) {
         )}
       </AdminHeader>
       <div className="website-admin-bar">
-        <label>{uiText("core:contentLanguage")} <select value={edition} disabled={busy}
-          onChange={e => setEdition(e.target.value as Lang)}>
+        <label className="flex items-center gap-2">{uiText("core:contentLanguage")} <StudioSelect aria-label={uiText("core:contentLanguage")} value={edition} disabled={busy}
+          onValueChange={value => setEdition(value as Lang)}>
           {Object.entries(languages).map(([code, info]) => <option key={code} value={code}>{info.name}</option>)}
-        </select></label>
+        </StudioSelect></label>
         <div>
           <span className={dirty ? "website-state dirty" : "website-state"} role="status">
             {dirty
@@ -438,7 +448,6 @@ function Editor({ id }: { id: string }) {
                 ? uiText("administration:onlineVersionHasBeenRetained")
                 : uiText("administration:draft")}
           </span>
-          <small>{uiText("administration:afterTheContentIsSavedItNeedsToBe")}</small>
         </div>
         <div>
           <Button
@@ -518,8 +527,24 @@ function Editor({ id }: { id: string }) {
                 disabled={readonly}
                 onClick={() => insert("[", "](https://example.com)")}
               >{uiText("administration:link")}</button>
+              <button type="button" onClick={() => setFormatHelp(true)} aria-label={uiText("administration:formatHelp")}
+                title={uiText("administration:formatHelp")}><CircleHelp size={16}/></button>
               <span>{content.body.length.toLocaleString(formatLocale())}{uiText("administration:character")}</span>
             </div>
+            <Modal open={formatHelp} title={uiText("administration:formatHelp")} width={440} onClose={() => setFormatHelp(false)}>
+              <dl className="blog-format-help">
+                {[
+                  [uiText("common:title"), "## " + uiText("common:title")],
+                  [uiText("administration:bolded"), "**" + uiText("administration:bolded") + "**"],
+                  [uiText("administration:blockquote"), "> " + uiText("administration:blockquote")],
+                  [uiText("assets.viewList"), "- " + uiText("assets.viewList")],
+                  [uiText("administration:link"), "[" + uiText("administration:link") + "](https://example.com)"],
+                  [uiText("administration:tableExample"), "| A | B |\n| --- | --- |\n| 1 | 2 |"],
+                ].map(([label, example]) => <div key={label}>
+                  <dt>{label}</dt><dd><code>{example}</code></dd>
+                </div>)}
+              </dl>
+            </Modal>
             <label className="sr-only" htmlFor="article-body">{uiText("administration:articleBody")}</label>
             <textarea
               ref={bodyRef}
@@ -558,6 +583,7 @@ function Editor({ id }: { id: string }) {
                 />
               </label>
               <label className="website-field">{uiText("administration:articleUrl")}<input
+                  ref={slugInput}
                   aria-label={uiText("administration:articleUrl")}
                   value={slug}
                   maxLength={120}
@@ -567,7 +593,7 @@ function Editor({ id }: { id: string }) {
                   onChange={(e) => setSlug(e.target.value)}
                 />
               </label>
-              <p className="blog-editor-tip">{uiText("administration:useLowercaseLettersNumbersAndHyphensTheSlugIs")}</p>
+              {!post && <p className="blog-editor-tip">{uiText("administration:useLowercaseLettersNumbersAndHyphensTheSlugIs")}</p>}
             </section>
             <section>
               <h2>{uiText("administration:articleCover")}</h2>
@@ -582,9 +608,8 @@ function Editor({ id }: { id: string }) {
                   >{uiText("administration:removeCover")}</button>
                 </div>
               ) : (
-                <div className="blog-cover-placeholder">
-                  <ImagePlus size={26} strokeWidth={1} />
-                  <span>{uiText("administration:itCanBeReleasedEvenWithoutACover")}<br />{uiText("administration:weWillUseAUnifiedNotationForIllustrations")}</span>
+                <div className="blog-default-cover" role="img" aria-label={uiText("administration:defaultArticleCover")}>
+                  <BlogCover article={{...content, title: content.title || uiText("common:title")}} preview/>
                 </div>
               )}
               <Button
@@ -668,7 +693,7 @@ function Editor({ id }: { id: string }) {
                   setPicker(false);
                 }}
               >
-                <ImagePlus size={20} />
+                {a.thumbnail ? <img className="blog-picker-thumb" src={a.thumbnail} alt=""/> : <ImagePlus size={20}/>}
                 <span>
                   <strong>{a.name}</strong>
                   <small>{(a.bytes / 1024 / 1024).toFixed(2)} MB</small>

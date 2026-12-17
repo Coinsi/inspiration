@@ -93,7 +93,7 @@ function ScriptLibrary() {
           </Button>
         </div>
       </header>
-      <div className="writing-library-toolbar">
+      {!!scripts.data?.length && <div className="writing-library-toolbar">
         <SearchField
           label={uiText("writing:searchScript")}
           placeholder={uiText("writing:searchForTheScriptNameOrNumber")}
@@ -114,7 +114,7 @@ function ScriptLibrary() {
             ? uiText("writing:filteredScripts", { visible: visible.length, count: scripts.data.length })
             : ""}
         </span>
-      </div>
+      </div>}
       {scripts.isPending ? (
         <div className="writing-empty" role="status">{uiText("writing:loadingScreenplay")}</div>
       ) : scripts.isError ? (
@@ -179,12 +179,9 @@ function ScriptLibrary() {
         <div className="writing-empty">
           <FileText size={36} strokeWidth={1} />
           <h2>{query ? uiText("writing:noMatchingScriptFound") : uiText("writing:yourFirstSceneStartingFromHere")}</h2>
-          <Button
-            variant="outline"
-            onClick={() => (query ? setQuery("") : setNameDialog("new"))}
-          >
-            {query ? uiText("writing:clearSearchScripts") : tr("scripts.new")}
-          </Button>
+          {query && <Button variant="outline" onClick={() => setQuery("")}>
+            {uiText("writing:clearSearchScripts")}
+          </Button>}
         </div>
       )}
     </div>

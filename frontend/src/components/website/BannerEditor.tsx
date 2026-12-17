@@ -1,42 +1,96 @@
-import { useI18n } from "@/lib/i18n";
+import { useEffect, useRef, useState } from "react";
+import { EyeOff, GripVertical, Plus, Trash2, Undo2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { HomeField, MediaField, Reorder, Thumbnail, type EditProps } from "./HomeFields";
+import { move, word } from "./siteEditing";
+import type { SiteBanner } from "./types";
 
-import { Input } from "@/components/ui/input";
-import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
-import type { ReactNode } from "react";
-import type { SiteBanner, SiteContent } from "./types";
-
-export function BannerEditor({ content, edit, busy, mediaField }: {
-  content: SiteContent; edit: (next: SiteContent) => void; busy: boolean;
-  mediaField: (id: string | null, change: (id: string | null) => void, label: string) => ReactNode;
-}) {
-  const { t: uiText } = useI18n();
-  const banners = content.banners ?? [];
-  function update(id: string, change: Partial<SiteBanner>) {
-    edit({ ...content, banners: banners.map(b => b.id === id ? { ...b, ...change } : b) });
+export function BannerEditor(props: EditProps) {
+  const {content:c, edit, selection, select, issue, assets}=props;
+  const banners=c.banners??[];
+  const index=Math.max(0,banners.findIndex(b=>b.id===selection.key));
+  const banner=banners[index];
+  const [removed,setRemoved]=useState<{item:SiteBanner;index:number}>();
+  const [target,setTarget]=useState<number>();
+  const list=useRef<HTMLDivElement>(null);
+  const drag=useRef<string>("");
+  const choose=(key?:string)=>select({group:"banners",key});
+  const position=(i:number)=>word("bannerIndex",{index:i+1});
+  const art=(i:number)=><span className={"home-default-art portal-scene-"+(i%3)}/>;
+  function update(change:Partial<SiteBanner>){
+    edit({banners:banners.map(b=>b===banner?{...b,...change}:b)});
   }
-  return <section className="website-editor-card">
-    <h2>{uiText("website:homeActivitySlider")}</h2>
-    <p className="website-editor-hint">{uiText("website:upTo12ImagesAreAllowedItIsRecommended")}</p>
-    <label className="website-field"><span><input type="checkbox" checked={content.banner_autoplay ?? true} disabled={busy}
-      onChange={e => edit({ ...content, banner_autoplay: e.target.checked })} />{uiText("website:automaticSlidingRoll")}</span></label>
-    <label className="website-field">{uiText("website:switchIntervalSeconds")}<Input unstyled type="number" min={3} max={30} value={content.banner_interval ?? 6} disabled={busy}
-      onChange={e => edit({ ...content, banner_interval: Math.min(30, Math.max(3, Number(e.target.value) || 6)) })} /></label>
-    {banners.map((b, i) => <div key={b.id} className="website-feature-editor">
-      <div className="website-order-row"><strong>{uiText("website:slideshowValue", { value: i + 1 })}</strong>
-        <label><input type="checkbox" checked={b.enabled} disabled={busy} onChange={e => update(b.id, { enabled: e.target.checked })} />{uiText("website:display")}</label>
-        {[-1, 1].map(d => <button key={d} disabled={busy || i + d < 0 || i + d >= banners.length} aria-label={uiText("website:valueBannerValue2", { value: d < 0 ? uiText("website:up") : uiText("website:moveDown"), value2: i + 1 })} onClick={() => {
-          const next = [...banners]; [next[i], next[i + d]] = [next[i + d], next[i]]; edit({ ...content, banners: next });
-        }}>{d < 0 ? <ArrowUp size={16} /> : <ArrowDown size={16} />}</button>)}
-        <button disabled={busy} aria-label={uiText("website:deleteCarouselImageValue", { value: i + 1 })} onClick={() => edit({ ...content, banners: banners.filter(x => x.id !== b.id) })}><Trash2 size={16} /></button>
+  function reorder(id:string,to:number) {
+    const from=banners.findIndex(b=>b.id===id);
+    if (from<0) return;
+    edit({banners:move(banners,from,to)});choose(id);
+  }
+  function add(){
+    const id=crypto.randomUUID();
+    edit({banners:[...banners,{id,title:word("newSlide",{lng:props.lang}),description:"",media_id:null,href:"",enabled:true}]});
+    choose(id);
+    requestAnimationFrame(()=>{const el=document.getElementById("home-field-banner-title") as HTMLInputElement; el?.focus(); el?.select();});
+  }
+  function remove(){
+    setRemoved({item:banner,index});
+    const next=banners.filter(b=>b!==banner);
+    edit({banners:next}); choose(next[Math.min(index,next.length-1)]?.id);
+  }
+  function undo(){
+    if(!removed || banners.length>=12) return;
+    const next=[...banners];
+    next.splice(removed.index,0,removed.item);
+    edit({banners:next});choose(removed.item.id);
+    setRemoved(undefined);
+  }
+  useEffect(()=>{
+    const el=list.current;
+    const active=el?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if(!el || !active) return;
+    if(active.offsetTop<el.scrollTop) el.scrollTop=active.offsetTop;
+    else if(active.offsetTop+active.offsetHeight>el.scrollTop+el.clientHeight)
+      el.scrollTop=active.offsetTop+active.offsetHeight-el.clientHeight;
+  },[banner?.id,index]);
+  const auto=c.banner_autoplay??true;
+  return <>
+    <div className="home-row">
+      <span className="home-quiet">16:9 · {banners.length} / 12</span>
+      <Button variant="outline" size="sm" onClick={add} disabled={banners.length>=12}><Plus size={15}/>{word("addSlide")}</Button>
+    </div>
+    {removed && banners.length<12 && <div className="home-row home-undo" role="status">
+      <span>{word("removed",{title:removed.item.title||position(removed.index)})}</span>
+      <Button size="sm" variant="ghost" onClick={undo}><Undo2 size={15}/>{word("undo")}</Button>
+    </div>}
+    {!!banners.length && <div className="home-slide-list" ref={list}>
+      {banners.map((b,i)=><button type="button" key={b.id} aria-pressed={index===i} data-target={target===i||undefined}
+        title={b.title} aria-label={position(i)+" · "+b.title} onClick={()=>choose(b.id)} draggable
+        onDragStart={e=>{drag.current=b.id;e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",b.id);}}
+        onDragOver={e=>{if(drag.current){e.preventDefault();setTarget(i);}}}
+        onDrop={e=>{e.preventDefault();reorder(drag.current,i);drag.current="";setTarget(undefined);}}
+        onDragEnd={()=>{drag.current="";setTarget(undefined);}}>
+        <GripVertical size={14}/>
+        <Thumbnail asset={b.media_id?assets[b.media_id]:undefined} fallback={art(i)}/>
+        <span className="truncate">{i+1} · {b.title||position(i)}</span>
+        {!b.enabled ? <EyeOff size={14}/> : i===banners.findIndex(x=>x.enabled) && <small>{word("first")}</small>}
+      </button>)}
+    </div>}
+    {banner && <div className="home-form-group">
+      <div className="home-row">
+        <label className="home-check"><input type="checkbox" checked={banner.enabled} onChange={e=>update({enabled:e.target.checked})}/>{word("visible")}</label>
+        <Reorder index={index} count={banners.length} move={to=>reorder(banner.id,to)} title={position(index)}/>
+        <Button className="home-delete" size="icon" variant="ghost" aria-label={word("deleteSlide",{index:index+1})} title={word("deleteSlide",{index:index+1})} onClick={remove}><Trash2 size={15}/></Button>
       </div>
-      <label className="website-field">{uiText("common:title")}<input maxLength={100} value={b.title} disabled={busy} onChange={e => update(b.id, { title: e.target.value })} /></label>
-      <label className="website-field">{uiText("common:description")}<input maxLength={200} value={b.description} disabled={busy} onChange={e => update(b.id, { description: e.target.value })} /></label>
-      <label className="website-field">{uiText("website:jumpLink")}<input maxLength={1000} placeholder={uiText("website:blogOrHttps")} value={b.href} disabled={busy} onChange={e => update(b.id, { href: e.target.value })} /></label>
-      {mediaField(b.media_id, id => update(b.id, { media_id: id }), uiText("website:slideshowImageVideoValue", { value: i + 1 }))}
-    </div>)}
-    {!banners.length && <p className="website-editor-hint">{uiText("website:ifThereAreNoSlidesThisAreaWillBe")}</p>}
-    <button className="website-order-row" disabled={busy || banners.length >= 12} onClick={() => edit({ ...content, banners: [...banners, {
-      id: crypto.randomUUID(), title: uiText("website:theNewCreativeInitiative"), description: "", media_id: null, href: "", enabled: true,
-    }] })}><Plus size={17} />{uiText("website:addCarouselImagesLength12", { length: banners.length })}</button>
-  </section>;
+      <HomeField title={word("title")} field="banner-title" issue={issue} value={banner.title} update={title=>update({title})} max={100} required/>
+      <HomeField title={word("description")} field="banner-description" issue={issue} value={banner.description} update={description=>update({description})} max={200} rows={2}/>
+      <HomeField title={word("link")} field="banner-href" issue={issue} value={banner.href} update={href=>update({href})} max={1000} placeholder={word("linkExample")}/>
+      <MediaField id={banner.media_id} update={media_id=>update({media_id})} picker={props} fallback={art(index)} title={word("visual")}/>
+    </div>}
+    {banners.length>1 && <div className="home-form-group">
+      <label className="home-check"><input type="checkbox" checked={auto} onChange={e=>edit({banner_autoplay:e.target.checked})}/>{word("autoplay")}</label>
+      {auto && <label className="home-range">{word("interval")}
+        <input type="range" id="home-field-interval" min={3} max={30} step={1} value={c.banner_interval??6} onChange={e=>edit({banner_interval:Number(e.target.value)})}/>
+        <output>{word("seconds",{count:c.banner_interval??6})}</output>
+      </label>}
+    </div>}
+  </>;
 }

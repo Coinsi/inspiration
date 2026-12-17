@@ -1,4 +1,5 @@
 {
+  "processingUnavailable": "Processing is unavailable. You can still import media. Contact an administrator to enable processing.",
   "noGeneratedResults": "No generated media yet",
   "importCaptions": "Import subtitles from media",
   "prepareIndex": "Select a video to index",

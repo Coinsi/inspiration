@@ -84,7 +84,7 @@ try {
   await page.goto(
     `${base}/projects/${process.env.LIVE_PROJECT}/works/${process.env.LIVE_WORK}`,
   );
-  await page.getByRole("button", { name: "工程内容", exact: true }).click();
+  await page.getByRole("button", { name: "工程文件", exact: true }).click();
   await page.getByRole("button", { name: "新建工程文档", exact: true }).click();
   await page.getByLabel("文档名称", { exact: true }).fill("真实片头画布");
   await page.getByRole("button", { name: "创建文档候选", exact: true }).click();
@@ -101,6 +101,7 @@ try {
     .click();
   await page.getByText("工程内容修改", { exact: true }).waitFor();
   await page.reload();
+  await page.getByRole("button", { name: "版本管理", exact: true }).click();
   await page.getByRole("button", { name: "已采用内容", exact: true }).click();
   await page.getByText("真实片头画布", { exact: true }).waitFor();
   await page
@@ -113,7 +114,8 @@ try {
   await adopted.waitFor();
   await adopted.evaluate((image) => image.decode());
   await page.screenshot({ path: `${output}/adopted.png`, fullPage: true });
-  await page.getByRole("button", { name: "工程内容", exact: true }).click();
+  await page.getByRole("button", { name: "工程文件", exact: true }).click();
+  await page.locator(".work-archive summary").click();
   const downloadEvent = page.waitForEvent("download");
   await page
     .getByRole("button", { name: "导出工程引用包", exact: true })
@@ -123,7 +125,7 @@ try {
   await page.getByRole("button", { name: "导出完整归档", exact: true }).click();
   await page.getByLabel("工程归档任务").waitFor();
   await page.reload();
-  await page.getByRole("button", { name: "工程内容", exact: true }).click();
+  await page.getByRole("button", { name: "工程文件", exact: true }).click();
   await page
     .getByRole("button", { name: "下载归档", exact: true })
     .waitFor({ timeout: 30000 });
@@ -140,13 +142,13 @@ try {
   await page.goto(
     `${base}/projects/${process.env.LIVE_PROJECT}/works/${process.env.LIVE_IMPORT_WORK}`,
   );
-  await page.getByRole("button", { name: "工程内容", exact: true }).click();
+  await page.getByRole("button", { name: "工程文件", exact: true }).click();
   await page
     .getByLabel("选择工程包", { exact: true })
     .setInputFiles(`${output}/export.zip`);
   await page.getByRole("alert").waitFor();
   await page.reload();
-  await page.getByRole("button", { name: "工程内容", exact: true }).click();
+  await page.getByRole("button", { name: "工程文件", exact: true }).click();
   const chooserEvent = page.waitForEvent("filechooser");
   await page
     .getByRole("button", { name: "选择原文件续传", exact: true })

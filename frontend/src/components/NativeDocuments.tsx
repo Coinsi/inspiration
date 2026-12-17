@@ -123,9 +123,7 @@ export function NativeDocuments({
         ["audio.document", "composition.document"].includes(doc.kind)));
   const content = supported ? draft || detail.data?.payload : undefined;
   return (
-    <section className="space-y-4 rounded-2xl border p-5">
-      <h3 className="font-medium">{uiText("interface:engineeringDocumentation")}</h3>
-      <p className="text-sm text-muted-foreground">{uiText("interface:theEditableStructureIsSavedHereGeneratePreviewsFor")}</p>
+    <section className="space-y-4">
       <div className="flex flex-wrap gap-3">
         <SelectField
           label={uiText("interface:editDocument")}
