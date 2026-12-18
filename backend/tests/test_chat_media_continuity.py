@@ -3,6 +3,7 @@
 
 import json
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import select
@@ -16,7 +17,7 @@ from app.models.material import GeneratedMaterialState
 from app.models.storage import Blob
 from app.modules.conversation.service import history_snapshot
 from app.modules.generation import jobs
-from app.modules.harness import kernel, runtime, service
+from app.modules.harness import chat_media, kernel, runtime, service
 from tests.test_agent_authoring import Author
 from tests.test_agent_media_plan import batch, load
 from tests.test_agent_plan_quotes import approve
@@ -268,6 +269,35 @@ def test_optional_preview_failure_keeps_the_reference(studio, monkeypatch, failu
     assert seen["packet"]["chat_media"][-1]["input"]["generation_id"] == second["id"]
     with author.sessions() as db:
         assert db.get(ProductionRun, author.run_id).status == "succeeded"
+
+
+def test_planning_inputs_only_supplement_pins_with_new_selected_images():
+    def pin(kind="generation"):
+        return {"kind": kind, "id": str(uuid.uuid4()), "required": True,
+                "expected_blob_hash": "a" * 64}
+
+    whole, new, stale, private, optional = pin(), pin(), pin(), pin("attachment"), pin()
+    optional["required"] = False
+    crop = {**whole, "region": {"x": 0, "y": 0, "width": 24, "height": 24}}
+    pins = [whole, new, stale, private, optional]
+    run = SimpleNamespace(conversation_id="chat", context={
+        "conversation_request": {}, "references": pins,
+        "current_attachments": [
+            {"source_type": ref["kind"], "kind": "image", "id": ref["id"],
+             "blob_hash": "b" * 64 if ref is stale else ref["expected_blob_hash"]}
+            for ref in pins
+        ],
+    })
+    task = SimpleNamespace(
+        parent_id=None, kind="agent", key="coordinator",
+        specification={"references": [crop], "contract": {"references": [crop]}},
+    )
+    assert chat_media.planning_inputs(run, task) == ([new, crop], True)
+    task.specification["contract"]["references"] = [whole]
+    assert chat_media.planning_inputs(run, task) == ([crop], False)
+    task.specification["contract"]["references"] = [crop]
+    task.parent_id = uuid.uuid4()
+    assert chat_media.planning_inputs(run, task) == ([crop], False)
 
 
 def test_unrelated_answer_does_not_carry_automatic_visual_input(studio, monkeypatch):

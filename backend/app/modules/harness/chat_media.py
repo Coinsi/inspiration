@@ -39,6 +39,39 @@ def _key(ref):
     return ref["kind"], str(ref["id"])
 
 
+def planning_inputs(run, task):
+    """A reply may introduce a generated image, never widen a tool's grants."""
+    fixed = task.specification.get("references") or []
+    pins = run.context.get("references", [])
+    if not (
+        run.conversation_id and run.context.get("conversation_request") is not None
+        and not run.context.get("direct_request") and not run.context.get("side_for")
+        and not run.context.get("request", {}).get("plan")
+        and not task.parent_id and task.kind == "agent" and task.key == "coordinator"
+        and fixed == task.specification.get("contract", {}).get("references", [])
+    ):
+        return fixed or pins, False
+    if not fixed:
+        return pins, True
+    # This is just the planner's view. Existing task pins (including crops,
+    # time ranges and hashes) take precedence. Only a new, explicitly selected
+    # image with its own server-issued pin may supplement the initial set.
+    bound = {_key(r) for r in fixed}
+    selections = {
+        (str(item["id"]), item["blob_hash"])
+        for item in run.context.get("current_attachments", [])
+        if item.get("source_type") == "generation" and item.get("kind") == "image"
+        and item.get("id") and item.get("blob_hash")
+    }
+    added = [
+        ref for ref in pins if ref["kind"] == "generation" and ref.get("required")
+        and _key(ref) not in bound and not ref.get("region")
+        and ref.get("start_ms") is None and ref.get("end_ms") is None
+        and (str(ref["id"]), ref.get("expected_blob_hash")) in selections
+    ]
+    return [*added, *fixed], True
+
+
 def bindings(run, bundle):
     """Use the already batched and budgeted context. Never authorize by history alone."""
     available = {
@@ -46,6 +79,7 @@ def bindings(run, bundle):
         for item in bundle["references"]
         if (ref := item["reference"]).get("expected_blob_hash")
         and not ref.get("region") and ref.get("start_ms") is None
+        and ref.get("end_ms") is None
         and item.get("media_type") in {"image", "video", "audio"}
     }
     if not available:

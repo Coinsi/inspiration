@@ -175,22 +175,6 @@ def tool_context(run, grants=None, *, task=None):
     )
 
 
-def live_chat_inputs(run, task):
-    """Only the built-in chat coordinator follows subsequent user selections."""
-    return bool(
-        run.conversation_id and run.context.get("conversation_request") is not None
-        and not run.context.get("direct_request") and not run.context.get("side_for")
-        and not run.context.get("request", {}).get("plan")
-        and task and not task.parent_id and task.kind == "agent" and task.key == "coordinator"
-    )
-
-
-def task_references(run, task):
-    if task and not live_chat_inputs(run, task) and task.specification.get("references"):
-        return task.specification["references"]
-    return run.context.get("references", [])
-
-
 def task_context(run, task):
     """Use identical grants and chat pins during execution and delayed approval."""
     scope = task.specification.get("scope") if task else None
@@ -198,11 +182,12 @@ def task_context(run, task):
     if run.conversation_id and run.context.get("current_attachments"):
         from app.modules.harness.attachment_context import current_references
 
+        selected = task.specification.get("references") if task else None
         # Restrict sharing to complete, current-turn files explicitly available
         # in this task. A range, crop, history entry or raw hash grants nothing.
         pins = current_references(
             run.context["current_attachments"],
-            available=task_references(run, task),
+            available=selected or run.context.get("references", []),
         )
         context.input_context["shareable_attachments"] = {
             ref["id"]: ref["expected_blob_hash"] for ref in pins

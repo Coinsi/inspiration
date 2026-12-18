@@ -198,9 +198,9 @@ def prepare(db, ticket, *, reserve_text=False):
         )
         if compile_generation else None
     )
-    from app.modules.harness.plan_contracts import live_chat_inputs, task_references
+    from app.modules.harness import chat_media
 
-    refs = task_references(run, task)
+    refs, optional_chat_media = chat_media.planning_inputs(run, task)
     if generation_packet:
         refs = [c["reference"] for c in generation_packet["reference_candidates"]]
     elif generation_context.enabled(run, task) and task.state.get("generation_brief"):
@@ -243,7 +243,7 @@ def prepare(db, ticket, *, reserve_text=False):
         references=refs,
         facts=scoped_facts,
         history=run.context.get("history", []),
-        optional_chat_media=live_chat_inputs(run, task),
+        optional_chat_media=optional_chat_media,
         budget={"max_history_messages": 24 if (
             run.context.get("profile") == "extended"
             or (run.context.get("profile") == "auto" and (
@@ -493,8 +493,6 @@ def prepare(db, ticket, *, reserve_text=False):
             _park_for_model(db, ticket, locked)
             return None
         run.context = {**run.context, **binding}
-    from app.modules.harness import chat_media
-
     previews = []
     if (run.conversation_id and task.key == "coordinator" and task.kind == "agent"
             and not task.parent_id and not run.context.get("side_for")

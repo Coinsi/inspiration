@@ -61,6 +61,7 @@ def _sources(db, ctx, refs):
                 Generation.target_type,
                 Generation.target_id,
                 Generation.output_type,
+                GeneratedMaterialState.deleted_at.label("trashed_at"),
                 Blob,
             )
             .outerjoin(Blob, Blob.hash == Generation.output_blob_hash)
@@ -71,7 +72,6 @@ def _sources(db, ctx, refs):
                 Generation.id.in_(generations),
                 Generation.project_id == ctx.project.id,
                 Generation.output_blob_hash.is_not(None),
-                GeneratedMaterialState.deleted_at.is_(None),
             )
         )
         rows = db.execute(query.execution_options(populate_existing=True)).all()
@@ -138,6 +138,8 @@ def _resolve(db, ctx, reference, *, sources=None):
         row, valid, blob = source
         if not valid:
             raise NotFound(msg("generation.theTargetDoesNotExist"))
+        if row.trashed_at is not None:
+            raise Conflict(msg("generation.restoreThisAssetFromTheTrashFirst"))
         name, typ = "生成结果", getattr(row.output_type, "value", row.output_type)
         meta = {}
     elif ref.kind == "attachment":
