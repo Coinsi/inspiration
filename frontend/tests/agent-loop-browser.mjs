@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { storyDrafts } from "./story-draft-fixture.mjs";
 import { shotReview } from "./shot-decision-fixture.mjs";
 import { assemblyReview, timelineReview } from "./timeline-decision-fixture.mjs";
-import { startChatFixture } from "./chat-fixture.mjs";
+import { assistantDefaults, signedInUser, startChatFixture } from "./chat-fixture.mjs";
 
 const { browser, out, url, close } = await startChatFixture("../test-results/agent-chat/browser");
 const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
@@ -97,6 +97,8 @@ await page.route("**/api/v1/**", async route => {
   if (path === "/blobs/" + "c".repeat(64)) {
     return route.fulfill({ contentType: "video/mp4", body: await readFile(resolve("public/media/home-reference-updream.mp4")) });
   }
+  if (path === "/api/v1/me") return ok(signedInUser);
+  if (path === "/assistant-settings") return ok(assistantDefaults);
   if (path === "/providers") return ok([{ provider_name: "writer", kind: "llm", enabled: true, config: { is_default: true, model: "writer", label: "创作模型" } }]);
   if (path === "/works") return ok([]);
   if (path === "/workbench/references" || path === "/attachments") return ok({ items: [], has_more: false });
@@ -186,7 +188,8 @@ try {
   assert.deepEqual(changes.map(x => [x.action, x.expected_revision]), [["save", undefined], ["save", 1], ["forget", 2]]);
   assert.equal(new Set(changes.map(x => x.request_key)).size, 3);
   await action("收起项目文件").click();
-  await action("助手设置").click();
+  await page.locator(".conversation-add-menu > button").click();
+  await page.locator(".conversation-agent-trigger").click();
   await page.getByText("标准流程", { exact: true }).click();
   await page.getByRole("option", { name: "长流程" }).click();
   await page.getByLabel("使用创作记忆").uncheck();
@@ -196,7 +199,8 @@ try {
   await composer.fill("继续整理镜头节奏。");
   await composer.press("Enter");
   await page.waitForFunction(() => document.querySelector(".conversation-compose textarea")?.value === "");
-  assert.deepEqual(sends[0].agent_options, { profile: "extended", use_memory: false, allow_sandbox: true });
+  assert.deepEqual(sends[0].assistant_revision, [0, 0]);
+  assert.deepEqual(sends[0].agent_options, { ...assistantDefaults.effective, profile: "extended", use_memory: false, allow_sandbox: true });
   assert.deepEqual(sends[0].project_files, [{ kind: "scene", id: "scene", expected_updated_at: updated_at }]);
   const pending = { ...production, run_id: "review", status: "needs_attention", reviews: [sandbox], saved_resources: [],
     skills: [{ id: "timing", name: "镜头节奏", revision: 3 }], scope: [], model_provider: "writer",
@@ -245,7 +249,7 @@ try {
   await composer.fill("改成每段 3 秒，再请我确认。");
   await composer.press("Enter");
   await page.waitForFunction(() => document.querySelector(".conversation-compose textarea")?.value === "");
-  assert.deepEqual(sends[3].production, { run_id: "review", expected_revision: 7, expected_event_sequence: 22, action: "respond" });
+  assert.deepEqual(sends[3].production, { run_id: "review", expected_revision: 7, expected_event_sequence: 22, action: "interact" });
   assert.equal(sends[3].model_provider, null);
   assert.deepEqual(sends[3].scope, []);
   assert.deepEqual(sends[3].skills, []);

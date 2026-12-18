@@ -9,6 +9,7 @@ import {
   AlertCircle,
   Check,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Circle,
   Clock3,
@@ -111,6 +112,7 @@ export type ProductionRun = {
     tasks?: { key: string; goal: string; role?: string; tool?: string; arguments?: Record<string, unknown> }[];
   };
   tasks: Task[];
+  questions?: ChatRun["questions"];
   error?: { code?: string; message?: string };
   result?: { message?: string };
 };
@@ -244,7 +246,7 @@ const labels: Record<string, string> = {
   get running() { return uiText("workbench:inProgressProductiontask"); },
   get paused() { return uiText("workbench:paused"); },
   get succeeded() { return uiText("workbench:completed"); },
-  get failed() { return uiText("workbench:needsAttention"); },
+  get failed() { return uiText("workbench:taskIssue.failure"); },
   get canceled() { return uiText("workbench:stopped"); },
   get needs_plan_approval() { return uiText("workbench:pleaseConfirmThePlan"); },
   get needs_attention() { return uiText("workbench:yourFeedbackIsNeeded"); },
@@ -289,14 +291,31 @@ export function productionBriefStatus(run: ProductionRun): { status: string; lab
   if (needsModelConfirmation(run)) return { status: "paused", label: uiText("workbench:modelPaused") };
   if (blockedByLimit(run)) return { status: "paused", label: uiText("workbench:usageLimitPaused") };
   if (run.status === "succeeded") return { status: run.status, label: uiText("workbench:executionRecord") };
-  if (run.status === "failed" && tasks.some(task => task.error?.code === "TECHNICAL_VALIDATION_FAILED"))
-    return { status: run.status, label: uiText("workbench:checkDetails") };
-  if (run.status === "needs_attention") {
-    if (tasks.some(task => ["failed", "uncertain"].includes(task.status)))
-      return { status: "needs_attention", label: uiText("workbench:theRunEncounteredAProblem") };
+  if (["failed", "needs_attention"].includes(run.status)) {
+    const failed = tasks.filter(task => ["failed", "uncertain"].includes(task.status));
+    if (failed.some(task => task.status === "uncertain"))
+      return { status: "uncertain", label: uiText("workbench:taskIssue.unknown") };
+    if (failed.length > 1)
+      return { status: "failed", label: uiText("workbench:taskIssue.several", {n:failed.length}) };
+    const cause = failed[0]?.error;
+    const code = cause?.code ?? run.error?.code;
+    if (code === "TECHNICAL_VALIDATION_FAILED")
+      return { status: "failed", label: uiText("workbench:taskIssue.validation") };
+    if (code === "QUOTA_EXCEEDED")
+      return { status: "failed", label: uiText("workbench:taskIssue.quota") };
+    if (cause?.recovery === "resume_receipt")
+      return { status: "failed", label: uiText("workbench:taskIssue.delivery") };
+    if (cause?.model_service)
+      return { status: "failed", label: uiText("workbench:taskIssue.model") };
+    if (failed.length || run.status === "failed")
+      return { status: "failed", label: uiText("workbench:taskIssue.failure") };
     if (tasks.some(task => ["waiting_review", "waiting_candidate"].includes(task.status)))
       return { status: "waiting_review", label: uiText("workbench:pleaseConfirmTheResult") };
-    return { status: "waiting_input", label: uiText("workbench:awaitingYourReply") };
+    if (tasks.some(task => task.status === "waiting_plan"))
+      return { status: "needs_plan_approval", label: uiText("workbench:awaitingConfirmation") };
+    if (run.questions?.length || tasks.some(task => task.status === "waiting_input"))
+      return { status: "waiting_input", label: uiText("workbench:awaitingYourReply") };
+    return { status: "needs_attention", label: uiText("workbench:taskIssue.failure") };
   }
   if (!["running", "queued"].includes(run.status))
     return { status: run.status, label: labels[run.status] || uiText("workbench:progressOfExecution") };
@@ -650,6 +669,12 @@ export function ProductionTask({
     : undefined;
   const statusCovered = hasMediaProgress && !nextRetry && ["running", "queued"].includes(run.status);
   const retryable = actionable.filter(task => task.status === "failed" && task.error?.retryable && task.error.recovery !== "resume_receipt");
+  const issue = ["failed", "uncertain", "needs_attention"].includes(brief.status);
+  const problem = actionable.find(task => task.status === "uncertain") ??
+    actionable.find(task => task.status === "failed" && task.error?.message);
+  const reason = issue ? problem?.error?.message || run.error?.message ||
+    (brief.status === "uncertain" ? uiText("workbench:taskIssue.unknownHelp") :
+      actionable.length > 1 ? "" : uiText("workbench:taskIssue.legacy")) : "";
   const body = <div className="production-detail-content">
       <header className="production-heading">
         <span className="production-status-icon">
@@ -657,7 +682,7 @@ export function ProductionTask({
         </span>
         <div>
           <strong>{clipRecheck ? uiText("workbench:clipAvailableForRecheck")
-            : labels[run.status] || uiText("workbench:productionTask")}</strong>
+            : issue ? brief.label : labels[run.status] || uiText("workbench:productionTask")}</strong>
           {!compact && <p>{run.goal}</p>}
         </div>
         <div className="production-controls">
@@ -749,6 +774,8 @@ export function ProductionTask({
         </div>
       )}
 
+      {compact && issue && reason && !problem?.error?.message && !run.error?.message &&
+        <p className="production-error" role="alert">{reason}</p>}
       {detailIntro}
       <ResourceSettings key={run.id + "/" + (stoppedBy(run) || "usage")} run={run} pending={update.isPending} onApply={limits=>{
         const request:ProductionRequest={request_key:crypto.randomUUID(),expected_revision:run.revision,action:"update_limits",task_ids:[],message:"",limits};
@@ -824,9 +851,7 @@ export function ProductionTask({
       {tasks.length > 0 && (
         <>
           <div className="production-progress" aria-live="polite">
-            <span>
-              {business.length > 1 && <>{uiText("workbench:completedProductiontask")}<b>{completed}</b>{uiText("workbench:lengthSteps", { length: business.length })}</>}
-            </span>
+            {business.length > 1 && <span>{uiText("workbench:completedProductiontask")}<b>{completed}</b>{uiText("workbench:lengthSteps", { length: business.length })}</span>}
             {running > 0 && <span>{uiText("workbench:runningStepsAreInProcess", { running })}</span>}
             {actionable.length > 0 && (
               <span className="production-attention">{uiText("workbench:lengthItemsNeedAttention", { length: actionable.length })}</span>
@@ -839,6 +864,7 @@ export function ProductionTask({
             >
               {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
               {expanded ? uiText("workbench:hideSteps") : uiText("workbench:viewSteps")}
+              {compact && tasks.length > 1 && business.length <= 1 && <span>({tasks.length})</span>}
             </button>
           </div>
           {!expanded && nextRetry && (
@@ -968,7 +994,7 @@ export function ProductionTask({
                       {task.error.detail?.reason === "insufficient_personal_credits" ? uiText("workbench:additionalPoints") : uiText("workbench:viewCreditsAndQuotas")}
                     </a>
                   )}
-                  {run.status !== "canceled" && (
+                  {!ended && (
                     <button
                       type="button"
                       disabled={update.isPending}
@@ -1090,13 +1116,13 @@ export function ProductionTask({
           {run.error.message}
         </p>
       )}
-      <footer className="production-footer">
+      {(!ended || run.status === "canceled") && <footer className="production-footer">
         {["paused", "canceled"].includes(run.status) && <span>
           {run.status === "paused"
             ? uiText("workbench:theSubsequentStepsHaveBeenStoppedTheSubmittedGeneration")
             : uiText("workbench:productionHasBeenHaltedTheGeneratedContentThatHas")}
         </span>}
-        {run.status !== "canceled" && !form && (
+        {!ended && !form && (
           <button
             type="button"
             className="production-text-button"
@@ -1105,7 +1131,7 @@ export function ProductionTask({
           >
             <Pencil size={14} />{uiText("workbench:supplementaryGuidance")}</button>
         )}
-      </footer>
+      </footer>}
   </div>;
   return (
     <section
@@ -1114,16 +1140,18 @@ export function ProductionTask({
       data-status={run.status}
       aria-busy={update.isPending}
     >
-      {compact && (!statusCovered || actionable.length > 0) && run.status !== "succeeded" && <div className="production-brief" data-stage={brief.status}>
-        <button type="button" className="production-brief-toggle" aria-expanded={detailsOpen}
-          onClick={() => onDetailsChange?.(true)}>
+      {compact && (!statusCovered || actionable.length > 0) && run.status !== "succeeded" && <div className="production-brief" data-stage={brief.status} data-issue={issue || undefined}>
+        <button type="button" className="production-brief-toggle" aria-haspopup="dialog" aria-expanded={detailsOpen}
+          aria-label={actionable.some(task => task.error?.code === "TECHNICAL_VALIDATION_FAILED") ? uiText("workbench:checkDetails") : undefined}
+          title={detailTitle} onClick={() => onDetailsChange?.(true)}>
           {brief.status === "running" ? <span className="craft-pulse" aria-hidden /> : <StatusIcon status={brief.status} />}
           <span>{brief.label}</span>
           {business.length > 1 && ["running", "queued"].includes(run.status) && <small>{completed}/{business.length}</small>}
           {startedAt && !nextRetry && ["running", "queued"].includes(run.status) &&
             <RequestTime progress={{ started_at: startedAt, updated_at: null }} />}
-          <ChevronDown size={13} className={detailsOpen ? "production-chevron-open" : ""} />
+          <ChevronRight size={14} aria-hidden="true"/>
         </button>
+        {!detailsOpen && issue && reason && reason !== brief.label && <p className="production-brief-note" role="alert">{reason}</p>}
         {run.status === "paused" && <button type="button" className="production-brief-action" disabled={update.isPending}
           onClick={() => modelConfirmation || blockedByLimit(run) ? onDetailsChange?.(true) : send("resume")}>
           {modelConfirmation ? uiText("workbench:checkModel")
@@ -1140,14 +1168,14 @@ export function ProductionTask({
       {compact && !detailsOpen && nextRetry && (
         <p className="production-brief-note" role="status"><ModelRetryNotice retry={nextRetry} /></p>
       )}
-      {compact && !detailsOpen && actionable.length === 1 && !ended && actionable[0].error?.message && <p className="production-brief-note" role="alert">{actionable[0].error.message}</p>}
+      {compact && !issue && !detailsOpen && actionable.length === 1 && !ended && actionable[0].error?.message && <p className="production-brief-note" role="alert">{actionable[0].error.message}</p>}
       {compact && !detailsOpen && actionable.length === 1 && !ended && actionable[0].error?.retry_limit && (
         <p className="production-brief-note">{retryNotice(actionable[0].error)}</p>
       )}
       {compact && !detailsOpen && !useSnapshot && query.isError && <p className="production-brief-note" role="status">{uiText("workbench:progressUpdateInterrupted")}</p>}
       {compact && !detailsOpen && update.isError && <p className="production-brief-note" role="alert">{update.error?.message || uiText("workbench:actionFailed")}</p>}
-      {compact ? <Modal open={detailsOpen} title={detailTitle} onClose={() => onDetailsChange?.(false)}>
-        <div className="production-task">{body}</div>
+      {compact ? <Modal open={detailsOpen} width={700} title={detailTitle} onClose={() => onDetailsChange?.(false)}>
+        <div className="production-task production-inspector" data-status={brief.status}>{body}</div>
       </Modal> : body}
     </section>
   );

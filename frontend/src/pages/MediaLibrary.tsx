@@ -847,6 +847,10 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
               {v && previewUrl ? (
                 <LibraryMediaPreview
                   showRangeControls={using || Boolean(segment)}
+                  stage={{
+                    width: v.width, height: v.height, durationMs: v.duration_ms,
+                    poster: v.poster_hash ? blobUrl(projectId, v.poster_hash, "thumbnail") : undefined,
+                  }}
                   mediaType={kind}
                   key={v.id}
                   src={previewUrl}
@@ -880,9 +884,9 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
                 </div>
               )}
             </div>
-            <div className="library-preview-caption">
+            {isImage && <div className="library-preview-caption">
               <span>{uiText("library:previewFullFrame")}</span>
-              {isImage && previewUrl && (
+              {previewUrl && (
                 <Button
                   size="sm"
                   variant="ghost"
@@ -892,7 +896,7 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
                   {uiText("library:enlarge")}
                 </Button>
               )}
-            </div>
+            </div>}
           </section>
           <aside
             className="library-viewer-info"
@@ -1209,9 +1213,9 @@ export function LibraryDetailContent({ projectId, item, onUpload, onChange, segm
                 {uiText("library:reusedSourceNameVOrdinalThisProjectRetainsAFixed", { name: v.reuse_origin.name, ordinal: v.reuse_origin.ordinal })}
               </p>
             )}
-            <p className="text-xs text-muted-foreground">
+            {using && v?.proxy_hash && <p className="text-xs text-muted-foreground">
               {uiText("library:viewingALightweightPreviewReferencesPointToTheOriginalVersion")}
-            </p>
+            </p>}
             {segment?.match_type === "frame" &&
               segment.version_id === versionId && (
                 <p className="rounded-lg border bg-surface px-3 py-2 text-xs leading-6 text-muted-foreground">

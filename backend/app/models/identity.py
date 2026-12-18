@@ -49,6 +49,7 @@ class User(Base, TimestampMixin):
     auth_version: Mapped[int] = mapped_column(
         Integer, default=0, server_default="0", nullable=False
     )
+    assistant_defaults: Mapped[dict | None] = mapped_column(JSONB, deferred=True)
 
 
 class UserIdentity(Base, TimestampMixin):
@@ -90,6 +91,8 @@ class Membership(Base, TimestampMixin):
         UUID(as_uuid=True), ForeignKey("user.id", ondelete="CASCADE")
     )
     role: Mapped[Role] = mapped_column(String(16), nullable=False)
+    # Personal overrides are never part of the project document or member API.
+    assistant_overrides: Mapped[dict | None] = mapped_column(JSONB, deferred=True)
 
     __table_args__ = (UniqueConstraint("project_id", "user_id", name="uq_membership"),)
 

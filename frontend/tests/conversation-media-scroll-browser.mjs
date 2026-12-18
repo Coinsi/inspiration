@@ -1,5 +1,6 @@
 // Actual Workspace regression: delayed intrinsic media size must respect the reader's scroll intent.
 import assert from 'node:assert/strict';
+import { assistantDefaults, signedInUser } from './chat-fixture.mjs';
 import { build } from 'esbuild';
 import { createServer } from 'node:http';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
@@ -12,10 +13,12 @@ await writeFile(resolve(out,'production.css'),await readFile(resolve('dist/asset
 await build({stdin:{contents:`
 import React from 'react';import {createRoot} from 'react-dom/client';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';import {BrowserRouter} from 'react-router-dom';
-import {AuthProvider} from './src/lib/auth';import {I18nProvider} from './src/lib/i18n';
+import {AuthProvider, useAuth} from './src/lib/auth';import {I18nProvider} from './src/lib/i18n';
 import {ConversationWorkspace} from './src/components/workbench/ConversationWorkspace';
 const q=new QueryClient({defaultOptions:{queries:{retry:false}}});
-createRoot(document.getElementById('root')).render(<I18nProvider><QueryClientProvider client={q}><AuthProvider><BrowserRouter><ConversationWorkspace projectId="fixture"/></BrowserRouter></AuthProvider></QueryClientProvider></I18nProvider>);
+localStorage.setItem('inspiration_token','offline-fixture');
+function ReadyChat(){return useAuth().me ? <ConversationWorkspace projectId="fixture"/> : null;}
+createRoot(document.getElementById('root')).render(<I18nProvider><QueryClientProvider client={q}><AuthProvider><BrowserRouter><ReadyChat/></BrowserRouter></AuthProvider></QueryClientProvider></I18nProvider>);
 `,resolveDir:process.cwd(),loader:'tsx'},bundle:true,loader:{'.svg':'dataurl','.png':'dataurl'},outfile:resolve(out,'fixture.js'),format:'esm',jsx:'automatic',alias:{'@':resolve('src')},define:{'process.env.NODE_ENV':'"development"'}});
 await writeFile(resolve(out,'index.html'),'<!doctype html><html class="light"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/production.css"><link rel="stylesheet" href="/fixture.css"><style>body{margin:0}.conversation-workspace{height:100vh!important;min-height:0!important}#root{height:100vh}</style><div id="root"></div><script type="module" src="/fixture.js"></script></html>');
 const server=createServer(async(req,res)=>{const name=({'/fixture.js':'fixture.js','/fixture.css':'fixture.css','/production.css':'production.css'})[new URL(req.url,'http://fixture.local').pathname]||'index.html';res.setHeader('Content-Type',name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':'text/html');res.end(await readFile(resolve(out,name)));});
@@ -44,6 +47,9 @@ try{
   await page.route('**/api/v1/**',async route=>{
    const path=new URL(route.request().url()).pathname.replace('/api/v1/projects/fixture','');
    const ok=json=>route.fulfill({json});
+   if (path === '/api/v1/me') return ok(signedInUser);
+   if (path === '/assistant-settings') return ok(assistantDefaults);
+   if (path === '/conversations/chat/events') return route.fulfill({status:404});
    if(path==='/providers')return ok([{provider_name:'text',kind:'llm',enabled:true,config:{is_default:true,label:'文字模型',model:'text'}}]);
    if(path==='/works')return ok([]);
    if(path==='/conversations')return ok([currentConversation]);

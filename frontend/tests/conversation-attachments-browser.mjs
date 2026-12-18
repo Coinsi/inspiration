@@ -1,5 +1,6 @@
 // Production workspace components with deterministic API fixtures; no model requests.
 import assert from 'node:assert/strict';
+import { assistantDefaults, signedInUser } from './chat-fixture.mjs';
 import { build } from 'esbuild';
 import { createServer } from 'node:http';
 import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
@@ -13,10 +14,12 @@ await writeFile(resolve(out, 'production.css'), await readFile(resolve('dist/ass
 await build({ stdin: { contents: `
 import React from 'react'; import {createRoot} from 'react-dom/client';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query'; import {BrowserRouter} from 'react-router-dom';
-import {AuthProvider} from './src/lib/auth'; import {I18nProvider} from './src/lib/i18n';
+import {AuthProvider, useAuth} from './src/lib/auth'; import {I18nProvider} from './src/lib/i18n';
 import {ConversationWorkspace} from './src/components/workbench/ConversationWorkspace';
 const q=new QueryClient({defaultOptions:{queries:{retry:false}}});
-createRoot(document.getElementById('root')).render(<I18nProvider><QueryClientProvider client={q}><AuthProvider><BrowserRouter><ConversationWorkspace projectId="fixture"/></BrowserRouter></AuthProvider></QueryClientProvider></I18nProvider>);
+localStorage.setItem('inspiration_token','offline-fixture');
+function ReadyChat(){return useAuth().me ? <ConversationWorkspace projectId="fixture"/> : null;}
+createRoot(document.getElementById('root')).render(<I18nProvider><QueryClientProvider client={q}><AuthProvider><BrowserRouter><ReadyChat/></BrowserRouter></AuthProvider></QueryClientProvider></I18nProvider>);
 `, resolveDir: process.cwd(), loader: 'tsx' }, bundle: true, loader: { '.svg': 'dataurl', '.png': 'dataurl' }, outfile: resolve(out, 'fixture.js'), format: 'esm', jsx: 'automatic', alias: { '@': resolve('src') }, define: { 'process.env.NODE_ENV': '"development"' } });
 await writeFile(resolve(out, 'index.html'), '<!doctype html><html class="light"><meta charset="utf-8"><link rel="stylesheet" href="/production.css"><link rel="stylesheet" href="/fixture.css"><style>body{margin:0}.conversation-workspace{height:100vh!important;min-height:0!important}#root{height:100vh}</style><div id="root"></div><script type="module" src="/fixture.js"></script></html>');
 const server = createServer(async (req, res) => { const name = ({ '/fixture.js': 'fixture.js', '/fixture.css': 'fixture.css', '/production.css': 'production.css' })[req.url] || 'index.html'; res.setHeader('Content-Type', name.endsWith('.js') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : 'text/html'); res.end(await readFile(resolve(out, name))); });
@@ -40,6 +43,8 @@ try {
     const method = route.request().method();
     const data = method === 'POST' && !path.includes('/chunk') ? route.request().postDataJSON() : null;
     const ok = json => route.fulfill({ json });
+    if (path === '/api/v1/me') return ok(signedInUser);
+    if (path === '/assistant-settings') return ok(assistantDefaults);
     if (path === '/providers') return ok([{ provider_name: 'text-model', kind: 'llm', enabled: true, config: { is_default: true, label: '文字模型', model: 'text' } }, { provider_name: 'video-model', kind: 'generation', enabled: true, config: { modality: 'video', model: 'video' } }, { provider_name: 'speech-model', kind: 'generation', enabled: true, config: { modality: 'audio', model: 'Narrator', protocol: 'elevenlabs_speech' } }]);
     if (path === '/providers/speech-model/capabilities') return ok({ modalities: ['audio'], features: [], max_reference_images: 0, param_schema: {} });
     if (path.endsWith('/capabilities')) return ok({
@@ -75,8 +80,9 @@ try {
     if (path === '/attachments/uploads') { const a = { ...data, id: data.request_key, title: data.filename, filename: data.filename, kind: data.filename.endsWith('.mp3') ? 'audio' : data.filename.endsWith('.mp4') ? 'video' : 'image', status: 'uploading', uploaded_bytes: 0, chunk_size: 8 * 1024 * 1024, blob_hash: null, chunk_hashes: [] }; uploads.set(a.id, a); return ok(a); }
     if (path === '/attachments') return ok({ items: [...uploads.values()].filter(a => a.saved_at), has_more: false });
     if (path.startsWith('/attachments/')) { const a = uploads.get(path.split('/')[2]); if (path.endsWith('/chunk')) { if (failChunk) { failChunk = false; return route.fulfill({ status: 503, json: { error: { message: '网络暂时断开' } } }); } a.uploaded_bytes = a.size_bytes; return ok(a); } if (path.endsWith('/complete')) { a.status = 'ready'; a.blob_hash = mixedPictures.has(a.filename) ? a.filename : 'fixture-image'; return ok(a); } if (method === 'DELETE') { a.status = 'cancelled'; return route.fulfill({ status: 204 }); } if (deferLookup && method === 'GET') { deferLookup = false; await new Promise(resolve => { finishLookup = resolve; lookupStarted(); }); } return ok(a); }
+    if (path === '/blobs/narration.wav/waveform') return ok({status:'ready', peaks:[0,1,0]});
     if (path === '/blobs/narration.wav') {
-      const samples = 2400;
+      const samples = 8000;
       const wav = Buffer.alloc(44 + samples * 2);
       wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8);
       wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
@@ -270,10 +276,10 @@ try {
   await page.getByPlaceholder('输入要朗读的台词…').fill('一场春雨落下。');
   assert.equal(await page.locator('.conversation-attachment-card').count(), 0);
   await page.getByRole('button', { name: '发送消息' }).click();
-  const track = page.getByLabel('音轨试听', { exact: true });
-  await track.waitFor();
-  await page.waitForFunction(() => document.querySelector('audio[controls]')?.duration > 0);
-  await track.evaluate(audio => audio.play());
+  const track = page.locator('.conversation-media-result .media-audio');
+  await track.locator('.audio-toggle').click();
+  await page.waitForFunction(() => document.querySelector('.conversation-media-result audio')?.currentTime > 0);
+  assert.ok(await track.getByRole('slider').first().isVisible());
   assert.equal(sends.at(-1).media.provider, 'speech-model');
   assert.deepEqual(sends.at(-1).media.references, []);
   assert.deepEqual(sends.at(-1).attachments, []);

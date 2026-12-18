@@ -1,7 +1,7 @@
 // Local browser acceptance of keyboard, touch and drag paths. No model calls.
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
-import { startChatFixture } from "./chat-fixture.mjs";
+import { assistantDefaults, signedInUser, startChatFixture } from "./chat-fixture.mjs";
 
 const { browser, out, url, close } = await startChatFixture("../test-results/conversation-craft");
 const stamp = "2026-12-14T01:12:00Z";
@@ -41,6 +41,9 @@ async function check(width) {
     const req = route.request(), address = new URL(req.url()), q = address.searchParams;
     const path = address.pathname.replace("/api/v1/projects/fixture", "");
     const ok = json => route.fulfill({ json });
+    if (path === "/api/v1/me") return ok(signedInUser);
+    if (path === "/api/v1/creative") return ok({items:[],more:false});
+    if (path === "/assistant-settings") return ok(assistantDefaults);
     if (path === "/providers") return ok(models);
     if (path.endsWith("/capabilities")) {
       return ok(models.find(item => item.provider_name === path.split("/")[2]).catalog_capabilities);
@@ -119,8 +122,9 @@ async function check(width) {
     await page.locator(".craft-memory").getByText(/已记住/).waitFor();
     assert.equal(notes[0].source_message_id, "m1");
     if (!mobile) {
+      await page.locator(".conversation-add-menu > button").click();
       await page.locator(".conversation-agent-trigger").click();
-      const automatic = page.getByRole("checkbox", { name: "自动记住创作偏好" });
+      const automatic = page.getByRole("switch", { name: "自动记住明确的长期偏好" });
       assert.equal(await automatic.isChecked(), false);
       await automatic.check();
       await page.getByRole("button", { name: "完成", exact: true }).click();
@@ -194,7 +198,7 @@ async function check(width) {
     assert.equal(await pins.count(), 0);
     await box.fill("灯塔");
     await box.press("End");
-    if (!(await page.locator("[data-command-trigger]").isVisible())) await page.locator(".conversation-more").click();
+    await page.locator(".conversation-add-menu > button").click();
     await page.locator("[data-command-trigger]").click();
     const filter = chooser.locator("input");
     await filter.fill("蓝调");

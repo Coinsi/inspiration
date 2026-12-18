@@ -11,7 +11,7 @@ import uuid
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import case, func, or_, select, text, tuple_, update
+from sqlalchemy import and_, case, func, or_, select, text, tuple_, update
 
 from app.core.errors import Conflict, Forbidden, NotFound
 from app.core.localization import msg, render_labels
@@ -45,6 +45,9 @@ class Note(BaseModel):
 
 class Save(Note):
     action: Literal["save"]
+    aliases: list[Annotated[str, Field(min_length=2, max_length=32)]] | None = Field(
+        default=None, max_length=5, exclude_if=lambda value: value is None,
+    )
     request_key: uuid.UUID
     id: uuid.UUID | None = None
     expected_revision: int | None = Field(default=None, ge=1)
@@ -54,6 +57,11 @@ class Save(Note):
 
     @model_validator(mode="after")
     def paired(self):
+        if self.aliases and any(
+            SECRET.search(word) or not re.fullmatch(r"[\w· .-]{2,32}", word)
+            for word in self.aliases
+        ):
+            raise ValueError(render_labels(msg("memory.invalidTerms")))
         if (self.id is None) != (self.expected_revision is None):
             raise ValueError(render_labels(msg("memory.changed")))
         return self
@@ -67,7 +75,15 @@ class Forget(BaseModel):
     expected_revision: int = Field(ge=1)
 
 
-Mutation = Annotated[Save | Forget, Field(discriminator="action")]
+class Availability(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["pause", "resume"]
+    request_key: uuid.UUID
+    id: uuid.UUID
+    expected_revision: int = Field(ge=1)
+
+
+Mutation = Annotated[Save | Forget | Availability, Field(discriminator="action")]
 
 
 def _owned(ctx):
@@ -79,6 +95,10 @@ def _visible(ctx, work_id):
     if work_id:
         scope = or_(scope, Memory.work_id == work_id)
     return (*_owned(ctx), scope)
+
+
+def _active(ctx, work_id):
+    return (*_visible(ctx, work_id), Memory.retrieval["paused"].astext.is_distinct_from("true"))
 
 
 def capture_status(db, ctx, source_id):
@@ -112,26 +132,30 @@ def listing(db, ctx, work_id=None):
 
         get_work(db, ctx.project.id, work_id)
     query = (
-        select(Memory)
+        select(Memory, Conversation.id, ConversationMessage.ordinal)
+        .outerjoin(ConversationMessage, ConversationMessage.id == Memory.source_message_id)
+        .outerjoin(Conversation, and_(
+            Conversation.id == ConversationMessage.conversation_id,
+            Conversation.project_id == ctx.project.id,
+            Conversation.created_by == ctx.user.id,
+            Conversation.archived_at.is_(None),
+        ))
         .where(*_visible(ctx, work_id))
         .order_by(Memory.pinned.desc(), Memory.updated_at.desc(), Memory.id)
         .limit(MAX_NOTES)
     )
     return [
         {
-            key: getattr(row, key)
-            for key in (
-                "id",
-                "title",
-                "content",
-                "pinned",
-                "revision",
-                "updated_at",
-                "work_id",
-                "source_message_id",
-            )
+            **{key: getattr(row, key) for key in (
+                "id", "title", "content", "pinned", "revision", "updated_at",
+                "work_id", "source_message_id",
+            )},
+            "automatic": bool(row.capture_key),
+            "paused": bool((row.retrieval or {}).get("paused")),
+            "aliases": (row.retrieval or {}).get("aliases", []),
+            "source": {"conversation_id": chat_id, "ordinal": ordinal} if chat_id else None,
         }
-        for row in db.scalars(query)
+        for row, chat_id, ordinal in db.execute(query)
     ]
 
 
@@ -177,7 +201,7 @@ def lock_owner(db, ctx):
     )
 
 
-def mutate(db, ctx, data, *, capture_key=None):
+def mutate(db, ctx, data, *, capture_key=None, retrieval=None):
     require(ctx.role, "agent.run")
     fingerprint = hashlib.sha256(
         json.dumps(data.model_dump(mode="json"), sort_keys=True).encode()
@@ -204,8 +228,21 @@ def mutate(db, ctx, data, *, capture_key=None):
         row = Memory(id=uuid.uuid4(), project_id=ctx.project.id, created_by=ctx.user.id)
         revision = 1
     source_id = row.source_message_id
-    if isinstance(data, Save):
+    changed_text = isinstance(data, Save) and bool(data.id) and (
+        row.content != data.content or row.title != data.title or row.work_id != data.work_id
+    )
+    if isinstance(data, Availability):
+        row.retrieval = {**(row.retrieval or {}), "paused": data.action == "pause"}
+        row.revision = revision
+    elif isinstance(data, Save):
         _validate_save(db, ctx, data)
+        if retrieval is not None:
+            row.retrieval = retrieval
+        elif changed_text:
+            row.retrieval = {"paused": bool((row.retrieval or {}).get("paused"))}
+        if data.aliases is not None:
+            terms = list(dict.fromkeys(data.aliases))
+            row.retrieval = {**(row.retrieval or {}), "aliases": terms, "index": " ".join(terms)}
         row.title, row.content, row.pinned = data.title, data.content, data.pinned
         row.capture_key = capture_key if not data.pinned else None
         row.work_id, row.source_message_id, row.revision = (
@@ -216,14 +253,18 @@ def mutate(db, ctx, data, *, capture_key=None):
         db.add(row)
     else:
         db.delete(row)
-    if source_id and (isinstance(data, Forget) or data.source_message_id != source_id):
+    if source_id and (
+        data.action in {"forget", "pause"} or changed_text
+        or (isinstance(data, Save) and data.source_message_id != source_id)
+    ):
         # Preserve the transcript. Do not re-inject a deleted or superseded
         # preference through another conversation.
         db.execute(
             update(ConversationMessage)
             .where(ConversationMessage.id == source_id)
             .values(
-                context=ConversationMessage.context.concat({"exclude_recall": True}),
+                context=ConversationMessage.context.op("-")("memory_hint")
+                .op("-")("dialogue_decision").concat({"exclude_recall": True}),
                 recall_text=None,
             )
             .execution_options(synchronize_session=False)
@@ -276,8 +317,16 @@ def recall(db, ctx, run, goal, selected=(), *, sources=()):
     return _ranked(db, ctx, run.work_id, goal, selected=selected, sources=sources)
 
 
-def _ranked(db, ctx, work_id, query, *, selected=(), search=False, sources=(), probe=False):
-    value = func.lower(Memory.title + " " + Memory.content)
+def _ranked(
+    db, ctx, work_id, query, *, selected=(), search=False, sources=(), probe=False, related=(),
+    offset=0, page=False,
+):
+    # Only the original note may reach the prompt. Aliases broaden retrieval,
+    # including for media briefs, without sending a user's memory to another provider.
+    value = func.lower(
+        Memory.title + " " + Memory.content + " "
+        + func.coalesce(Memory.retrieval["index"].astext, "")
+    )
     needle = query[:8000].replace("\x00", " ").lower()
     terms = _terms(needle)
     if not search:
@@ -287,14 +336,23 @@ def _ranked(db, ctx, work_id, query, *, selected=(), search=False, sources=(), p
         }]
     matches = [func.strpos(value, term) > 0 for term in terms]
     phrases = [func.strpos(value, phrase) > 0 for phrase in _phrases(needle)]
+    expansions = [
+        func.strpos(value, phrase.lower()) > 0 for phrase in dict.fromkeys(related)
+        if phrase.strip() and "\x00" not in phrase
+    ]
     # An exact name late in a long brief outranks generic words repeated in
     # earlier notes. Restrict ownership and work before selecting any content.
     named = func.strpos(needle, func.lower(Memory.title)) > 0
     if len(needle) > 1:
         named = named & (func.length(Memory.title) > 1)
-    statement = select(Memory.id).where(*_visible(ctx, work_id))
+    statement = select(Memory.id).where(*_active(ctx, work_id))
     if search:
-        statement = statement.where(or_(named, *phrases, *matches))
+        if needle:
+            statement = statement.where(or_(named, *phrases, *matches, *expansions))
+        else:
+            # A deliberate browse is useful when there is no shared vocabulary.
+            # Pinned notes are already present in every enabled prompt.
+            statement = statement.where(Memory.pinned.is_(False))
     else:
         filters = [Memory.pinned, named, *phrases, *matches]
         if selected:
@@ -306,12 +364,12 @@ def _ranked(db, ctx, work_id, query, *, selected=(), search=False, sources=(), p
             return db.scalar(statement.limit(1)) is not None
         statement = statement.add_columns(
             Memory.revision, Memory.work_id, Memory.title, Memory.content,
-            Memory.pinned, Memory.source_message_id,
+            Memory.pinned, Memory.source_message_id, Memory.capture_key,
         ).order_by(Memory.pinned.desc())
         if selected:
             statement = statement.order_by(Memory.id.in_(selected).desc())
     statement = statement.order_by(named.desc())
-    for group in (phrases, matches):
+    for group in (phrases, expansions, matches):
         if group:
             score = sum((case((match, 1), else_=0) for match in group), start=0)
             statement = statement.order_by(score.desc())
@@ -319,7 +377,8 @@ def _ranked(db, ctx, work_id, query, *, selected=(), search=False, sources=(), p
         Memory.work_id.is_not(None).desc(), Memory.updated_at.desc(), Memory.id
     )
     if search:
-        return [{"id": str(key)} for key in db.scalars(statement.limit(MAX_RECALL - MAX_PINS))]
+        window = statement.offset(offset).limit(MAX_RECALL - MAX_PINS + int(page))
+        return [{"id": str(key)} for key in db.scalars(window)]
     statement = statement.limit(MAX_RECALL)
     return [
         {
@@ -329,6 +388,7 @@ def _ranked(db, ctx, work_id, query, *, selected=(), search=False, sources=(), p
             "title": row.title,
             "content": row.content,
             "pinned": row.pinned,
+            "automatic": bool(row.capture_key),
             "source_message_id": str(row.source_message_id) if row.source_message_id else None,
         }
         for row in db.execute(statement)
@@ -344,7 +404,7 @@ def current(db, ctx, run, versions):
     return db.scalar(
         select(func.count())
         .select_from(Memory)
-        .where(*_visible(ctx, run.work_id), tuple_(Memory.id, Memory.revision).in_(keys))
+        .where(*_active(ctx, run.work_id), tuple_(Memory.id, Memory.revision).in_(keys))
     ) == len(keys)
 
 
@@ -354,7 +414,11 @@ class Proposal(Note):
 
 class Search(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    query: str = Field(min_length=1, max_length=100)
+    query: str = Field(default="", max_length=100)
+    offset: int = Field(default=0, ge=0, lt=MAX_NOTES, exclude_if=lambda n: not n)
+    related: list[Annotated[str, Field(min_length=2, max_length=40)]] = Field(
+        default_factory=list, max_length=5, exclude_if=lambda items: not items,
+    )
 
 
 def _ensure_context(ctx, context):
@@ -386,9 +450,16 @@ def approve(db, ctx, context, args, proposal):
 
 def search(db, ctx, context, args):
     _ensure_context(ctx, context)
-    notes = _ranked(db, ctx, context.work_id, args.query, search=True)
+    notes = _ranked(
+        db, ctx, context.work_id, args.query or next(iter(args.related), ""), search=True,
+        related=args.related, offset=args.offset, page=True,
+    )
     # Use ids only in durable receipts. Hydrate fresh content for the next decision.
-    return {"matches": [note["id"] for note in notes]}
+    size = MAX_RECALL - MAX_PINS
+    result = {"matches": [note["id"] for note in notes[:size]]}
+    if len(notes) > size:
+        result["next_offset"] = args.offset + size
+    return result
 
 
 def register_tools():

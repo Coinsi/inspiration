@@ -294,6 +294,11 @@ class LibraryDraft(Strict):
 class QuotedPreference(Strict):
     quote: str = Field(min_length=5, max_length=240)
     replaces: uuid.UUID | None = None
+    subject: str = Field(default="", max_length=32)
+    attribute: str = Field(default="", max_length=32)
+    aliases: list[Annotated[str, Field(min_length=2, max_length=32)]] = Field(
+        default_factory=list, max_length=5,
+    )
 
 
 class QuotedDecision(Strict):

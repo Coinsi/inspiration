@@ -56,8 +56,6 @@ import {
   Archive,
   BookMarked,
   Files,
-  Settings2,
-  Globe2,
   AudioLines,
   ArrowUp,
   ArrowDown,
@@ -92,7 +90,8 @@ import { ConversationText } from "./ConversationText";
 import { api, ApiError, isAccessError, type ProviderConfig } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { usePersistentState } from "@/lib/usePersistentState";
-import { ConsentSettings, LiveProgress, RunBar, RunEvidence, hint, validConsent, type Followup } from "./Continuity";
+import { useAssistantPreferences, TurnPreferences } from "@/components/AssistantPreferences";
+import { ApprovalTrigger, ActiveApproval, ConsentSettings, LiveProgress, RunBar, RunEvidence, hint, validConsent, type Followup } from "./Continuity";
 import type { GenerationConsent } from "./ConversationRun";
 import { CreativeEditor } from "@/components/CreativeEditor";
 import { creativeDetail, creativeText, recordEditionUse, type Draft as CreativeDraft } from "@/lib/creative";
@@ -115,7 +114,7 @@ import { PersonalModelsDialog } from "./PersonalModelsDialog";
 import { ConversationTaskState } from "./ConversationTaskState";
 import { ProductionTask } from "./ProductionTask";
 import { ConversationLibrary, FileChips, projectDragType, type LibraryView } from "./ConversationLibrary";
-import { AssistantSettings, MemoryHint, type MemoryCapture } from "./ConversationMemory";
+import { MemoryReferences, MemoryHint, type MemoryCapture } from "./ConversationMemory";
 import { ConversationProgress, coversProgress, textComposerHint } from "./ConversationProgress";
 import {
   actionLabel, defaultAgentOptions, PlanDecision, RunReview, snapshot,
@@ -162,6 +161,7 @@ type Message = {
     selected_skills?: SkillUse[];
     applied_skills?: SkillUse[];
     memory_hint?: MemoryCapture;
+    memory_refs?: Record<string, number>;
     outputs?: MediaOutput[];
     attachments?: ConversationAttachment[];
     references?: ComposerReference[];
@@ -248,13 +248,12 @@ function OpenConversations({ projectId, scope, visible }: { projectId: string; s
     .map(item => tabs.open.find(tab => tab.id === item.tab.id) ?? item.tab);
   if (visible) sessions.push(tabs.current);
   const recent = useRecentConversations(projectId, scope, visible);
-  const [autoMemory, setAutoMemory] = usePersistentState(scope + ".autoMemory", false);
+  const preferences = useAssistantPreferences(projectId, visible);
   // One account/project preference across all open conversations, even while
   // background sessions stay mounted. Temporary consent stays with its draft.
   const [storedConsent,setStoredConsent] = usePersistentState<GenerationConsent|null>(scope + ".consent",null);
   useEffect(() => {
     const sync = (event: StorageEvent) => {
-      if (event.key === scope + ".autoMemory" || event.key === null) setAutoMemory(event.newValue === "true");
       if (event.key !== scope + ".consent" && event.key !== null) return;
       try {
         const next = event.newValue && JSON.parse(event.newValue);
@@ -263,7 +262,7 @@ function OpenConversations({ projectId, scope, visible }: { projectId: string; s
     };
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
-  }, [scope, setAutoMemory, setStoredConsent]);
+  }, [scope, setStoredConsent]);
   const local = new Set(working.map(item => item.tab.id));
   const background = visible ? tabs.open
     .filter(tab => !tab.draft && tab.id !== tabs.current.id && !local.has(tab.id))
@@ -276,16 +275,16 @@ function OpenConversations({ projectId, scope, visible }: { projectId: string; s
     projectId, scope, background, persisted, recent.dataUpdatedAt,
   );
   for (const { tab, status } of working) activity.set(tab.id, status);
-  return <>{sessions.map(tab => <ConversationSession key={tab.id} projectId={projectId} scope={scope}
-    autoMemory={autoMemory === true} setAutoMemory={setAutoMemory}
+  return <>{sessions.map(tab => <ConversationSession key={scope + "." + tab.id} projectId={projectId} scope={scope}
+    preferences={preferences}
     storedConsent={storedConsent} setStoredConsent={setStoredConsent}
     tab={tab} tabs={tabs} recent={recent} visible={visible && tab.id === tabs.current.id} activity={activity} keepWorking={keepWorking} />)}</>;
 }
 
-function ConversationSession({ projectId, scope, tab, tabs, recent, visible, activity, keepWorking, autoMemory, setAutoMemory,
+function ConversationSession({ projectId, scope, tab, tabs, recent, visible, activity, keepWorking, preferences,
   storedConsent, setStoredConsent }: {
   storedConsent: GenerationConsent | null; setStoredConsent: (value: GenerationConsent | null) => void;
-  autoMemory: boolean; setAutoMemory: (enabled: boolean) => void;
+  preferences: ReturnType<typeof useAssistantPreferences>;
   recent: ReturnType<typeof useRecentConversations>;
   projectId: string; scope: string; tab: ConversationTab; tabs: ConversationTabsState; visible: boolean;
   activity: ReadonlyMap<string, TabActivity>;
@@ -337,21 +336,35 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     `${scopeKey}.skills`,
     [],
   );
-  const [agentSettings, setAgentSettings] = usePersistentState<AgentOptions>(scopeKey + ".agent", defaultAgentOptions);
-  const [consentOpen, setConsentOpen] = useState(false);
+  const [overrides, setOverrides] = useState<Partial<AgentOptions>>({});
+  const [consentOpen, setConsentOpen] = useState<string | null>(null);
+  // Respect pre-sync choices only on this device and in their original scope.
+  const [legacy] = useState<Partial<AgentOptions>>(() => {
+    try {
+      const prior = JSON.parse(localStorage.getItem(scopeKey + ".agent") || "{}");
+      return {
+        ...(prior.profile === "extended" && {profile: "extended" as const}),
+        ...(prior.use_memory === false && {use_memory: false}),
+        ...(prior.use_history === false && {use_history: false}),
+        ...(prior.allow_web === true && {allow_web: true}),
+        ...(prior.allow_sandbox === true && {allow_sandbox: true}),
+        ...(localStorage.getItem(scope + ".autoMemory") === "true" && {auto_memory: true}),
+      };
+    } catch { return {}; }
+  });
   const [once,setOnce] = useState<GenerationConsent|null>(null);
   const consent = validConsent(once) ? once : validConsent(storedConsent) ? storedConsent : null;
   const [progressPanel, setProgressPanel] = useState<{id: string; inline: boolean} | null>(null);
   const [followAction,setFollowAction] = useState<Followup>("interact");
   const [saveDraft,setSaveDraft] = useState<Partial<CreativeDraft>>();
-  const agent: AgentOptions = {
-    ...agentSettings, auto_memory: (agentSettings.use_memory && autoMemory) || undefined,
-  };
-  function setAgent(value: AgentOptions) {
-    const { auto_memory, ...settings } = value;
-    setAgentSettings(settings);
-    if (agentSettings.use_memory && value.use_memory && !!auto_memory !== autoMemory) setAutoMemory(!!auto_memory);
-  }
+  const synced = preferences.data;
+  const baseOptions: AgentOptions = synced ? {
+    ...defaultAgentOptions, ...synced.effective,
+    ...(!synced.personal.revision && !synced.project.revision ? legacy : {}),
+  } : { ...defaultAgentOptions, use_memory: false, use_history: false };
+  const agent = { ...baseOptions, ...overrides };
+  if (!agent.use_memory) agent.auto_memory = false;
+  const custom = Object.keys(overrides).length > 0;
   const [files, setFiles] = usePersistentState<FileSelection[]>(scopeKey + ".files", []);
   const [library, setLibrary] = useState<LibraryView | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -864,7 +877,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       // retain the exact request and idempotency key for a safe manual retry.
       if (error instanceof ApiError && error.code === "VERSION_CONFLICT") {
         setPending(null);
-        await refresh();
+        await Promise.all([refresh(), preferences.refetch()]);
       }
     },
     mutationFn: async (text: string) => {
@@ -891,8 +904,12 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
         ...(mode !== "audio" && files.length ? {
           project_files: files.map(({ kind, id, expected_updated_at }) => ({ kind, id, expected_updated_at })),
         } : {}),
+        ...(!continuing && synced ? {
+          assistant_revision: [synced.personal.revision, synced.project.revision],
+        } : {}),
         ...(!continuing && mode === "text" &&
-          (agent.profile === "extended" || !agent.use_memory || agent.use_history === false || agent.auto_memory || agent.allow_sandbox || agent.allow_web) ? { agent_options: agent } : {}),
+          (custom || agent.profile !== "standard" || !agent.use_memory || agent.use_history === false || agent.auto_memory || agent.allow_sandbox || agent.allow_web)
+          ? { agent_options: agent } : {}),
         ...(!continuing && mode === "text" && consent ? {automation:consent} : {}),
         ...(mode !== "text" && (!agent.use_memory || agent.use_history === false) ? {
           agent_options: { ...defaultAgentOptions, use_memory: agent.use_memory, use_history: agent.use_history },
@@ -933,13 +950,12 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     onSuccess: async ({ id, data }) => {
       setSubmission(null);
       setFollowAction("interact");
-      if (mode === "text" && !continuing) setOnce(null);
+      if (mode === "text" && !continuing) { setOnce(null); setOverrides({}); }
       if (!selected) {
         const prefix = `${scope}.${id}`;
         for (const [key, value] of Object.entries({
           provider,
           mode: "text",
-          agent: agentSettings,
           files: mode === "audio" ? files : [],
           mediaModels: media.choices,
           mediaParameters: media.parameters,
@@ -1231,7 +1247,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       ? current : [...current, skill]),
   });
   const ready =
-    !overLimit && !busy && !commands.open && !(asking && ["interact","ask"].includes(followAction)) &&
+    !preferences.isLoading && !overLimit && !busy && !commands.open && !(asking && ["interact","ask"].includes(followAction)) &&
     list.isSuccess &&
     !blocked &&
     (!!draft.trim() || (mode === "text" && (attachments.items.length > 0 || media.refs.length > 0 || files.length > 0))) &&
@@ -1721,7 +1737,9 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             const mediaStage = m.context.media_progress;
             const mediaWaiting = !!mediaStage && ["queued", "generating", "materializing"].includes(mediaStage.phase)
               && ["queued", "running"].includes(m.status) && m.context.production?.is_current !== false;
-            const jobId = mediaStage?.job_id || (m.execution_kind === "generation" ? m.task_id : undefined);
+            const outputJobs = new Set(m.context.outputs?.map(o => o.job_id).filter(Boolean));
+            const jobId = mediaStage?.job_id || (m.execution_kind === "generation" ? m.task_id :
+              outputJobs.size === 1 ? [...outputJobs][0] : undefined);
             const taskId = jobId || (!production ? m.task_id : undefined);
             const taskHref = taskId ? `${root}/tasks?kind=${jobId ? "generation" : "agent"}&task=${taskId}&return=${encodeURIComponent(returnLink(m))}` : undefined;
             const detailsLabel = jobId || m.context.media || brief || mediaStage ? uiText("workbench:generateDetails") : uiText("workbench:taskDetails");
@@ -1730,11 +1748,12 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             const hasControls = !production && active.has(m.status);
             const detailsOpen = detailsId === m.id;
             const detailsContent = <>
-              {(brief || jobId) && <ConversationGenerationDetails projectId={projectId} jobId={jobId} brief={brief} />}
+              {(brief || jobId || !!m.context.outputs?.length) && <ConversationGenerationDetails projectId={projectId} jobId={jobId}
+                brief={brief} outputs={m.context.outputs} returnTo={returnLink(m)} taskHref={jobId ? taskHref : undefined} />}
               {!!m.progress.length && !currentRun && <ul className="space-y-1">
                 {m.progress.map(step => <li key={step.id}>{step.message || step.tool}</li>)}
               </ul>}
-              {taskHref && <Link className="inline-flex items-center gap-1 underline" to={taskHref}>{jobId ? uiText("workbench:viewGeneratedTask") : uiText("workbench:viewTaskRecords")}</Link>}
+              {taskHref && !jobId && <Link className="generation-task-link" to={taskHref}>{uiText("workbench:viewTaskRecords")}</Link>}
             </>;
             const standardReply = m.context.system_media_reply === true;
             const run = m.role === "assistant" ? m.context.production : undefined;
@@ -1827,6 +1846,8 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                       } />
                     </div>
                   )}
+                  {m.context.memory_refs && <MemoryReferences projectId={projectId} workId={workId}
+                    references={m.context.memory_refs} onOpen={() => setLibrary({mode:"memory"})}/>}
                   {m.context.memory_hint && m === lastUser && !detail.data?.archived && (
                     <MemoryHint key={m.id} hint={m.context.memory_hint} sourceId={m.id}
                       projectId={projectId} workId={workId} onOpen={() => setLibrary({ mode: "memory" })} />
@@ -1869,6 +1890,8 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                   {!!m.context.outputs?.length && <ConversationMediaResults
                     projectId={projectId}
                     outputs={m.context.outputs}
+                    taskHref={taskHref}
+                    onRecreate={canRestore && !blocked ? () => editRetry.mutate(m) : undefined}
                     steps={m.progress}
                     returnTo={returnLink(m)}
                     simulated={m.context.simulated === true}
@@ -1945,7 +1968,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                     retry={() => retryTurn.mutate(m)}
                     edit={() => editRetry.mutate(m)}
                   /> : null}
-                  {!currentRun && detailsOpen && <Modal open title={detailsLabel} onClose={() => setDetailsId(null)}>{detailsContent}</Modal>}
+                  {!currentRun && detailsOpen && <Modal open width={700} title={detailsLabel} onClose={() => setDetailsId(null)}>{detailsContent}</Modal>}
                   {!production && m.status === "needs_review" && m.task_id && <Button variant="outline" size="sm" onClick={() => setInspect(m.task_id!)}>{uiText("workbench:reviewChanges")}</Button>}
                   {!production && m.status === "paused" && m.id === latest?.id && !detail.data?.archived &&
                     <Button variant="outline" size="sm" disabled={control.isPending} onClick={() => control.mutate({ message: m, action: "resume" })}>{uiText("workbench:resume")}</Button>}
@@ -2110,9 +2133,24 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             <button aria-label={uiText("workbench:removeEditingSelection")} disabled={busy} onClick={() => setCutSelection(null)}><X size={12}/></button></span>}
           {composerNotice && <div className="conversation-composer-notice" role="status"><span>{composerNotice}</span>{composerUndo && <button type="button" onClick={undoComposer}><Undo2 size={13} />{uiText("workbench:undo")}</button>}<button type="button" aria-label={uiText("workbench:closePrompt")} onClick={() => { setComposerNotice(""); setComposerUndo(null); }}><X size={13} /></button></div>}
           {!progressPanel?.inline && progressView}
-          {mode==="text" && <RunBar run={activeText} consent={consent} disabled={busy || !!detail.data?.archived}
+          {!synced && preferences.isError && !activeText && <div className="conversation-composer-notice" role="status">
+            <span>{uiText("workbench:assistant.unavailable")}</span>
+            <button type="button" disabled={preferences.isFetching} onClick={() => void preferences.refetch()}>{uiText("common:retry")}</button>
+          </div>}
+          {mode === "text" && !activeText && custom && <div className="turn-override">
+            <button type="button" disabled={busy} onClick={() => setSettingsOpen(true)}>
+              {uiText("workbench:assistant.once")} · {Object.keys(overrides).map(key => {
+                if (key === "profile") return uiText(agent.profile === "extended" ? "workbench:settingsExtended" :
+                  agent.profile === "auto" ? "workbench:assistant.auto" : "workbench:settingsStd");
+                const label = ({allow_web:"continuity.web", use_memory:"libraryMemory", use_history:"memoryHistory",
+                  auto_memory:"memoryAutomatic", allow_sandbox:"settingsSandbox"} as Record<string, string>)[key];
+                return uiText("workbench:" + label) + " " + uiText(agent[key as keyof AgentOptions] ? "workbench:assistant.enabled" : "workbench:assistant.off");
+              }).join(" · ")}
+            </button>
+            <button type="button" aria-label={uiText("workbench:assistant.clear")} disabled={busy} onClick={() => setOverrides({})}><X size={14}/></button>
+          </div>}
+          {mode==="text" && <RunBar run={activeText} disabled={busy || !!detail.data?.archived}
             asking={asking} action={followAction} setAction={v=>{setFollowAction(v);focusComposer();}}
-            edit={()=>setSettingsOpen(true)}
             expanded={!!progressRun}
             progress={() => {
               // In a long thread the producer may be off screen. Keep the current
@@ -2121,7 +2159,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                 id: activeText.run_id, inline: atBottom && producer?.id === messages[messages.length - 1]?.id,
               });
             }}
-            revoke={()=>{if(activeText)decide({run:activeText,action:"revoke_automation"});else {setOnce(null);setStoredConsent(null);}}}/>}
+          />}
           <ComposerPrimitive.Input
             ref={input}
             minRows={2}
@@ -2172,7 +2210,19 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             aria-describedby={showLength ? lengthHintId : undefined}
             disabled={!!detail.data?.archived || draftLocked}
           />
-          <div className="conversation-compose-tools">
+          <div className="conversation-compose-tools" data-mode={mode}>
+            {mode !== "audio" && <div className="composer-quick-actions">
+              <ConversationAddMenu disabled={busy || !!detail.data?.archived}
+                onFiles={addLocalFiles} onLibrary={() => setAttachmentPickerOpen(true)}
+                onProjectFiles={() => setLibrary({ mode: "files" })}
+                onCommands={activeText ? undefined : () => { commands.toggle(); setMoreOpen(false); }}
+                onMemory={mode === "text" ? () => setLibrary({ mode: "memory" }) : undefined}
+                onSettings={mode === "text" && !activeText ? () => setSettingsOpen(true) : undefined}
+                onObjects={activeText ? undefined : () => setContextOpen(true)} />
+              {mode === "text" && <ApprovalTrigger run={activeText} consent={consent}
+                disabled={busy || !!detail.data?.archived} open={!!consentOpen}
+                onClick={() => setConsentOpen(activeText?.run_id || "next")}/>}
+            </div>}
             <div className="conversation-model-controls">
               <SelectField
                 label={uiText("workbench:creationMode")}
@@ -2223,44 +2273,9 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                   showReferences={false}
                 />
               )}
-              {mode === "text" && !activeText && <button type="button"
-                className="conversation-tool conversation-tool-plain continuity-web-tool"
-                aria-label={uiText("workbench:continuity.web")} aria-pressed={!!agent.allow_web}
-                title={uiText("workbench:continuity.webHint")} disabled={busy || !!detail.data?.archived}
-                onClick={() => {
-                  setAgent({...agent,allow_web:agent.allow_web ? undefined : true});
-                  setComposerNotice(agent.allow_web ? "" : uiText("workbench:continuity.webPrivacy"));
-                  setMoreOpen(false); focusComposer();
-                }}>
-                <Globe2 size={17}/><span>{uiText("workbench:continuity.web")}</span>
-              </button>}
-              {mode === "text" && <button type="button"
-                className="conversation-tool conversation-tool-plain conversation-agent-trigger"
-                aria-label={uiText("workbench:settingsTitle")} aria-expanded={settingsOpen}
-                title={uiText("workbench:settingsTitle")} disabled={busy || !!detail.data?.archived}
-                onClick={() => { setSettingsOpen(true); setMoreOpen(false); }}>
-                <Settings2 size={17} />
-                <span>{uiText((continuing || agent).profile === "extended" ? "workbench:settingsExtended" : "workbench:settingsTitle")}</span>
-              </button>}
-              {mode !== "audio" && <button
-                className="conversation-tool conversation-tool-plain"
-                type="button"
-                data-command-trigger="" aria-expanded={commands.open} aria-haspopup="listbox"
-                aria-label={uiText("workbench:commandSearch")}
-                disabled={busy || !!detail.data?.archived}
-                onClick={() => {
-                  commands.toggle();
-                  setMoreOpen(false);
-                }}
-                title={uiText("workbench:commandSearch")}
-              >
-                <Sparkles size={17} />
-                <span>{uiText("workbench:commandLabel")}</span>
-              </button>}
             </div>
             <div className="conversation-compose-actions">
-              {mode !== "audio" && <ConversationAddMenu disabled={busy || !!detail.data?.archived} onFiles={addLocalFiles} onLibrary={() => setAttachmentPickerOpen(true)} onObjects={activeText ? undefined : () => setContextOpen(true)} />}
-              <button type="button" ref={moreButton} className="conversation-tool conversation-more" aria-label={uiText("workbench:creationSettings")} aria-expanded={moreOpen} aria-controls="conversation-extra-controls" onClick={() => setMoreOpen(value => !value)}><MoreHorizontal size={18}/></button>
+              {mode !== "text" && <button type="button" ref={moreButton} className="conversation-tool conversation-more" aria-label={uiText("workbench:creationSettings")} aria-expanded={moreOpen} aria-controls="conversation-extra-controls" onClick={() => setMoreOpen(value => !value)}><MoreHorizontal size={18}/></button>}
               <div className="conversation-submit-controls">
                 <button
                   type="button"
@@ -2383,12 +2398,21 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
         files={files} skills={skills} references={media.refs} disabled={busy || !!detail.data?.archived}
         mediaFull={media.refs.length + attachments.items.length >= itemLimit} />}
       {saveDraft && <CreativeEditor initial={saveDraft} close={()=>setSaveDraft(undefined)}/>}
-      {consentOpen && <ConsentSettings value={consent} saved={!!storedConsent} close={()=>setConsentOpen(false)}
+      {consentOpen === "next" && !activeText && <ConsentSettings value={consent} saved={!!storedConsent} close={()=>setConsentOpen(null)}
         onChange={(value,keep)=>{setStoredConsent(keep?value:null);setOnce(keep?null:value);}}/>}
-      {settingsOpen && <AssistantSettings projectId={projectId} value={agent} onChange={setAgent} active={continuing}
-        consent={consent} editConsent={()=>{setSettingsOpen(false);setConsentOpen(true);}}
-        onClose={() => setSettingsOpen(false)}
-        onMemory={() => { setSettingsOpen(false); setLibrary({ mode: "memory" }); }} />}
+      {activeText && consentOpen === activeText.run_id && <ActiveApproval run={activeText} disabled={busy}
+        close={() => setConsentOpen(null)} revoke={() => {
+          setConsentOpen(null);
+          decide({run:activeText,action:"revoke_automation"});
+        }}/>}
+      {settingsOpen && !activeText && <TurnPreferences projectId={projectId} base={baseOptions} overrides={overrides}
+        close={() => setSettingsOpen(false)} apply={setOverrides}
+        personal={() => {
+          setSettingsOpen(false);
+          const next = new URLSearchParams(params);
+          next.set("account", "assistant");
+          setParams(next, { replace: true, preventScrollReset: true });
+        }}/>}
       <ConversationAttachmentPicker mode={mode} preferFrames={preferFrames} capabilities={mode === "text" ? undefined : media.capabilities} capabilitiesLoading={mode !== "text" && (providers.isPending || media.capabilitiesLoading)} capabilitiesError={mode === "text" ? null : media.capabilitiesError} onRetryCapabilities={media.retryCapabilities} projectId={projectId} open={attachmentPickerOpen} onClose={() => setAttachmentPickerOpen(false)} references={media.refs} uploads={attachments} pickReference={item => media.setRefs(current => current.some(value => value.id === item.id && value.source_type === item.source_type) ? current.filter(value => !(value.id === item.id && value.source_type === item.source_type)) : current.length + attachments.items.length < itemLimit ? [...current, item] : current)} />
       {contextOpen && (
         <ConversationObjectDialog

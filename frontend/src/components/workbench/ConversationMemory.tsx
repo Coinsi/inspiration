@@ -1,19 +1,20 @@
 import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookMarked, Check, Loader2, Pin, Plus, X } from "lucide-react";
+import { Link } from "react-router-dom";
+import { ArrowUpRight, BookMarked, Check, ChevronRight, Loader2, Pause, Pin, Play, Plus, Search, X } from "lucide-react";
 import { usePersistentState } from "@/lib/usePersistentState";
+import { useAuth } from "@/lib/auth";
 import { api, ApiError } from "@/lib/api";
 import { message as t } from "@/lib/localization";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Modal } from "@/components/ui/modal";
 import { SelectField } from "@/components/ui/select-field";
-import type { AgentOptions, ChatRun, GenerationConsent } from "./ConversationRun";
-import { allowance } from "./Continuity";
 
 export type MemorySource = { id: string; content: string };
 type Note = {
   title: string; content: string; id: string; revision: number; pinned: boolean;
+  automatic?: boolean; paused?: boolean; aliases?: string[];
+  source?: { conversation_id: string; ordinal: number } | null;
   work_id?: string | null; source_message_id?: string | null;
 };
 type Draft = Omit<Note, "id" | "revision"> & { id?: string; revision?: number };
@@ -24,15 +25,16 @@ export function MemoryHint({ projectId, hint, sourceId, workId, onOpen }: {
   projectId: string; hint: MemoryCapture; sourceId: string; workId: string; onOpen: () => void;
 }) {
   const qc = useQueryClient();
-  const [dismissed, dismiss] = usePersistentState("memory-dismissed." + projectId + "." + sourceId, false);
+  const { me } = useAuth();
+  const [dismissed, dismiss] = usePersistentState("memory-dismissed." + me?.user.id + "." + projectId + "." + sourceId, false);
   const endpoint = "/projects/" + projectId + "/production/memories";
   const request = useRef<string | null>(null);
   const active = !dismissed && (!hint.work_id || hint.work_id === workId);
   const list = useQuery({
-    queryKey: ["agent-memory", projectId, "capture", sourceId],
+    queryKey: ["agent-memory", projectId, me?.user.id, "capture", sourceId],
     queryFn: ({ signal }) => api.get<{ saved: boolean; duplicate: boolean }>(
       endpoint + "/capture/" + sourceId, { signal }),
-    enabled: active,
+    enabled: active && !!me,
     staleTime: 0, retry: 1,
   });
   const save = useMutation({
@@ -68,36 +70,68 @@ function createDraft(source?: MemorySource): Draft {
   };
 }
 
+function useNotes(projectId: string, workId: string, enabled = true) {
+  const { me } = useAuth();
+  const endpoint = "/projects/" + projectId + "/production/memories";
+  return useQuery({
+    queryKey: ["agent-memory", projectId, me?.user.id, workId],
+    queryFn: ({ signal }) => api.get<Note[]>(endpoint + (workId ? "?work_id=" + workId : ""), { signal }),
+    enabled: enabled && !!me, staleTime: enabled ? 15000 : 0, gcTime: 60000,
+  });
+}
+
+export function MemoryReferences({ projectId, workId, references, onOpen }: {
+  projectId: string; workId: string; references: Record<string, number>; onOpen: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const list = useNotes(projectId, workId, open);
+  const matched = list.data?.filter(m => references[m.id] === m.revision && !m.paused);
+  const n = Object.keys(references).length;
+  if (!n) return null;
+  return <details className="memory-references" onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary><BookMarked size={14}/>{t("workbench:memory.considered", {n})}<ChevronRight size={13}/></summary>
+    {open && <div>
+      {list.isPending ? <span role="status">{t("workbench:libraryLoading")}</span> :
+        list.error ? <button onClick={() => void list.refetch()}>{t("common:retry")}</button> :
+        matched?.length ? matched.map(note => <p key={note.id}>{note.content}</p>) : t("workbench:memory.unavailable")}
+      <button type="button" onClick={onOpen}>{t("workbench:memory.review")}</button>
+    </div>}
+  </details>;
+}
+
 export function ConversationMemory({ projectId, workId, workName, source, onDone }: {
   projectId: string; workId: string; workName?: string; source?: MemorySource; onDone: () => void;
 }) {
   const qc = useQueryClient();
   const endpoint = "/projects/" + projectId + "/production/memories";
-  const list = useQuery({
-    queryKey: ["agent-memory", projectId, workId],
-    queryFn: ({ signal }) => api.get<Note[]>(endpoint + (workId ? "?work_id=" + workId : ""), { signal }),
-    staleTime: 15000,
-  });
+  const list = useNotes(projectId, workId);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("all");
   const [draft, setDraft] = useState<Draft | null>(() => source ? createDraft(source) : null);
   const [confirm, setConfirm] = useState(false);
+  const [terms, setTerms] = useState("");
+  const aliases = Array.from(new Set(terms.split(/[,，、;；\n]/).map(word => word.trim()).filter(Boolean)));
+  const termsValid = aliases.length <= 5 && aliases.every(word => /^[\p{L}\p{N}_· .-]{2,32}$/u.test(word));
   const [notice, setNotice] = useState("");
   const request = useRef<{ key: string; input: string } | null>(null);
   const change = useMutation({
-    mutationFn: async ({ data, forget }: { data: Draft; forget: boolean }) => {
+    mutationFn: async ({ data, forget, availability }: { data: Draft; forget?: boolean; availability?: "pause" | "resume" }) => {
       const version = data.id ? { id: data.id, expected_revision: data.revision } : {};
-      const body = forget ? { action: "forget", ...version } : {
+      const body = availability ? { action: availability, ...version } : forget ? { action: "forget", ...version } : {
         action: "save", title: data.title.trim(), content: data.content.trim(), pinned: data.pinned,
+        ...(aliases.length || data.aliases?.length ? { aliases } : {}),
         work_id: data.work_id || null, source_message_id: data.source_message_id || null, ...version,
       };
       const input = JSON.stringify(body);
       if (request.current?.input !== input) request.current = { key: crypto.randomUUID(), input };
       return api.post(endpoint, { ...body, request_key: request.current.key });
     },
-    onSuccess: async (_, { forget }) => {
+    onSuccess: async (_, { forget, availability }) => {
       request.current = null;
       setConfirm(false);
       setDraft(null);
-      setNotice(t(forget ? "workbench:memoryDeleted" : "workbench:memoryCreated"));
+      setNotice(t(availability ? (availability === "pause" ? "workbench:memory.paused" : "workbench:memory.active") :
+        forget ? "workbench:memoryDeleted" : "workbench:memoryCreated"));
       onDone();
       await qc.invalidateQueries({ queryKey: ["agent-memory", projectId] });
     },
@@ -110,12 +144,19 @@ export function ConversationMemory({ projectId, workId, workName, source, onDone
     request.current = null;
     setNotice("");
     setConfirm(false);
+    setTerms((item?.aliases || []).join("，"));
     setDraft(item);
     if (!item) onDone();
   }
   const busy = change.isPending;
-  const valid = !!draft?.title.trim() && !!draft.content.trim() && Array.from(draft.content).length <= 800;
-  const updated = draft?.id && list.data?.find(note => note.id === draft.id);
+  const valid = termsValid && !!draft?.title.trim() && !!draft.content.trim() && Array.from(draft.content).length <= 800;
+  const updated = draft?.id ? list.data?.find(note => note.id === draft.id) : undefined;
+  const needle = query.trim().toLocaleLowerCase();
+  const shown = list.data?.filter(note => (
+    (filter === "all" || (filter === "auto" && note.automatic) || (filter === "paused" && note.paused) ||
+      (filter === "pinned" && note.pinned)) &&
+    [note.title, note.content, ...(note.aliases || [])].some(text => text.toLocaleLowerCase().includes(needle))
+  ));
   return <div className="conversation-memory">
     <p className="library-hint">{t("workbench:memoryHint")}</p>
     {notice && <p role="status" className="library-notice"><Check size={15} />{notice}</p>}
@@ -133,6 +174,18 @@ export function ConversationMemory({ projectId, workId, workName, source, onDone
           onChange={e => setDraft({ ...draft, content: Array.from(e.target.value).slice(0, 800).join("") })} />
       </label>
       <small>{Array.from(draft.content).length} / 800</small>
+      <details className="memory-keywords" key={draft.revision}>
+        <summary><ChevronRight size={14}/>{t("workbench:memory.terms")}{aliases.length ? " · " + aliases.length : ""}</summary>
+        <Input aria-label={t("workbench:memory.terms")} value={terms} maxLength={200}
+          disabled={busy || confirm} onChange={e => setTerms(e.target.value)}
+          placeholder={t("workbench:memory.synonyms")} aria-invalid={!termsValid}/>
+      </details>
+      {!termsValid && <span role="alert">{t("workbench:memory.termsInvalid")}</span>}
+      {draft.source && draft.source_message_id && <Link className="memory-original"
+        to={`/projects/${projectId}/workbench?conversation=${draft.source.conversation_id}&message=${draft.source_message_id}&ordinal=${draft.source.ordinal}`}
+        target="_blank" rel="noopener">
+        {t("workbench:memory.original")} <ArrowUpRight size={14}/>
+      </Link>}
       {source && Array.from(source.content).length > 800 && <p className="library-hint">{t("workbench:memoryClipped")}</p>}
       {!!workId && <SelectField value={draft.work_id || "project"} label={t("workbench:memoryScope")}
         disabled={busy || confirm} options={[
@@ -163,102 +216,42 @@ export function ConversationMemory({ projectId, workId, workName, source, onDone
         {draft.id && <Button size="sm" type="button" disabled={busy} variant="ghost" onClick={() => setConfirm(true)}>{t("workbench:memoryRemove")}</Button>}
       </footer>}
     </form> : <>
-      <Button type="button" variant="outline" onClick={() => editing(createDraft())}><Plus size={15} />{t("workbench:libraryNew")}</Button>
-      {list.isPending && <p role="status">{t("workbench:libraryLoading")}</p>}
-      {list.isError && <p role="alert">{list.error.message} <button type="button" onClick={() => void list.refetch()}>{t("common:retry")}</button></p>}
-      <ul>{list.data?.map(note => <li key={note.id}>
-        <button type="button" className="memory-note" onClick={() => editing(note)}>
-          <strong>{note.pinned && <Pin size={13} aria-label={t("workbench:memoryPin")} />}{note.title}</strong>
-          <span>{note.content}</span>
-          <small>{note.work_id ? workName || t("workbench:runHere") : t("workbench:runProject")}</small>
-        </button>
-      </li>)}</ul>
-    </>}
-  </div>;
-}
-
-type Runtime = {
-  orchestrator: string; temporal_seen_at?: string | null;
-  sandbox: { available: boolean; remaining: number };
-};
-
-export function AssistantSettings({ projectId, value, active, onChange, onClose, onMemory, consent, editConsent }: {
-  consent: GenerationConsent | null; editConsent: () => void;
-  projectId: string; value: AgentOptions; active: ChatRun | null;
-  onChange: (value: AgentOptions) => void; onClose: () => void; onMemory: () => void;
-}) {
-  const runtime = useQuery({
-    queryKey: ["assistant-runtime", projectId],
-    queryFn: ({ signal }) => api.get<Runtime>("/projects/" + projectId + "/production/runtime", { signal }),
-    staleTime: 15000, retry: 1,
-  });
-  const current: AgentOptions = active ? {
-    allow_web: !!active.allow_web,
-    profile: active.profile || "standard", allow_sandbox: !!active.allow_sandbox, use_memory: !!active.use_memory,
-    auto_memory: !!active.auto_memory, use_history: active.use_history !== false,
-  } : value;
-  const status = runtime.data;
-  const sandbox = status?.sandbox;
-  const waiting = status?.orchestrator === "temporal" &&
-    (!status.temporal_seen_at || Date.now() - Date.parse(status.temporal_seen_at) > 120000);
-  const permission = active ? active.automation_revoked ? null : active.automation : consent;
-  return <Modal open width={480} title={t("workbench:settingsTitle")} onClose={onClose}>
-    <div className="assistant-settings">
-      {active ? <p>{t("workbench:settingsCurrent")}{active.limits && <> {t("workbench:settingsUsed", { n: active.limits.actions, max: active.limits.max_total_actions })}</>}</p>
-        : <p>{t("workbench:settingsNext")}</p>}
-      {active && <p>{t("workbench:runFixedSettings")}</p>}
-      <SelectField value={current.profile} disabled={!!active} label={t("workbench:settingsProfile")}
-        onChange={profile => onChange({ ...value, profile: profile === "extended" ? "extended" : "standard" })}
-        options={[
-          { value: "standard", label: t("workbench:settingsStd"), description: t("workbench:settingsStandardHelp") },
-          { value: "extended", label: t("workbench:settingsExtended"), description: t("workbench:settingsDesc") },
-        ]} />
-      <label className="library-toggle">
-        <input type="checkbox" checked={!!current.allow_web} disabled={!!active}
-          onChange={e => onChange({...value, allow_web:e.target.checked || undefined})}/>
-        {t("workbench:continuity.web")}
-      </label>
-      <p>{t("workbench:continuity.webPrivacy")}</p>
-      <div className="flex flex-wrap gap-3 items-center justify-between">
-        <span className="text-sm">{t("workbench:continuity.settings")}</span>
-        <Button variant="outline" size="sm" disabled={!!active} onClick={editConsent}>
-          {permission ? allowance(permission) : t("workbench:continuity.manual")}
+      <div className="memory-toolbar">
+        <label>
+          <Search size={15}/>
+          <input type="search" aria-label={t("workbench:memory.search")} placeholder={t("workbench:memory.search")}
+            value={query} onChange={e => setQuery(e.target.value)}/>
+        </label>
+        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => editing(createDraft())}>
+          <Plus size={15} />{t("workbench:libraryNew")}
         </Button>
       </div>
-      {permission && <p>{permission.media.map(m => t("workbench:continuity." + m)).join(" · ")} · {t("workbench:continuity.limitsHint")}</p>}
-      <label className="library-toggle">
-        <input type="checkbox" checked={current.use_memory} disabled={!!active}
-          onChange={e => onChange({ ...value, use_memory: e.target.checked })} />
-        {t("workbench:memoryOn")}
-      </label>
-      {current.use_memory && <>
-        <label className="library-toggle">
-          <input type="checkbox" checked={current.use_history !== false} disabled={!!active}
-            onChange={e => onChange({ ...value, use_history: e.target.checked })} />
-          {t("workbench:memoryHistory")}
-        </label>
-        <label className="library-toggle">
-          <input type="checkbox" checked={!!current.auto_memory} disabled={!!active}
-            onChange={e => onChange({ ...value, auto_memory: e.target.checked })} />
-          {t("workbench:memoryAutomatic")}
-        </label>
-        <p>{t("workbench:settingsMemoryHint")}</p>
-      </>}
-      {(sandbox?.available || current.allow_sandbox) && <>
-        <label className="library-toggle">
-          <input type="checkbox" checked={current.allow_sandbox}
-            disabled={!!active || (!current.allow_sandbox && !sandbox?.remaining)}
-            onChange={e => onChange({ ...value, allow_sandbox: e.target.checked })} />
-          {t("workbench:settingsSandbox")}
-        </label>
-        <p>{sandbox?.available ? t("workbench:settingsCloudHint", { n: sandbox.remaining }) : t("workbench:settingsOffline")}</p>
-      </>}
-      {waiting && <p role="status">{t("workbench:settingsServiceNotReady")}</p>}
-      {runtime.isError && <p role="status">{t("workbench:settingsOffline")} <button type="button" onClick={() => void runtime.refetch()}>{t("common:retry")}</button></p>}
-      <footer>
-        <Button variant="ghost" onClick={onMemory}><BookMarked size={16} />{t("workbench:libraryMemory")}</Button>
-        <Button onClick={onClose}>{t("workbench:settingsBack")}</Button>
-      </footer>
-    </div>
-  </Modal>;
+      {!!list.data?.length && <div className="memory-filters">
+        {["all", "pinned", "auto", "paused"].map(key => <button type="button" key={key}
+          aria-pressed={filter === key} onClick={() => setFilter(key)}>
+          {t("workbench:memory." + (key === "all" ? "filterAll" : key))}
+        </button>)}
+      </div>}
+      {list.isPending && <p role="status">{t("workbench:libraryLoading")}</p>}
+      {list.isError && <p role="alert">{list.error.message} <button type="button" onClick={() => void list.refetch()}>{t("common:retry")}</button></p>}
+      {change.error && <p role="alert">{change.error.message}</p>}
+      {shown && !shown.length && <p className="library-hint">{t(list.data?.length ? "workbench:memory.noResult" : "workbench:memory.empty")}</p>}
+      <ul>{shown?.map(note => {
+        const toggle = t(note.paused ? "workbench:memory.resume" : "workbench:memory.pause");
+        return <li key={note.id} className="memory-entry" data-paused={!!note.paused}>
+          <button type="button" className="memory-note" disabled={busy} onClick={() => editing(note)}>
+            <strong>{note.pinned && <Pin size={13} aria-label={t("workbench:memoryPin")} />}{note.title}</strong>
+            {note.content !== note.title && <span>{note.content}</span>}
+            <small>{note.work_id ? workName || t("workbench:runHere") : t("workbench:runProject")}
+              {" · "}{t(note.automatic ? "workbench:memory.auto" : note.source_message_id ? "workbench:memory.source" : "workbench:memory.manual")}
+              {note.paused && " · " + t("workbench:memory.paused")}</small>
+          </button>
+          <button type="button" className="memory-pause" title={toggle} aria-label={toggle + " · " + note.title}
+            disabled={busy} onClick={() => change.mutate({ data: note, availability: note.paused ? "resume" : "pause" })}>
+            {note.paused ? <Play size={15}/> : <Pause size={15}/>}
+          </button>
+        </li>;
+      })}</ul>
+    </>}
+  </div>;
 }

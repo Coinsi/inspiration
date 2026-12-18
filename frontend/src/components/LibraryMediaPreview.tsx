@@ -1,8 +1,9 @@
 
-import { useRef, useState } from "react";
-import { AudioLines, ImageOff } from "lucide-react";
+import { useState } from "react";
+import { ImageOff } from "lucide-react";
 import { MediaSegmentPlayer } from "@/components/MediaSegmentPlayer";
-import { Button } from "@/components/ui/button";
+import { MediaStageVideo } from "@/components/MediaVideo";
+import { MediaAudio } from "@/components/MediaAudio";
 import { useI18n } from "@/lib/i18n";
 import type { MediaType, RegionMatch } from "@/lib/library";
 import { RegionOverlay } from "@/components/LibraryRegion";
@@ -11,6 +12,10 @@ type LibraryMediaPreviewProps = {
   mediaType: MediaType;
   src: string;
   label: string;
+  stage?: {
+    width: number | null; height: number | null;
+    durationMs: number | null; poster?: string;
+  };
   start?: number | null;
   end?: number | null;
   autoPlay?: boolean;
@@ -33,6 +38,7 @@ function LibraryMediaPreviewContent({
   mediaType,
   src,
   label,
+  stage,
   start = 0,
   end = 0,
   autoPlay = false,
@@ -75,7 +81,7 @@ function LibraryMediaPreviewContent({
     );
   if (mediaType === "audio")
     return (
-      <AudioPreview
+      <MediaAudio density="stage" durationMs={stage?.durationMs}
         key={src}
         src={src}
         label={label}
@@ -86,6 +92,10 @@ function LibraryMediaPreviewContent({
         onMark={onMark}
       />
     );
+  if (stage && !showRangeControls && !region && !start && !end && !autoPlay) {
+    return <MediaStageVideo src={src} label={label} poster={stage.poster}
+      width={stage.width} height={stage.height} durationMs={stage.durationMs || undefined}/>;
+  }
   return (
     <MediaSegmentPlayer
       src={src}
@@ -97,107 +107,5 @@ function LibraryMediaPreviewContent({
       onMark={onMark}
       region={region}
     />
-  );
-}
-
-function AudioPreview({
-  src,
-  label,
-  start,
-  end,
-  autoPlay,
-  showRangeControls = true,
-  onMark,
-}: {
-  src: string;
-  label: string;
-  start: number;
-  end: number;
-  autoPlay: boolean;
-  showRangeControls?: boolean;
-  onMark?: (kind: "start" | "end", ms: number) => void;
-}) {
-  const { t: uiText } = useI18n();
-  const audio = useRef<HTMLAudioElement>(null);
-  const [loaded, setLoaded] = useState(false),
-    [failed, setFailed] = useState(false);
-  const [playError, setPlayError] = useState(false);
-  return (
-    <div className="space-y-3 rounded-xl border bg-elevated p-5">
-      <div className="flex min-h-28 flex-col items-center justify-center gap-3 text-muted-foreground">
-        <AudioLines size={48} strokeWidth={1.2} aria-hidden="true" />
-        <p className="max-w-full truncate text-sm">{label}</p>
-      </div>
-      <audio
-        ref={audio}
-        src={src}
-        controls
-        autoPlay={autoPlay}
-        preload="metadata"
-        aria-label={label}
-        className="w-full"
-        onLoadedMetadata={() => {
-          setLoaded(true);
-          if (audio.current) audio.current.currentTime = start / 1000;
-        }}
-        onError={() => setFailed(true)}
-        onTimeUpdate={() => {
-          const element = audio.current;
-          if (
-            element &&
-            !element.paused &&
-            end > start &&
-            element.currentTime >= end / 1000
-          )
-            element.pause();
-        }}
-      />
-      {(failed || playError) && (
-        <p role="alert" className="text-xs text-danger">
-          {failed
-            ? uiText("library:audioPreviewUnavailableTryAgainLater")
-            : uiText("library:playbackDidNotStartTryThePlayerControls")}
-        </p>
-      )}
-      <div
-        className="flex flex-wrap gap-2"
-        hidden={!showRangeControls}
-        style={!showRangeControls ? { display: "none" } : undefined}
-      >
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!loaded || failed || start >= end}
-          onClick={() => {
-            const element = audio.current;
-            if (!element) return;
-            element.currentTime = start / 1000;
-            setPlayError(false);
-            void element.play().catch(() => setPlayError(true));
-          }}
-        >
-          {uiText("library:playSelectedSegment")}
-        </Button>
-        {onMark &&
-          (["start", "end"] as const).map((kind) => (
-            <Button
-              key={kind}
-              size="sm"
-              variant="ghost"
-              disabled={!loaded || failed}
-              onClick={() =>
-                onMark(
-                  kind,
-                  Math.round((audio.current?.currentTime ?? 0) * 1000),
-                )
-              }
-            >
-              {kind === "start"
-                ? uiText("library:markIn")
-                : uiText("library:markOut")}
-            </Button>
-          ))}
-      </div>
-    </div>
   );
 }

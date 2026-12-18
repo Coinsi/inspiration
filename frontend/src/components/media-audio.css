@@ -1,0 +1,91 @@
+.media-audio {
+  --audio-ink:hsl(var(--accent));
+  position:relative; width:100%; min-width:0; container:audio-player / inline-size;
+  color:hsl(var(--fg)); border-radius:16px; background:hsl(var(--elevated)/.58);
+  border:1px solid hsl(var(--border)/.72); line-height:1.4; text-align:left;
+}
+.media-audio audio { display:none; }
+.media-audio .audio-transport {
+  min-width:0; display:grid; align-items:center; gap:8px 14px; padding:18px;
+  grid-template-areas:"play info options" "track track track"; grid-template-columns:auto minmax(0,1fr) auto;
+}
+.media-audio .audio-transport button {
+  display:inline-flex; justify-content:center; align-items:center; margin:0; border:0; padding:0;
+  background:transparent; cursor:pointer; font:inherit; color:inherit; min-width:0; line-height:1.4;
+}
+.media-audio .audio-transport button:focus-visible,
+.media-audio input:focus-visible { outline:2px solid var(--audio-ink); outline-offset:3px; }
+.media-audio .audio-transport .audio-toggle {
+  grid-area:play; width:46px; height:46px; flex:none; border-radius:50%; background:hsl(var(--fg)); color:hsl(var(--card));
+}
+.media-audio .audio-toggle .lucide-play { margin-left:2px; }
+.media-audio .audio-toggle:hover { filter:brightness(.92); }
+.media-audio .audio-info { grid-area:info; display:grid; gap:4px; min-width:0; font-size:14px; }
+.media-audio .audio-info button, .media-audio .audio-info strong {
+  display:block; min-width:0; text-align:left; font-weight:550; font-size:14px;
+}
+.media-audio .audio-info bdi { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.media-audio .audio-info button:hover { color:var(--audio-ink); }
+.media-audio .audio-times { display:flex; align-items:center; gap:6px; font-size:12px; color:hsl(var(--muted)); font-variant-numeric:tabular-nums; }
+.media-audio[data-playing] .audio-times > :first-child { color:var(--audio-ink); }
+.media-audio .audio-options { grid-area:options; display:flex; align-items:center; gap:2px; font-size:13px; color:hsl(var(--muted)); }
+.media-audio .audio-options button { min-height:36px; min-width:34px; border-radius:9px; }
+.media-audio .audio-options .audio-speed { min-width:44px; font-variant-numeric:tabular-nums; }
+.media-audio .audio-options button:hover { background:hsl(var(--fg)/.06); color:hsl(var(--fg)); }
+.media-audio input.audio-volume { width:72px; min-height:24px; margin:0; cursor:pointer; accent-color:var(--audio-ink); }
+.media-audio .audio-track {
+  grid-area:track; display:grid; grid-template:minmax(0,1fr) / minmax(0,1fr); min-width:0; height:54px; position:relative; align-items:center; isolation:isolate;
+}
+.media-audio .audio-wave { display:block; width:100%; height:100%; min-height:0; min-width:0; overflow:hidden; }
+.media-audio .audio-wave path { stroke:hsl(var(--muted)/.42); stroke-width:.65; }
+.media-audio .audio-wave .audio-filled { stroke:var(--audio-ink); clip-path:inset(0 calc(100% - var(--progress)) 0 0); }
+.media-audio .audio-line {
+  height:4px; border-radius:10px;
+  background:linear-gradient(to right,var(--audio-ink) var(--progress),hsl(var(--muted)/.24) var(--progress));
+}
+.media-audio .audio-track::after { content:""; top:50%; pointer-events:none; position:absolute; left:var(--progress); height:11px; width:11px; border-radius:50%; background:var(--audio-ink); transform:translate(-50%,-50%); }
+.media-audio .audio-track:has(.audio-wave)::after { height:92%; width:2px; border-radius:2px; }
+.media-audio .audio-track:has(input:disabled)::after { display:none; }
+.media-audio .audio-track input {
+  appearance:none; position:absolute; inset:0; margin:0; padding:0; border:0; width:100%; height:100%;
+  color:transparent; background:none; cursor:pointer; border-radius:4px; outline-offset:1px;
+}
+.media-audio .audio-track input::-webkit-slider-thumb { appearance:none; height:24px; width:1px; background:transparent; }
+.media-audio .audio-track input::-moz-range-thumb { height:24px; width:1px; background:transparent; border:0; }
+.media-audio .audio-track input::-moz-range-track { background:transparent; }
+.media-audio .audio-track input:disabled { cursor:default; }
+.media-audio .audio-marks { display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:0 18px 16px; }
+.media-audio > p[role=alert] { font-size:13px; padding:0 16px 14px; color:hsl(var(--danger)); }
+.media-audio[data-density=row] { border:0; background:transparent; border-radius:0; }
+.media-audio[data-density=row] .audio-transport { padding:0; }
+.media-audio[data-density=stage] {
+  max-width:620px; border-radius:22px; background:radial-gradient(ellipse at 0% 0%,hsl(var(--accent)/.12),transparent 70%),hsl(var(--card));
+  box-shadow:0 10px 45px #0000000b;
+}
+.media-audio[data-density=stage] .audio-transport { padding:clamp(16px,5cqi,32px); gap:20px 16px; }
+.media-audio[data-density=stage] .audio-toggle { width:56px; height:56px; }
+.media-audio[data-density=stage] .audio-info strong { font-size:17px; }
+.media-audio[data-density=stage] .audio-track:has(.audio-wave) { height:clamp(64px,18cqi,106px); }
+@container audio-player (min-width:620px) {
+  .media-audio[data-density=row] .audio-transport {
+    grid-template-areas:"play info track options"; grid-template-columns:auto minmax(140px, .82fr) minmax(135px, 1.5fr) auto;
+    gap:18px;
+  }
+  .media-audio[data-density=row] .audio-track { height:42px; }
+}
+@container audio-player (max-width:480px) {
+  .media-audio .audio-transport { gap:6px 10px; padding:12px; }
+  .media-audio input.audio-volume { display:none; }
+  .media-audio .audio-track { height:40px; }
+  .media-audio[data-density=stage] .audio-transport { gap:10px; }
+  .media-audio .audio-transport .audio-toggle { height:40px; width:40px; }
+}
+@container audio-player (max-width:285px) {
+  .media-audio .audio-transport { grid-template-areas:"play info" "track track" "options options"; grid-template-columns:auto minmax(0,1fr); gap:3px 9px; }
+  .media-audio .audio-options { justify-self:end; }
+  .media-audio input.audio-volume { display:block; width:min(35cqi,72px); }
+}
+@media (forced-colors:active) {
+  .media-audio .audio-track input { appearance:auto; }
+  .media-audio .audio-track::after { display:none; }
+}

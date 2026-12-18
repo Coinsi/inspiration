@@ -59,9 +59,9 @@
   opacity: 1;
 }
 /* The composer and the sidebar can resize independently. Fit one dimension
-   against both bounds, then let aspect-ratio determine the other. */
+   against both bounds, leaving room for media actions and the message footer. */
 .conversation-media-result[data-video] {
-  --clip-height: clamp(144px, calc(var(--message-pane-height, 82dvh) - 48px), 720px);
+  --clip-height: clamp(144px, calc(var(--message-pane-height, 82dvh) - 88px), 720px);
   --clip-width: calc(var(--clip-height) * var(--result-ratio, 1.777778));
   width: 100%;
   max-width: max(264px, var(--clip-width));
@@ -70,150 +70,18 @@
 .conversation-message-assistant:last-of-type:has(.conversation-media-result[data-video]) {
   margin-block-end: 12px;
 }
-.conversation-media-result[data-video] .media-player {
-  container: chat-video / inline-size;
-  position: relative;
-  isolation: isolate;
-  margin-inline: auto;
-  border: 0;
-  background: #101113;
-  color: white;
-}
 .conversation-media-result[data-video] .media-player:not(:fullscreen) {
   max-width: var(--clip-width);
   border-radius: 14px;
 }
-.conversation-media-result .media-player-screen {
-  aspect-ratio: var(--result-ratio, 16 / 9);
-}
-.conversation-media-result .media-player:fullscreen .media-player-screen {
-  flex: none;
-  width: min(100%, calc(100dvh * var(--result-ratio, 1.777778)));
-  margin: auto;
-  aspect-ratio: var(--result-ratio, 16 / 9);
-}
-.conversation-media-result .media-player-poster { background: #101113; }
-.conversation-media-result .media-play-surface > span {
-  width: clamp(40px, 13cqi, 54px);
-  height: clamp(40px, 13cqi, 54px);
-}
-.conversation-media-result .media-play-surface.is-playing:hover > span { opacity: 0; }
-.conversation-media-result .media-play-surface.is-playing:has(.animate-spin) > span { opacity: 1; }
-.conversation-media-result .media-duration {
-  inset: auto auto 14px 14px;
-  font-size: 12px;
-  line-height: 20px;
-  padding: 1px 7px;
-  border-radius: 6px;
-  background: #090b1099;
-  z-index: 1;
-  pointer-events: none;
-}
-.conversation-media-result .media-player-controls {
-  position: absolute;
-  inset: auto 0 0;
-  border: none;
-  min-height: 0;
-  padding: 24px 10px 6px;
-  gap: 6px;
-  background: linear-gradient(transparent, #080a0e99 70%, #080a0ebd);
-  pointer-events: none;
-  transition: opacity 160ms;
-}
-.conversation-media-result .media-player-controls > * { pointer-events: auto; }
-.conversation-media-result .media-player-controls button {
-  width: 38px;
-  height: 38px;
-  color: white;
-}
-.conversation-media-result .media-player-controls button:hover { background: #ffffff24; }
-.conversation-media-result .media-player :is(input, button):focus-visible {
-  outline: 2px solid white;
-  outline-offset: -3px;
-}
-.conversation-media-result .media-time {
-  font-size: 12px;
-  line-height: 1;
-  opacity: 1;
-  text-shadow: 0 1px 3px #0008;
-}
-.conversation-media-result .media-player[data-preview] .media-player-controls {
-  justify-content: flex-end;
-  gap: 2px;
-}
-.conversation-media-result .media-player[data-preview] .media-player-controls > :is(button:first-child, .media-time, input) {
-  display: none;
-}
-.conversation-media-result .media-player[data-idle]:not(:has(:focus-visible, :active)) .media-player-controls {
-  opacity: 0;
-}
-.conversation-media-result .media-player[data-idle]:not(:has(:focus-visible, :active)) .media-player-controls > * {
-  pointer-events: none;
-}
-.conversation-media-result .media-player-controls input {
-  flex: 1;
-  min-width: 0;
-  height: 30px;
-  margin: 0 4px;
-  appearance: none;
-  background: linear-gradient(to right, white var(--played), #ffffff61 var(--played)) center / 100% 3px no-repeat;
-  border-radius: 5px;
-}
-.conversation-media-result .media-player-controls input::-webkit-slider-thumb {
-  appearance: none;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  background: white;
-}
-.conversation-media-result .media-player-controls input::-moz-range-thumb {
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
-  border: 0;
-  background: white;
-}
-.conversation-media-result .media-player-message {
-  position: absolute;
-  inset: 0 0 auto;
-  background: #090b10bf;
-}
-.conversation-media-result .media-preview-empty { color: white; }
-@container chat-video (max-width: 360px) {
-  .conversation-media-result .media-player-controls { padding: 18px 5px 4px; gap: 3px; }
-  .conversation-media-result .media-player-controls button { width: 34px; height: 36px; }
-  .conversation-media-result .media-duration { inset: auto auto 11px 10px; }
-  .conversation-media-result .media-time { font-size: 11px; }
-}
-@container chat-video (max-width: 240px) {
-  .conversation-media-result .media-player-controls { flex-wrap: wrap; gap: 0; }
-  .conversation-media-result .media-player-controls input {
-    order: -1;
-    flex: 1 0 calc(100% - 12px);
-    margin-inline: 6px;
-    height: 23px;
-  }
-  .conversation-media-result .media-time:first-of-type::after { content: " / "; white-space: pre; }
-  .conversation-media-result .media-time:last-of-type { margin-inline-end: auto; }
-}
-@container chat-video (max-width: 198px) {
-  .conversation-media-result .media-time:first-of-type { display: none; }
-}
-@container chat-video (max-width: 138px) {
-  .conversation-media-result .media-player-controls { justify-content: center; padding-inline: 2px; }
-  .conversation-media-result .media-player-controls button { width: 30px; }
-  .conversation-media-result .media-player-controls button:first-child,
-  .conversation-media-result .media-time,
-  .conversation-media-result .media-duration { display: none; }
-}
 @media (max-width: 767px) {
   .conversation-media-result[data-video] {
-    --clip-height: clamp(144px, calc(var(--message-pane-height, 82dvh) - 66px), 720px);
+    --clip-height: clamp(144px, calc(var(--message-pane-height, 82dvh) - 100px), 720px);
     margin-inline: auto;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .conversation-media-result .media-player-controls { transition: none; }
+  .conversation-media-result .media-player { transition: none; }
 }
 .conversation-media-actions {
   display: flex;

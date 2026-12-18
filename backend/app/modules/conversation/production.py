@@ -500,7 +500,7 @@ def start(db, ctx, conversation, message, data, history):
                 max_parallel=settings.production_chat_parallel,
                 **({} if data.media else {"max_actions": 96, "max_total_actions": 600}),
             )
-            if options.profile == "extended" and not data.media:
+            if options.profile in {"auto", "extended"} and not data.media:
                 # More graph/time headroom, never a larger model or paid generation grant.
                 policy = schemas.Policy(
                     max_parallel=settings.production_chat_parallel,

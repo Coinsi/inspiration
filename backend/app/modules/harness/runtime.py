@@ -241,7 +241,13 @@ def prepare(db, ticket, *, reserve_text=False):
         references=refs,
         facts=scoped_facts,
         history=run.context.get("history", []),
-        budget={"max_history_messages": 24 if run.context.get("profile") == "extended" else 16}
+        budget={"max_history_messages": 24 if (
+            run.context.get("profile") == "extended"
+            or (run.context.get("profile") == "auto" and (
+                len(run.context.get("history", [])) > 16 or task.parent_id
+                or task.state.get("appended") or run.context.get("reading_thread")
+            ))
+        ) else 16}
         if run.context.get("dialogue") else None,
     )
     if not compile_generation and (origin := checkpoint.pending_origin(task.state)):
@@ -1420,7 +1426,7 @@ def apply_action(db, ticket, action):
             from app.modules.harness.quality_tools import verify_quality
 
             quality = verify_quality(db, ctx, run, task, action.quality_report_id, verified)
-        if action.continuity:
+        if action.continuity or versions:
             from app.modules.harness import memory_capture
 
             memory_capture.finish(db, ctx, run, task, action, versions)

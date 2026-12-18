@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { ArrowUpRight, BookOpenCheck, CircleGauge, Globe2, ListChecks, Plus, Search, ShieldCheck, Sparkles, X } from "lucide-react";
+import { ArrowUpRight, BookOpenCheck, CircleGauge, Globe2, ListChecks, Plus, Search, Shield, ShieldAlert, ShieldCheck, Sparkles, X } from "lucide-react";
 import { message, formatLocale } from "@/lib/localization";
 import { useI18n } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
@@ -62,6 +62,48 @@ export function ConsentSettings({ value, saved, onChange, close }: {
   </Modal>;
 }
 
+export function ApprovalTrigger({ run, consent, disabled, open, onClick }: {
+  run: ChatRun | null; consent: GenerationConsent | null; disabled: boolean; open: boolean; onClick: () => void;
+}) {
+  const { t } = useI18n();
+  const current = run ? run.automation_revoked ? null : run.automation : consent;
+  const name = t("workbench:assistant.approvals");
+  const label = current ? t("workbench:assistant.grant", {
+    name: copy(current.mode), types: current.media.map(item => copy(item)).join(" / "), budget: current.budget_points,
+  }) : copy("manual");
+  const Icon = current?.mode === "continuous" ? ShieldAlert : current ? ShieldCheck : Shield;
+  return <button type="button" className="conversation-tool approval-trigger" data-mode={current?.mode || "manual"}
+    aria-label={name + " · " + label} title={name + " · " + label}
+    aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={onClick}>
+    <Icon size={18} aria-hidden="true"/>
+    {current && <span>{copy("shortLimit", {n: current.budget_points})}</span>}
+  </button>;
+}
+
+export function ActiveApproval({ run, disabled, close, revoke }: {
+  run: ChatRun; disabled: boolean; close: () => void; revoke: () => void;
+}) {
+  const { t } = useI18n();
+  const current = !run.automation_revoked && run.automation;
+  return <Modal open width={444} onClose={close} title={t("workbench:assistant.permissionStatus")}>
+    <div className="continuity-settings">
+      <strong>{current ? allowance(current) : copy("manual")}</strong>
+      {current && <>
+        <div className="approval-scope">
+          <span>{current.media.map(item => copy(item)).join(" · ")}</span>
+          <span>{t("workbench:assistant.used", { n: current.used ?? 0, max: current.max_outputs })}</span>
+        </div>
+        <small>{copy("revokeHint")}</small>
+      </>}
+      {run.limits && <small>{t("workbench:settingsUsed", { n: run.limits.actions, max: run.limits.max_total_actions })}</small>}
+      <div className="flex items-center gap-2 justify-end">
+        {current && <Button variant="outline" disabled={disabled} onClick={revoke}>{copy("revoke")}</Button>}
+        <Button onClick={close}>{t("workbench:settingsBack")}</Button>
+      </div>
+    </div>
+  </Modal>;
+}
+
 export function LiveProgress({ run, path, close }: { run: ChatRun; path: string; close: () => void }) {
   const { lang, t } = useI18n();
   const active = ["running", "queued"].includes(run.status);
@@ -84,15 +126,13 @@ export function LiveProgress({ run, path, close }: { run: ChatRun; path: string;
   </div>;
 }
 
-export function RunBar({run,consent,edit,disabled,action,setAction,progress,expanded,revoke,asking}: {
-  expanded: boolean;
-  run:ChatRun|null;consent:GenerationConsent|null;edit:()=>void;
-  disabled:boolean;action:Followup;setAction:(mode:Followup)=>void;progress:()=>void;revoke:()=>void;asking:boolean;
+export function RunBar({ run, disabled, action, setAction, progress, expanded, asking }: {
+  expanded: boolean; run: ChatRun | null; disabled: boolean; action: Followup;
+  setAction: (mode: Followup) => void; progress: () => void; asking: boolean;
 }) {
-  const auto=run?(run.automation_revoked?null:run.automation):consent;
   const options:Followup[] = ["interact","ask","guidance","append"];
   if (run?.questions?.length === 1) options.push("respond");
-  if (!run && !consent) return null;
+  if (!run) return null;
   return <div className="continuity-bar">
     {run && <>
       <button type="button" onClick={progress} aria-expanded={expanded} disabled={disabled} title={copy("progress")} aria-label={copy("progress")}>
@@ -101,13 +141,6 @@ export function RunBar({run,consent,edit,disabled,action,setAction,progress,expa
         onChange={v=>setAction(v as Followup)} options={options.map(value=>({value,label:copy(value)}))}/>}
       {asking && <small role="status">{copy("busy")}</small>}
     </>}
-    {run?.allow_web && <button type="button" disabled={disabled} onClick={edit} title={copy("webHint")}><Globe2 size={14}/>{copy("web")}</button>}
-    {auto && <div className="continuity-authorized">
-      <button type="button" onClick={edit} disabled={disabled} title={allowance(auto)}>
-        <ShieldCheck size={15}/>{copy(auto.mode)} · {copy("shortLimit",{n:auto.budget_points})}
-      </button>
-      <button type="button" disabled={disabled} onClick={revoke} aria-label={copy("revoke")} title={copy("revokeHint")}><X size={14}/></button>
-    </div>}
   </div>;
 }
 

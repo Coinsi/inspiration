@@ -24,7 +24,7 @@ from app.models.generation import Generation, GenerationJob
 from app.models.library import LibraryMedia, MediaVersion
 from app.models.material import GeneratedMaterialState
 from app.models.shot import Shot
-from app.models.storage import Blob
+from app.models.storage import Blob, TimelineMediaPreview
 from app.modules.library import generated, service
 
 
@@ -235,10 +235,20 @@ def catalog(
         )
         .correlate(None)
     )
+    # Reuse only already-built audio envelopes for visible files. Never start
+    # decoding or query per tile when somebody browses a page of materials.
     result = db.execute(
         select(
-            page, and_(page.c.source == "generated", page.c.id.in_(adopted_ids)).label("adopted")
-        ).order_by(page.c.created_at.desc(), page.c.source, page.c.id)
+            page,
+            and_(page.c.source == "generated", page.c.id.in_(adopted_ids)).label("adopted"),
+            TimelineMediaPreview.payload["peaks"].label("peaks"),
+        )
+        .select_from(page)
+        .outerjoin(TimelineMediaPreview, and_(
+            page.c.kind == "audio", page.c.deleted_at.is_(None), page.c.status == "ready",
+            TimelineMediaPreview.source_hash == page.c.blob_hash,
+        ))
+        .order_by(page.c.created_at.desc(), page.c.source, page.c.id)
     ).mappings()
     return {
         "items": [dict(row) for row in result],

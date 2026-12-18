@@ -81,7 +81,8 @@ export async function createProject({ page, url, button, send, confirm, screensh
   await page.goto(url.href);
   const first = phase === (outage ? "creation-outage" : "creation-story");
   if (first) {
-    await button("助手设置").click();
+    await page.locator(".conversation-add-menu > button").click();
+    await page.locator(".conversation-agent-trigger").click();
     await page.getByText("标准流程", { exact: true }).click();
     await page.getByRole("option", { name: "长流程" }).click();
     await button("完成").click();

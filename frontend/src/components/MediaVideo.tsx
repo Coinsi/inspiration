@@ -12,6 +12,7 @@ import {
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "@/lib/i18n";
 import { MediaImage } from "./MediaImage";
+import { claimPlayback, releasePlayback } from "./media-playback";
 import "./media-preview.css";
 
 const time = (value: number) => {
@@ -19,6 +20,23 @@ const time = (value: number) => {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 };
 type MediaMetadata = { width: number; height: number; duration: number };
+
+/** Dedicated single-asset view. Use recorded geometry until the browser decodes a frame. */
+export function MediaStageVideo({ width, height, ...props }: {
+  src: string; label: string; poster?: string; durationMs?: number;
+  width?: number | null; height?: number | null;
+}) {
+  const [actual, setActual] = useState<{src: string; ratio: number}>();
+  const recorded = width && height && width > 0 && height > 0 ? width / height : undefined;
+  const ratio = actual?.src === props.src ? actual.ratio : recorded ?? 16 / 9;
+  return <div className="media-fit-stage" style={{ "--result-ratio": ratio } as CSSProperties}>
+    <MediaVideo {...props} presentation="conversation" onDimensions={(w, h, source) => {
+      if (w > 0 && h > 0 && (source === "video" || !recorded)) {
+        setActual(current => current?.src === props.src && current.ratio === w / h ? current : { src:props.src, ratio:w/h });
+      }
+    }}/>
+  </div>;
+}
 
 export function MediaVideo({
   src,
@@ -132,6 +150,12 @@ function VideoContent({
       node.removeEventListener("keydown", show);
     };
   }, [overlay, playing]);
+  useEffect(() => {
+    const element = video.current;
+    return () => {
+      if (element) { element.pause(); releasePlayback(element); }
+    };
+  }, [failed]);
   // Keep video preload off while showing the server-probed time on the poster.
   // Seeking is enabled only once the player has read its own metadata.
   const total = duration > 0 ? duration : (durationMs || 0) / 1000;
@@ -173,6 +197,23 @@ function VideoContent({
   return (
     <div
       className="media-player"
+      data-overlay={overlay || undefined}
+      onKeyDown={event => {
+        const el = video.current;
+        if (!el || event.altKey || event.ctrlKey || event.metaKey ||
+            event.target instanceof HTMLInputElement || event.defaultPrevented) return;
+        const key = event.key.toLowerCase();
+        if (key === "arrowleft" || key === "arrowright") {
+          if (!Number.isFinite(el.duration)) return;
+          el.currentTime = Math.min(el.duration, Math.max(0, el.currentTime +
+            (key === "arrowleft" ? -1 : 1) * (el.duration < 20 ? 1 : 5)));
+        } else if (key === "m") setMuted(v => !v);
+        else if (key === "f") void fullscreen();
+        else if (key === "k") void toggle();
+        else return;
+        event.preventDefault();
+        event.stopPropagation();
+      }}
       ref={root}
       data-idle={overlay && playing && idle && !waiting || undefined}
       data-preview={overlay && !hasFrame && !playing && !duration || undefined}
@@ -218,8 +259,8 @@ function VideoContent({
               }}
               onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
               onLoadedData={() => setHasFrame(true)}
-              onPlay={() => setPlaying(true)}
-              onPause={() => setPlaying(false)}
+              onPlay={e => { claimPlayback(e.currentTarget); setPlaying(true); }}
+              onPause={e => { releasePlayback(e.currentTarget); setPlaying(false); setWaiting(false); }}
               onEnded={() => setPlaying(false)}
               onWaiting={() => setWaiting(true)}
               onPlaying={() => setWaiting(false)}

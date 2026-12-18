@@ -1,5 +1,6 @@
 // Complete Workspace with deterministic API responses. No provider calls or project writes.
 import assert from 'node:assert/strict';
+import { assistantDefaults, signedInUser } from './chat-fixture.mjs';
 import { build } from 'esbuild';
 import { createServer } from 'node:http';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
@@ -13,11 +14,13 @@ await writeFile(resolve(out,'production.css'),await readFile(resolve('dist/asset
 await build({stdin:{contents:`
 import React from 'react'; import {createRoot} from 'react-dom/client';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query'; import {BrowserRouter} from 'react-router-dom';
-import {AuthProvider} from './src/lib/auth'; import {I18nProvider} from './src/lib/i18n';
+import {AuthProvider, useAuth} from './src/lib/auth'; import {I18nProvider} from './src/lib/i18n';
 import {ConversationWorkspace} from './src/components/workbench/ConversationWorkspace';
 const q=new QueryClient({defaultOptions:{queries:{retry:false}}});
 window.fixtureQueryClient=q;
-createRoot(document.getElementById('root')).render(<I18nProvider><QueryClientProvider client={q}><AuthProvider><BrowserRouter><ConversationWorkspace projectId="fixture"/></BrowserRouter></AuthProvider></QueryClientProvider></I18nProvider>);
+localStorage.setItem('inspiration_token','offline-fixture');
+function ReadyChat(){return useAuth().me ? <ConversationWorkspace projectId="fixture"/> : null;}
+createRoot(document.getElementById('root')).render(<I18nProvider><QueryClientProvider client={q}><AuthProvider><BrowserRouter><ReadyChat/></BrowserRouter></AuthProvider></QueryClientProvider></I18nProvider>);
 `,resolveDir:process.cwd(),loader:'tsx'},bundle:true,loader:{'.svg':'dataurl','.png':'dataurl'},outfile:resolve(out,'fixture.js'),format:'esm',jsx:'automatic',alias:{'@':resolve('src')},define:{'process.env.NODE_ENV':'"development"'}});
 await writeFile(resolve(out,'index.html'),'<!doctype html><html class="light"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/production.css"><link rel="stylesheet" href="/fixture.css"><style>body{margin:0}.conversation-workspace{height:100vh!important;min-height:0!important}#root{height:100vh}</style><div id="root"></div><script type="module" src="/fixture.js"></script></html>');
 const server=createServer(async(req,res)=>{const name=({'/fixture.js':'fixture.js','/fixture.css':'fixture.css','/production.css':'production.css'})[new URL(req.url,'http://fixture.local').pathname]||'index.html';res.setHeader('Content-Type',name.endsWith('.js')?'text/javascript':name.endsWith('.css')?'text/css':'text/html');res.end(await readFile(resolve(out,name)));});
@@ -42,6 +45,9 @@ try{
   const url=new URL(route.request().url()),path=url.pathname.replace('/api/v1/projects/fixture',''),method=route.request().method();
   const ok=json=>route.fulfill({json});
   if(method!=='GET')writes.push(`${method} ${path}`);
+  if (path === '/api/v1/me') return ok(signedInUser);
+  if (path === '/assistant-settings') return ok(assistantDefaults);
+  if (path === '/conversations/chat/events') return route.fulfill({ status:404 });
   if(path==='/providers')return ok([{provider_name:'text-model',kind:'llm',enabled:true,config:{is_default:true,label:'文字模型',model:'text'}},{provider_name:'image-model',kind:'generation',enabled:true,config:{is_default:true,modality:'image',label:'图片模型',model:'image'}},{provider_name:'video-model',kind:'generation',enabled:true,config:{is_default:true,modality:'video',label:'视频模型',model:'video'}}]);
   if(path.endsWith('/capabilities'))return ok({modalities:[path.includes('video-model')?'video':'image'],features:['reference','first_frame','last_frame','video_reference'],max_reference_images:8,max_reference_videos:2,param_schema:{aspect_ratio:{enum:['16:9','1:1']}}});
   if(path==='/jobs/job-image')return ok({routing_state:{model_name:'画面模型'},status:'succeeded',input_snapshot:{prompt:completedAnswer.context.generation_brief.prompt,provider_params:{aspect_ratio:'16:9'},references:[{blob_hash:'image',role:'first_frame',kind:'image'}]},credit_reservation:{status:'settled',points:'3'}});
@@ -174,15 +180,17 @@ try{
  await page.waitForFunction(()=>document.querySelector('textarea')?.value==='');
  assert.equal(sends.length,2);assert.equal(sends[1].media,null);
  await page.setViewportSize({width:390,height:844});
- assert.equal(await page.getByRole('button',{name:'搜索技能、提示词或片段',exact:true}).isVisible(),false);
- await page.getByRole('button',{name:'创作设置',exact:true}).click();
- await page.getByRole('button',{name:'搜索技能、提示词或片段',exact:true}).waitFor();
+ const skills = page.locator('[data-command-trigger]');
+ assert.equal(await skills.isVisible(), false);
+ await page.getByRole('button',{name:'添加内容',exact:true}).click();
+ await skills.waitFor();
+ await page.getByRole('menuitem',{name:'本次设置',exact:true}).waitFor();
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
- const settings=await page.locator('.conversation-extra-controls').boundingBox();
+ const settings=await page.locator('.conversation-add-options').boundingBox();
  assert.ok(settings.x>=0&&settings.x+settings.width<=390);
  await page.screenshot({path:resolve(out,'mobile-settings-light.png'),fullPage:true});
  await page.keyboard.press('Escape');
- assert.equal(await page.getByRole('button',{name:'搜索技能、提示词或片段',exact:true}).isVisible(),false);
+ await skills.waitFor({state:'hidden'});
  await page.evaluate(()=>document.documentElement.className='dark');
  const discussion=answer.getByRole('button',{name:'讨论这张',exact:true});
  const initialDiscussionStyle=await discussion.evaluate(button=>({color:getComputedStyle(button).color,foreground:getComputedStyle(button).getPropertyValue('--fg'),disabled:button.disabled,opacity:getComputedStyle(button).opacity}));
@@ -265,7 +273,7 @@ async function checkMobileModelSelection(page, url) {
     { provider_name: 'video-model', kind: 'generation', display_name: '视频模型', config: { modality: 'video' } },
   ].map(model => ({ ...model, enabled: true, capabilities: {} }));
   const draft = '保留草稿，用横构图画海边的灯塔。';
-  const prefix = 'conversation.undefined.fixture.chat';
+  const prefix = 'conversation.studio-user.fixture.chat';
   const emptyChat = { ...conversation, messages: [] };
   let submitted, releaseCatalog, catalogState = 'available', failCapabilities = false;
   const firstCatalog = new Promise(resolve => { releaseCatalog = resolve; });
@@ -342,7 +350,7 @@ async function checkMobileModelSelection(page, url) {
   await manage.focus();
   await page.keyboard.press('Tab');
   await dialog.waitFor({ state: 'hidden' });
-  assert.ok(await page.getByRole('button', { name: '添加内容' }).evaluate(button => button === document.activeElement));
+  assert.ok(await page.getByRole('button', { name: '创作设置' }).evaluate(button => button === document.activeElement));
   await picker.tap();
   await search.focus();
   await page.keyboard.press('Shift+Tab');

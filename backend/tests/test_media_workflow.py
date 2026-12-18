@@ -1553,3 +1553,60 @@ def test_scoped_prompts_follow_current_look_and_shot_sources(studio, monkeypatch
     historical, = client.get(f"{url}/appearances", params=scope).json()
     assert historical["removed_from_script"] and not historical["members"]
     assert historical["shots"][0]["looks"][0]["reference_hash"] == local_hash
+
+
+def test_audio_previews_owner_cache_and_paged_materials(studio, changing_video, monkeypatch):
+    from sqlalchemy import event
+
+    from app.models.storage import TimelineMediaPreview
+    from app.modules.library.materials import catalog
+    from app.modules.media import timeline_preview
+
+    client, sessions, ids = studio
+    base = f"/api/v1/projects/{ids['project']}"
+    source = client.post(
+        f"{base}/media/shot/{ids['shot']}/upload",
+        files={"file": ("source.mp4", changing_video, "video/mp4")},
+    ).json()
+    job = post_ok(
+        client, f"{base}/generations/{source['id']}/video-tools",
+        {"operation": "audio", "start_ms": 0, "end_ms": 1900},
+    )
+    assert job["status"] == "succeeded"
+    with sessions.begin() as db:
+        audio = db.scalar(select(Generation).where(Generation.job_id == uuid.UUID(job["id"])))
+        digest = audio.output_blob_hash
+        # Simulate a whole page of results reusing one sound.
+        for _ in range(24):
+            db.add(Generation(
+                project_id=audio.project_id, job_id=audio.job_id, target_type=audio.target_type,
+                target_id=audio.target_id, provider="fixture", output_blob_hash=digest,
+                output_type="audio",
+            ))
+
+    url = f"{base}/blobs/{digest}/waveform"
+    assert client.get(url).json() == {"status": "unavailable"}
+    monkeypatch.setattr(settings, "library_worker_enabled", True)
+    monkeypatch.setattr(timeline_preview, "SessionLocal", sessions)
+    assert client.get(f"{base}/blobs/{source['output_blob_hash']}/waveform").status_code == 404
+    assert client.get(url.replace(ids["project"], str(ids["other"]))).status_code == 403
+    page = client.get(base + "/library/materials?kind=audio").json()
+    assert len(page["items"]) == 24 and all(row["peaks"] is None for row in page["items"])
+    with sessions() as db:
+        assert not db.scalar(select(TimelineMediaPreview))
+    for _ in range(2):
+        assert client.get(url).json() == {"status": "pending"}
+    assert timeline_preview.run_once(lambda: False)
+    assert not timeline_preview.run_once(lambda: False)
+    ready = client.get(url).json()
+    assert ready["status"] == "ready" and abs(ready["duration_ms"] - 1900) < 100
+    assert len(ready["peaks"]) > 500 and 0 < max(ready["peaks"]) <= 255
+    assert client.get(url.replace(ids["project"], str(ids["other"]))).status_code == 403
+    with sessions() as db:
+        statements = []
+        connection = db.connection()
+        event.listen(connection, "before_cursor_execute", lambda *args: statements.append(args[2]))
+        result = catalog(db, uuid.UUID(ids["project"]), kind="audio", user_id=ids["user"])
+        assert len(statements) == 2  # count and page, no per-track lookups
+        assert len(result["items"]) == 24
+        assert all(row["peaks"] == ready["peaks"] for row in result["items"])

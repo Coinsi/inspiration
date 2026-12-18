@@ -2,11 +2,12 @@ import { message as uiText } from "@/lib/localization";
 import { useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useQuery } from "@tanstack/react-query";
-import { Check, FileAudio, Film, FolderOpen, ImageOff, ImagePlus, Loader2, Paperclip, Play, RotateCcw, Upload, X } from "lucide-react";
+import { Check, FileAudio, Film, FolderOpen, ImageOff, ImagePlus, Loader2, Plus, Play, Settings2, Sparkles, AtSign, BookMarked, RotateCcw, Upload, X } from "lucide-react";
 import { api, blobUrl } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { MediaImage } from "@/components/MediaImage";
-import { MediaVideo } from "@/components/MediaVideo";
+import { MediaAudio } from "@/components/MediaAudio";
+import { MediaStageVideo } from "@/components/MediaVideo";
 import { Badge } from "@/components/ui/badge";
 import { Modal } from "@/components/ui/modal";
 import { SearchField } from "@/components/ui/search-field";
@@ -24,7 +25,12 @@ export function AttachmentPreview({ projectId, item }: { projectId: string; item
   useI18n();
   const url = item.preview_url || (item.blob_hash ? blobUrl(projectId, item.blob_hash, item.kind === "video" ? "playback" : undefined) : "");
   const cover = item.thumbnail_hash || item.blob_hash;
-  return <div className="attachment-preview-stage">{item.kind === "audio" ? <><FileAudio size={54} /><audio src={url} controls /></> : item.kind === "video" ? <MediaVideo src={url} label={item.title} poster={cover ? blobUrl(projectId, cover, "thumbnail") : undefined} /> : <img src={url} alt={item.title} />}</div>;
+  return <div className="attachment-preview-stage">
+    {item.kind === "audio" ? <MediaAudio src={url} label={item.title} density="stage"/>
+      : item.kind === "video" ? <MediaStageVideo src={url} label={item.title}
+          poster={cover ? blobUrl(projectId, cover, "thumbnail") : undefined} />
+        : <img src={url} alt={item.title} />}
+  </div>;
 }
 function Thumbnail({ projectId, item, onDimensions }: {
   projectId: string;
@@ -170,7 +176,11 @@ export function MessageAttachments({ projectId, attachments = [], references = [
   </>;
 }
 
-export function ConversationAddMenu({ disabled, onFiles, onLibrary, onObjects }: { disabled: boolean; onFiles: (files: FileList) => void; onLibrary: () => void; onObjects?: () => void }) {
+export function ConversationAddMenu({ disabled, onFiles, onLibrary, onObjects, onCommands, onProjectFiles, onSettings, onMemory }: {
+  disabled: boolean; onFiles: (files: FileList) => void; onLibrary: () => void;
+  onObjects?: () => void; onCommands?: () => void; onProjectFiles: () => void;
+  onSettings?: () => void; onMemory?: () => void;
+}) {
   const { t: uiText } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   return (
@@ -179,14 +189,14 @@ export function ConversationAddMenu({ disabled, onFiles, onLibrary, onObjects }:
         <DropdownMenu.Trigger asChild>
           <button type="button" className="conversation-tool conversation-tool-plain" disabled={disabled}
             aria-label={uiText("workbench:addContent")} title={uiText("workbench:addContent")}>
-            <Paperclip size={17} /><span>{uiText("workbench:addContent")}</span>
+            <Plus size={20} aria-hidden="true"/>
           </button>
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content className="studio-popup conversation-add-options" data-action-menu
             side="top" align="start" sideOffset={8} collisionPadding={12} loop
             onCloseAutoFocus={event => {
-              if (document.activeElement?.closest('[aria-modal="true"]')) event.preventDefault();
+              if (document.activeElement?.closest('[aria-modal="true"], textarea')) event.preventDefault();
             }}
           >
             <DropdownMenu.Item onSelect={() => input.current?.click()}>
@@ -198,6 +208,22 @@ export function ConversationAddMenu({ disabled, onFiles, onLibrary, onObjects }:
             {onObjects && <DropdownMenu.Item onSelect={onObjects}>
               <FolderOpen size={16} aria-hidden="true" /><span>{uiText("sref.add")}</span><small>{uiText("workbench:scriptShotsAndSettings")}</small>
             </DropdownMenu.Item>}
+            <DropdownMenu.Separator />
+            <DropdownMenu.Item onSelect={onProjectFiles}>
+              <AtSign size={16}/><span>{uiText("workbench:assistant.files")}</span><kbd>@</kbd>
+            </DropdownMenu.Item>
+            {onCommands && <DropdownMenu.Item data-command-trigger="" onSelect={onCommands}>
+              <Sparkles size={16}/><span>{uiText("workbench:commandLabel")}</span><kbd>/</kbd>
+            </DropdownMenu.Item>}
+            {onMemory && <DropdownMenu.Item onSelect={onMemory}>
+              <BookMarked size={16}/><span>{uiText("workbench:libraryMemory")}</span>
+            </DropdownMenu.Item>}
+            {onSettings && <>
+              <DropdownMenu.Separator />
+              <DropdownMenu.Item className="conversation-agent-trigger" onSelect={onSettings}>
+                <Settings2 size={16}/><span>{uiText("workbench:assistant.customize")}</span>
+              </DropdownMenu.Item>
+            </>}
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
       </DropdownMenu.Root>

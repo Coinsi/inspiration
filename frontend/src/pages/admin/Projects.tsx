@@ -1,3 +1,4 @@
+import { MediaAudio } from "@/components/MediaAudio";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
@@ -247,5 +248,5 @@ function ReviewMedia({ url, type }: { url: string; type: string }) {
   if (!src) return <Loading />;
   const props = { src, onError: () => setFailed(true) };
   return type === "image" ? <img {...props} alt={t("common:preview")} /> :
-    type === "audio" ? <audio {...props} controls /> : <video {...props} controls playsInline />;
+    type === "audio" ? <MediaAudio src={src} label={t("common:preview")} /> : <video {...props} controls playsInline />;
 }

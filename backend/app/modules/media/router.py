@@ -197,6 +197,24 @@ def _range_number(value: str, size: int):
     return min(int(significant or "0"), size)
 
 
+@router.get("/blobs/{blob_hash}/waveform")
+def audio_waveform(
+    project_id: uuid.UUID,
+    blob_hash: str,
+    db: Annotated[Session, Depends(get_db, scope="function")],
+    authorization: str | None = Header(None),
+):
+    """Share the editor's cached envelope, after the original file's ownership check."""
+    from app.core.config import settings
+    from app.modules.media.timeline_preview import lookup
+
+    user_id = _media_user_id(None, authorization, db, project_id)
+    blob = db.scalar(_read_query(project_id, user_id, blob_hash, None))
+    if not blob or not blob.mime.startswith("audio/"):
+        raise NotFound(msg("media.theResourceDoesNotExist"))
+    return lookup(db, blob, worker_enabled=settings.library_worker_enabled)
+
+
 @router.get("/blobs/{blob_hash}")
 def get_blob(
     request: Request,

@@ -1,3 +1,4 @@
+import { MediaAudio } from "@/components/MediaAudio";
 
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -27,7 +28,6 @@ export function MediaSegmentPlayer({
   region?: RegionMatch | null;
 }) {
   const { t: uiText } = useI18n();
-  const Player = audioOnly ? "audio" : "video";
   const ref = useRef<HTMLMediaElement | null>(null);
   const [failed, setFailed] = useState(false),
     [loaded, setLoaded] = useState(false),
@@ -46,10 +46,14 @@ export function MediaSegmentPlayer({
         Math.abs(video.currentTime * 1000 - region.matched_at_ms) < 25,
     );
   };
+  if (audioOnly) {
+    return <MediaAudio src={src} start={start} end={end} label={label}
+      autoPlay={autoPlay} showRangeControls={showRangeControls} onMark={onMark}/>;
+  }
   return (
     <div className="space-y-2">
       <div className="relative">
-        <Player
+        <video
           ref={(element: HTMLMediaElement | null) => { ref.current = element; }}
           src={src}
           controls
@@ -67,7 +71,7 @@ export function MediaSegmentPlayer({
           onLoadedData={verifyMatch}
           preload="metadata"
           aria-label={label}
-          className={audioOnly ? "w-full" : "aspect-video w-full rounded-lg bg-black object-contain"}
+          className="aspect-video w-full rounded-lg bg-black object-contain"
           onError={() => setFailed(true)}
           onLoadedMetadata={() => {
             setLoaded(true);

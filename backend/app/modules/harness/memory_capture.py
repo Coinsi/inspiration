@@ -126,6 +126,50 @@ def _sentences(text):
     return [line.strip() for line in re.split(r"(?<=[。！？.!?；;])\s*|\n+", text) if line.strip()]
 
 
+def _retrieval(line, item):
+    """The model supplies terminology, never new facts or an editable identity."""
+    result = {}
+    # Match open-ended properties in any language, but only when grounded in
+    # the actual quote. A generic tag alone must never replace an older note.
+    subject, attribute = item.subject.strip(), item.attribute.strip()
+    if (
+        subject and attribute and subject.casefold() != attribute.casefold()
+        and subject in line and attribute in line
+        and subject not in attribute and attribute not in subject
+        and ":" not in subject + attribute
+    ):
+        result["property"] = f"{subject.casefold()}:{attribute.casefold()}"
+    aliases = list(dict.fromkeys(
+        cue.strip() for cue in item.aliases
+        if re.fullmatch(r"[\w· -]{2,32}", cue.strip())
+        and not (_EXCLUDE.search(cue) or _SKIP.search(cue) or memory.SECRET.search(cue))
+        and cue.strip().casefold() not in line.casefold()
+    ))
+    if aliases:
+        result.update(aliases=aliases, index=" ".join(aliases))
+    return result
+
+
+def _property(content, retrieval):
+    # A compatible older property is stable across changes in model vocabulary.
+    return _slot(content) or (retrieval or {}).get("property")
+
+
+def _same_property(selected, note, metadata):
+    """A model-suggested predecessor alone cannot authorize an unrelated overwrite."""
+    old = _property(selected.content, selected.retrieval)
+    new = _property(note.content, metadata)
+    if old and new:
+        return old == new
+    # One generation may have omitted the structured fields. Still require
+    # both original anchors in the other sentence, never an alias alone.
+    if old or new:
+        other = (note.content if old else selected.content).casefold()
+        subject, _, field = (old or new).partition(":")
+        return bool(subject and field and subject in other and field in other)
+    return False
+
+
 def _save(db, ctx, work_id, user, notes, versions=None):
     # Serialize with edits, pins and forget. Check source timestamps under the
     # same lock so an older completion cannot undo a newer choice.
@@ -139,19 +183,24 @@ def _save(db, ctx, work_id, user, notes, versions=None):
         .execution_options(populate_existing=True)
         .limit(memory.MAX_NOTES)
     ).all()
-    editable = {m.id: (m, at) for m, at in existing if m.capture_key and not m.pinned}
+    editable = {
+        m.id: (m, at) for m, at in existing
+        if m.capture_key and not m.pinned and not (m.retrieval or {}).get("paused")
+    }
     by_slot = {}
     for m, at in editable.values():
-        by_slot.setdefault(_slot(m.content) or m.capture_key, []).append((m, at))
+        by_slot.setdefault(_property(m.content, m.retrieval) or m.capture_key, []).append((m, at))
     # Keep the last explicit correction of each property in this very message.
     unique = {}
-    for note, replaces in notes:
-        unique[_slot(note.content) or note.content] = (note, replaces)
+    for note, replaces, metadata in notes:
+        unique[_property(note.content, metadata) or note.content] = (note, replaces, metadata)
     saved = []
-    for note, replaces in list(unique.values())[:3]:
-        slot = _slot(note.content)
+    changed = set()
+    for note, replaces, metadata in list(unique.values())[:3]:
+        slot = _property(note.content, metadata)
         if any(
-            m.content == note.content or (not m.capture_key and slot and _slot(m.content) == slot)
+            m.content == note.content
+            or (m.id not in editable and slot and _property(m.content, m.retrieval) == slot)
             for m, _ in existing
         ):
             continue
@@ -161,9 +210,9 @@ def _save(db, ctx, work_id, user, notes, versions=None):
         previous, at = matches[0] if matches else (None, None)
         if replaces and not previous:
             selected, timestamp = editable.get(replaces, (None, None))
-            if selected and (not slot or not _slot(selected.content)):
+            if selected and _same_property(selected, note, metadata):
                 previous, at = selected, timestamp
-        if previous and (not at or at >= user.created_at):
+        if previous and (previous.id in changed or not at or at >= user.created_at):
             continue
         if replaces and (not previous or previous.id != replaces):
             continue
@@ -184,9 +233,12 @@ def _save(db, ctx, work_id, user, notes, versions=None):
                     **note.model_dump(),
                 ),
                 capture_key=slot or f"one:{key}",
+                retrieval=metadata,
             )
         except (Conflict, NotFound):
             continue
+        if previous:
+            changed.add(previous.id)
         saved.append(note)
     return saved
 
@@ -223,7 +275,7 @@ def finish(db, ctx, run, task, action, versions):
     info = action.continuity
     turn = run.context.get("dialogue")
     if (
-        not info
+        (not info and not versions)
         or not turn
         or task.parent_id
         or run.context.get("side_for")
@@ -264,6 +316,15 @@ def finish(db, ctx, run, task, action, versions):
         or memory.SECRET.search(action.message)
     ):
         return
+    if versions and memory.enabled(run):
+        # References are resolved against the current private list in the UI.
+        # An edit or deletion cannot leave behind a cached copy of a preference.
+        user.context = {
+            **user.context,
+            "memory_refs": {k: v for k, v in list(versions.items())[:memory.MAX_RECALL]},
+        }
+    if not info:
+        return
     from app.modules.conversation.recall import hints
 
     fields = [hints(user), info.summary, *info.topics]
@@ -281,7 +342,7 @@ def finish(db, ctx, run, task, action, versions):
                     "quote": quote[:180],
                 },
             }
-    options = user.context.get("agent_options") or {}
+    options = user.context.get("agent_options") or user.context.get("inherited_options") or {}
     if not (
         turn.get("can_learn")
         and run.context.get("auto_memory")
@@ -307,7 +368,9 @@ def finish(db, ctx, run, task, action, versions):
         ):
             continue
         try:
-            notes.append((memory.Note(title=line[:48], content=line), item.replaces))
+            notes.append((
+                memory.Note(title=line[:48], content=line), item.replaces, _retrieval(line, item)
+            ))
         except ValidationError:
             continue
     saved = _save(db, ctx, run.work_id, user, notes, versions)

@@ -1,3 +1,4 @@
+import { MediaAudio } from "@/components/MediaAudio";
 import { message as uiText } from "@/lib/localization";
 import { Input } from "@/components/ui/input";
 import { StudioSelect } from "@/components/ui/studio-select";
@@ -635,15 +636,10 @@ export function LibrarySearch({
             )}
             {audio && target === "audio" && (
               <div className="flex w-full flex-wrap items-center gap-3 rounded-lg border bg-muted/30 p-3">
-                <AudioLines size={20} className="text-muted-foreground" />
-                <span className="max-w-48 truncate text-xs">{audio.name}</span>
-                <audio
-                  controls
-                  preload="metadata"
-                  className="h-9 max-w-full"
-                  src={`data:${audio.mime};base64,${audio.data}`}
-                  aria-label={uiText("library:previewSearchAudio")}
-                />
+                <div className="min-w-0 flex-1">
+                  <MediaAudio density="row" src={`data:${audio.mime};base64,${audio.data}`}
+                    label={audio.name || uiText("library:previewSearchAudio")} />
+                </div>
                 <button
                   type="button"
                   aria-label={uiText("library:removeSearchAudio")}

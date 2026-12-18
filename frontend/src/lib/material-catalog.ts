@@ -19,6 +19,7 @@ export type Material = {
   preview_hash: string | null;
   size_bytes: number;
   duration_ms: number | null;
+  peaks?: number[] | null;
   version_id: string | null;
 };
 

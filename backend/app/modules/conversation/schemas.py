@@ -114,7 +114,7 @@ class CutSelection(BaseModel):
 class AgentOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
     allow_web: bool = Field(default=False, exclude_if=lambda value: not value)
-    profile: Literal["standard", "extended"] = "standard"
+    profile: Literal["standard", "extended", "auto"] = "standard"
     use_memory: bool = True
     use_history: bool = Field(default=True, exclude_if=lambda value: value)
     auto_memory: bool = Field(default=False, exclude_if=lambda value: not value)
@@ -132,6 +132,7 @@ class GenerationConsent(BaseModel):
 
 
 class Send(BaseModel):
+    assistant_revision: tuple[int, int] | None = Field(default=None, exclude_if=lambda v: v is None)
     automation: GenerationConsent | None = Field(default=None, exclude_if=lambda v: v is None)
     project_files: list[FileReference] = Field(
         default_factory=list, max_length=12, exclude_if=lambda v: not v

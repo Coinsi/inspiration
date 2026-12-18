@@ -48,10 +48,10 @@ function Usage({ run }: { run: ProductionRun }) {
       {Object.entries(run.resources || {}).map(([unit, state]) => <div key={unit}>
         <strong>{names[unit] || unit}</strong>
         <span>{t("workbench:measuredAs")}{amount(state.measured, unit)}{t("workbench:upperLimit")}{amount(state.limit, unit)}</span>
-        <small>{t("workbench:reservedOrNotYetMeasured")}{amount(state.reserved_or_unknown, unit)}</small>
+        {state.reserved_or_unknown > 0 && <small>{t("workbench:reservedOrNotYetMeasured")}{amount(state.reserved_or_unknown, unit)}</small>}
       </div>)}
     </div>
-    <p>{t("workbench:reservedUsageRemainsToBeSettledGenerateBudget")}{policy.budget_points || 0}{t("workbench:point")}</p>
+    {policy.budget_points != null && <p>{t("workbench:taskIssue.budget", { n: policy.budget_points })}</p>}
   </>;
 }
 
@@ -121,14 +121,16 @@ export function ResourceSettings(props: SettingsProps) {
   const { run } = props;
   const [open, setOpen] = useState(!!stoppedBy(run));
   const allowed = ["paused", "failed", "needs_attention", "needs_plan_approval"].includes(run.status);
+  const finished = ["succeeded", "canceled"].includes(run.status);
+  if (finished && !run.execution && !Object.keys(run.resources || {}).length && !run.policy.budget_points) return null;
   return <div className="production-resources">
     <button type="button" className="production-text-button" aria-expanded={open} onClick={() => setOpen(!open)}>
-      {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}{t("workbench:usageAndResourceSettings")}
+      {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}{t(finished ? "workbench:taskIssue.usage" : "workbench:usageAndResourceSettings")}
     </button>
     {open && <div className="production-resource-body">
       <Usage run={run} />
       {allowed ? <EditLimits key={run.id + "/" + run.revision} {...props} />
-        : !["succeeded", "canceled"].includes(run.status) && <small>{t("workbench:afterPausingTheMaximumNumberOfResourcesCanBe")}</small>}
+        : !finished && <small>{t("workbench:afterPausingTheMaximumNumberOfResourcesCanBe")}</small>}
     </div>}
   </div>;
 }

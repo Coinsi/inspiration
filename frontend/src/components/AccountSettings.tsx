@@ -4,12 +4,14 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
 import {
+  ArrowUpRight,
   Camera,
   KeyRound,
   Check,
   Languages,
   LockKeyhole,
   Moon,
+  SlidersHorizontal,
   Sun,
   UserRound,
 } from "lucide-react";
@@ -25,6 +27,7 @@ import { Modal } from "@/components/ui/modal";
 import { useConfirm } from "@/components/ui/confirm";
 import { GoogleAuthButton } from "@/components/GoogleAuthButton";
 import { googleAuthError, startGoogleAuth, type AuthProviders } from "@/lib/google-auth";
+import { AssistantPreferences } from "./AssistantPreferences";
 import "./account-settings.css";
 
 const PersonalModelServices = lazy(() => import("./PersonalModelServices").then(module => ({
@@ -38,7 +41,7 @@ export function AccountSettings(props: {
 }) {
   useI18n();
   if (
-    !["profile", "security", "preferences", "models"].includes(
+    !["profile", "security", "preferences", "models", "assistant"].includes(
       props.panel || "",
     )
   )
@@ -62,6 +65,14 @@ function SettingsContent({
     confirm = useConfirm();
   const location = useLocation();
   const queryClient = useQueryClient();
+  const activeTab = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const tab = activeTab.current;
+    const nav = tab?.parentElement;
+    if (tab && nav && nav.scrollWidth > nav.clientWidth) {
+      tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }, [panel]);
   const savedUsername = me?.user.username;
   const editableUsername = isGeneratedUsername(savedUsername)
     ? ""
@@ -158,6 +169,7 @@ function SettingsContent({
       label: uiText("account:modelServices"),
       icon: KeyRound,
     },
+    { key: "assistant", label: uiText("workbench:settingsTitle"), icon: SlidersHorizontal },
     { key: "profile", label: uiText("account:profile"), icon: UserRound },
     { key: "security", label: uiText("account:security"), icon: LockKeyhole },
     {
@@ -189,10 +201,10 @@ function SettingsContent({
               {editableUsername && <span>@{editableUsername}</span>}
             </div>
           </div>
-          <a className="studio-link" href="/account/connections">{uiText("agents:authorizedApps")}</a>
           {tabs.map(({ key, label, icon: Icon }) => (
             <button
               key={key}
+              ref={panel === key ? activeTab : undefined}
               disabled={busy}
               aria-current={panel === key ? "page" : undefined}
               onClick={() => {
@@ -206,8 +218,13 @@ function SettingsContent({
               {label}
             </button>
           ))}
+          <a href="/account/connections">
+            <ArrowUpRight size={17} />
+            {uiText("agents:authorizedApps")}
+          </a>
         </nav>
         <section className="account-settings-content">
+          {panel === "assistant" && <AssistantPreferences />}
           {panel === "models" && (
             <Suspense fallback={<p role="status">{uiText("account:loadingModelServices")}</p>}>
               <PersonalModelServices />

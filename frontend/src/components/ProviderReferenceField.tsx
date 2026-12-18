@@ -1,3 +1,4 @@
+import { MediaAudio } from "@/components/MediaAudio";
 import { useI18n } from "@/lib/i18n";
 import { message as uiText } from "@/lib/localization";
 import { useRef, useState } from "react";
@@ -277,7 +278,7 @@ export function ProviderReferenceField({
         bodyClassName="provider-result-expanded"
       >
         {preview?.kind === "audio" ? (
-          <audio src={previewUrl || undefined} controls />
+          previewUrl && <MediaAudio src={previewUrl} label={preview.filename} density="stage" />
         ) : preview?.kind === "video" ? (
           <video src={previewUrl || undefined} controls playsInline />
         ) : (

@@ -1,7 +1,7 @@
 // Self-contained local UI fixture. No account, external service or model calls.
 import assert from "node:assert/strict";
 import { resolve } from "node:path";
-import { startChatFixture } from "./chat-fixture.mjs";
+import { assistantDefaults, signedInUser, startChatFixture } from "./chat-fixture.mjs";
 
 const { browser, out, url, close } = await startChatFixture("../test-results/book-reading");
 const updated_at = "2026-12-12T08:30:00.000112Z";
@@ -64,6 +64,8 @@ try {
       const address = new URL(route.request().url());
       const path = address.pathname.replace("/api/v1/projects/fixture", "");
       const ok = json => route.fulfill({ json });
+      if (path === "/api/v1/me") return ok(signedInUser);
+      if (path === "/assistant-settings") return ok(assistantDefaults);
       if (path === "/providers") return ok([{ provider_name: "writer", kind: "llm", enabled: true, config: { is_default: true, model: "writer", label: "创作模型" } }]);
       if (path === "/works") return ok([]);
       if (path === "/workbench/references" || path === "/attachments") return ok({ items: [], has_more: false });

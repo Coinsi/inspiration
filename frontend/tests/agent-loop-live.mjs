@@ -73,7 +73,8 @@ async function done(label, timeout = 40000) {
 }
 async function runFirstVisit() {
   await page.goto(url.href);
-  await button("助手设置").click();
+  await page.locator(".conversation-add-menu > button").click();
+  await page.locator(".conversation-agent-trigger").click();
   await page.getByText("标准流程", { exact: true }).click();
   await page.getByRole("option", { name: "长流程" }).click();
   await page.getByLabel("允许提议 E2B 沙箱").check();
@@ -97,6 +98,10 @@ async function runFirstVisit() {
   await button("引用本章").click();
   await screenshot("03-file");
   await button("收起项目文件").click();
+  await page.locator(".conversation-add-menu > button").click();
+  await page.locator(".conversation-agent-trigger").click();
+  await page.getByLabel("允许提议 E2B 沙箱").check();
+  await button("完成").click();
   await send("读这一章，再用沙箱求和，计算 1 到 100 的总和。");
   await done("运行沙箱代码");
   assert.ok(await button("允许本次运行").isDisabled());
@@ -267,7 +272,8 @@ async function verifyReturn() {
   assert.equal(sends.length, 0);
   assert.deepEqual(errors, []);
   console.log("PASS fresh profile restored dependent outputs without resubmission.");
-  await button("助手设置").click();
+  await page.locator(".conversation-add-menu > button").click();
+  await page.locator(".conversation-agent-trigger").click();
   await page.getByText("标准流程", { exact: true }).click();
   await page.getByRole("option", { name: "长流程" }).click();
   await button("完成").click();

@@ -31,20 +31,21 @@
   opacity: 0.55;
   margin-top: 4px;
 }
-.account-settings-nav > button {
+.account-settings-nav > :is(button, a) {
   display: flex;
   align-items: center;
   gap: 10px;
   width: 100%;
   padding: 12px;
+  text-decoration: none;
   border-radius: 9px;
   text-align: left;
   font-size: 13px;
   margin-bottom: 5px;
   color: hsl(var(--muted));
 }
-.account-settings-nav > button:hover,
-.account-settings-nav > button[aria-current] {
+.account-settings-nav > :is(button, a):hover,
+.account-settings-nav > :is(button, a)[aria-current] {
   background: hsl(var(--elevated));
   color: hsl(var(--fg));
 }
@@ -208,7 +209,7 @@
   .account-settings-person {
     display: none;
   }
-  .account-settings-nav > button {
+  .account-settings-nav > :is(button, a) {
     width: auto;
     flex: 1 0 auto;
     min-height: 44px;
@@ -219,7 +220,7 @@
     font-size: 12px;
     white-space: nowrap;
   }
-  .account-settings-nav > button svg {
+  .account-settings-nav > :is(button, a) svg {
     width: 15px;
     flex-shrink: 0;
   }

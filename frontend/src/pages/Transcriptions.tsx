@@ -1,3 +1,4 @@
+import { MediaAudio } from "@/components/MediaAudio";
 import { useI18n } from "@/lib/i18n";
 import { message as uiText } from "@/lib/localization";
 import { Input } from "@/components/ui/input";
@@ -536,13 +537,8 @@ function Editor({
               autoPlay
             />
           ) : proxy && audio ? (
-            <audio
-              src={blobUrl(projectId, proxy)}
-              className="w-full"
-              controls
-              preload="metadata"
-              aria-label={uiText("writing:previewOriginalCaptionedMedia")}
-            />
+            <MediaAudio src={blobUrl(projectId, proxy)}
+              label={uiText("writing:previewOriginalCaptionedMedia")} />
           ) : proxy ? (
             <video
               src={blobUrl(projectId, proxy)}

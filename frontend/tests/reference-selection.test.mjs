@@ -293,15 +293,21 @@ test('unknown capabilities disable new picks while errors offer a retry', async 
 
 test('historical attachment previews and reuse preserve attachment and reference identities', async () => {
   const reused = [], attachment = saved(audio);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  client.setQueryData(["audio-preview", "/projects/p/blobs/audio-hash"], { status:"ready", peaks:[20,120,230,12], duration_ms:4300 });
   let tree;
   await act(async () => {
-    tree = create(React.createElement(I18nProvider, null, React.createElement(MessageAttachments, {
+    tree = create(React.createElement(I18nProvider, null, React.createElement(QueryClientProvider, { client },
+      React.createElement(MessageAttachments, {
       projectId: 'p', attachments: [attachment], references: [image], onReuse: item => reused.push(item),
-    })));
+    }))));
   });
   try {
     await act(async () => tree.root.findByProps({ 'aria-label': '预览 音频 1' }).props.onClick());
-    assert.equal(tree.root.findByType('audio').props.controls, true);
+    const player = tree.root.findByProps({'data-density':'stage'});
+    assert.match(player.findByType('audio').props.src, /\/blobs\/audio-hash\?/);
+    assert.equal(player.findByProps({className:'audio-track'}).findByType('input').props.max, 4.3);
+    assert.equal(player.findAllByProps({className:'audio-toggle'}).length, 1);
     await act(async () => tree.root.findByProps({ 'aria-label': '再次引用 音频 1' }).props.onClick());
     await act(async () => tree.root.findByProps({ 'aria-label': '再次引用 图片 1' }).props.onClick());
     assert.equal(reused[0].id, attachment.id);

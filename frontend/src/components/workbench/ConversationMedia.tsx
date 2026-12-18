@@ -1,5 +1,6 @@
 import { useI18n } from "@/lib/i18n";
 
+import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui/header-menu";
 import { Input } from "@/components/ui/input";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
@@ -13,7 +14,7 @@ import {
   ArrowUpRight,
   Maximize2,
   History,
-  ChevronDown,
+  Download,
   Columns2,
   MessageSquare,
   RotateCcw,
@@ -57,7 +58,6 @@ export type MediaReferenceSelection = {
 type ResultActions = {
   /** Restore the original request to the composer; this does not generate media. */
   onRecreate?: (output: MediaOutput) => void;
-  /** Reference an existing result in a text discussion; ranges do not edit the file. */
   /** Reference an existing result in a text discussion; ranges do not edit the file. */
   onReference?: (output: MediaOutput, selection: MediaReferenceSelection) => void;
 };
@@ -374,7 +374,15 @@ export function ConversationMediaCard({
   const [rangeStart, setRangeStart] = useState("0");
   const [rangeEnd, setRangeEnd] = useState("");
   const isImage = output.type === "image";
-  const resultLabel = `${isImage ? uiText("common:image") : uiText("gen.video")} ${index + 1}${outputCount && multiple ? ` / ${outputCount}` : ""}`;
+  const video = output.type === "video";
+  const audio = output.type === "audio";
+  const suffix = returnTo ? "&return=" + encodeURIComponent(returnTo) : "";
+  const sourceTask = projectId && output.job_id
+    ? `/projects/${projectId}/tasks?kind=generation&task=${output.job_id}${suffix}` : taskHref;
+  const detail = `/projects/${projectId}/materials?generation=${output.id}${suffix}`;
+  const discuss = uiText(isImage ? "workbench:discussThisImage" : video ? "workbench:letSDiscussThisSection" : "workbench:result.voice");
+  const reuseLabel = uiText(isImage ? "workbench:continueEditingTheImage" : "workbench:useAsAVideoReference");
+  const resultLabel = `${isImage ? uiText("common:image") : audio ? uiText("common:audio") : uiText("gen.video")} ${index + 1}${outputCount && multiple ? ` / ${outputCount}` : ""}`;
   const validRange = rangeStart.trim() !== "" && rangeEnd.trim() !== "" && Number.isFinite(Number(rangeStart))
     && Number.isFinite(Number(rangeEnd)) && Number(rangeStart) >= 0 && Number(rangeEnd) > Number(rangeStart)
     && Number(rangeEnd) <= duration;
@@ -390,21 +398,11 @@ export function ConversationMediaCard({
     if (source === "poster") setPosterRatio(width / height);
     else setDecodedRatio(width / height);
   };
-  if (output.type === "audio") return (
-    <figure className="conversation-media-result" data-output-id={output.id}>
-      {title && <bdi className="conversation-result-title" title={title}>{title}</bdi>}
-      <MediaAudio src={src} label={multiple ? uiText("workbench:audioTrackValue", { value: index + 1 }) : uiText("workbench:generatedAudio")} />
-      <figcaption>
-        <Link to={`/projects/${projectId}/materials?generation=${output.id}${returnTo ? `&return=${encodeURIComponent(returnTo)}` : ""}`}>{uiText("workbench:assetDetails")}</Link>
-        {onRecreate && <button type="button" disabled={disabled} onClick={() => onRecreate(output)}>{uiText("workbench:createAgain")}</button>}
-      </figcaption>
-    </figure>
-  );
   return (
     <figure
       ref={figure}
       data-output-id={output.id}
-      data-video={!isImage || undefined}
+      data-video={video || undefined} data-audio={audio || undefined}
       className="conversation-media-result"
       onLoadedMetadataCapture={event => {
         const video = event.target;
@@ -424,7 +422,8 @@ export function ConversationMediaCard({
         } as CSSProperties
       }
     >
-      {isImage ? (
+      {audio ? <MediaAudio src={src} durationMs={output.duration_ms}
+        label={title || (multiple ? uiText("workbench:audioTrackValue", {value:index+1}) : uiText("workbench:generatedAudio"))}/> : isImage ? (
         <button
           className="conversation-image-preview"
           onClick={() => setPreview(true)}
@@ -448,52 +447,62 @@ export function ConversationMediaCard({
           onDimensions={dimensions}
         />
       )}
-      {title && <bdi className="conversation-result-title" title={title}>{title}</bdi>}
+      {!audio && title && <bdi className="conversation-result-title" title={title}>{title}</bdi>}
       <figcaption className="conversation-media-actions">
-        {output.type === "video" && output.clip_timing ? (
+        {video && output.clip_timing ? (
           <span className="conversation-clip-timing" title={resultLabel}>
             {(simulated || multiple) && <span>{simulated ? uiText("workbench:simulateResultlabel", { resultLabel }) : resultLabel}</span>}
-            <span>{uiText("workbench:clipActual", {
-              actual: Number((output.clip_timing.actual_ms / 1000).toFixed(2)),
-            })}</span>
+            <span>{uiText("workbench:clipActual", {actual: Number((output.clip_timing.actual_ms / 1000).toFixed(2))})}</span>
             <span>{uiText("workbench:clipPreset", {target: output.clip_timing.target_ms / 1000})}</span>
           </span>
-        ) : <span className="conversation-result-caption">{simulated ? uiText("workbench:simulateResultlabel", { resultLabel }) : resultLabel}</span>}
+        ) : (simulated || multiple && !audio) &&
+          <span className="conversation-result-caption">{simulated ? uiText("workbench:simulateResultlabel", { resultLabel }) : resultLabel}</span>}
         <div className="conversation-media-next">
-          {onReference && <button type="button" disabled={disabled} onClick={() => onReference(output, { index })}>
-            <MessageSquare size={14} />{isImage ? uiText("workbench:discussThisImage") : uiText("workbench:letSDiscussThisSection")}
+          {onReference && <button type="button" aria-label={discuss} title={discuss}
+            disabled={disabled} onClick={() => onReference(output, {index})}>
+            <MessageSquare size={15}/><span>{uiText("workbench:result.discuss")}</span>
           </button>}
-          {isImage && <button type="button" disabled={disabled} onClick={() => reuse(output, "image")}>
-              <WandSparkles size={14} />{uiText("workbench:continueEditingTheImage")}</button>}
-          {!isImage && !onReference && <button type="button" disabled={disabled} onClick={() => reuse(output, "video")}><Film size={14} />{uiText("workbench:useAsAVideoReference")}</button>}
+          {!audio && <button type="button" disabled={disabled} aria-label={reuseLabel} title={reuseLabel}
+            onClick={() => reuse(output, isImage ? "image" : "video")}>
+            {isImage ? <WandSparkles size={15}/> : <Film size={15}/>}
+            <span>{uiText(isImage ? "workbench:result.edit" : "workbench:result.ref")}</span>
+          </button>}
+          {audio && projectId && <Link to={detail}><ArrowUpRight size={15}/><span>{uiText("workbench:assetDetails")}</span></Link>}
         </div>
-        <details className="conversation-result-more">
-          <summary>{uiText("workbench:more")}<ChevronDown size={13} /></summary>
-          <div className="conversation-result-options">
-          {(isImage || onReference) && <button type="button" disabled={disabled} onClick={() => reuse(output, "video")}>
-            <Film size={14} />{isImage ? uiText("workbench:generateVideo") : uiText("workbench:useAsAVideoReference")}
-          </button>}
-          {onRecreate && <button type="button" disabled={disabled} title={uiText("workbench:restoreTheOriginalRequestToTheInputBoxAnd")} onClick={() => onRecreate(output)}><RotateCcw size={14} />{uiText("workbench:adjustTheOriginalRequirement")}</button>}
-          {!isImage && onReference && <button type="button" disabled={disabled}
-            title={uiText("workbench:selectTheTimeRangeToBringBackTheDialogue")}
-            onClick={() => {
-              if (!duration) {
-                const player = figure.current?.querySelector("video");
-                if (player) { player.preload = "metadata"; player.load(); }
-              }
-              setRangeOpen(true); setRangeStart(String(Math.floor(position * 100) / 100));
-            }}>
-            <Scissors size={14} />{uiText("workbench:selectSegmentForDiscussion")}</button>}
-          {projectId && <Link
-            to={`/projects/${projectId}/materials?generation=${output.id}${returnTo ? `&return=${encodeURIComponent(returnTo)}` : ""}`}
-          >{uiText("workbench:assetDetails")}<ArrowUpRight size={14} />
-          </Link>}
-          {taskHref && (
-            <Link to={taskHref} aria-label={uiText("workbench:viewGeneratedTask")} title={uiText("workbench:viewGeneratedTask")}>
-              <History size={15} />{uiText("workbench:generationTask")}</Link>
-          )}
-          </div>
-        </details>
+        {(!!projectId || sourceTask || onRecreate || isImage || (video && onReference)) && <div className="conversation-result-more">
+          <ActionMenu label={uiText("workbench:result.more") + " · " + resultLabel}>
+            {isImage && <ActionMenuItem disabled={disabled} onSelect={() => reuse(output, "video")}>
+              <Film/>{uiText("workbench:generateVideo")}
+            </ActionMenuItem>}
+            {video && onReference && <ActionMenuItem disabled={disabled}
+              title={uiText("workbench:selectTheTimeRangeToBringBackTheDialogue")}
+              onSelect={() => {
+                if (!duration) {
+                  const player = figure.current?.querySelector("video");
+                  if (player) { player.preload = "metadata"; player.load(); }
+                }
+                setRangeOpen(true);
+                setRangeStart(String(position >= duration ? 0 : Math.floor(position * 100) / 100));
+                requestAnimationFrame(() => figure.current?.querySelector("input")?.focus());
+              }}>
+              <Scissors/>{uiText("workbench:selectSegmentForDiscussion")}
+            </ActionMenuItem>}
+            {onRecreate && <ActionMenuItem disabled={disabled} onSelect={() => onRecreate(output)}
+              title={uiText("workbench:restoreTheOriginalRequestToTheInputBoxAnd")}>
+              <RotateCcw/>{uiText("workbench:adjustTheOriginalRequirement")}
+            </ActionMenuItem>}
+            {(isImage || video && onReference || onRecreate) && (projectId || sourceTask) && <ActionMenuSeparator/>}
+            {projectId && !audio && <ActionMenuItem asChild>
+              <Link to={detail}><ArrowUpRight/>{uiText("workbench:assetDetails")}</Link>
+            </ActionMenuItem>}
+            {projectId && <ActionMenuItem asChild>
+              <a href={blobUrl(projectId,output.blob_hash) + "&download=true"} download><Download/>{uiText("workbench:result.download")}</a>
+            </ActionMenuItem>}
+            {sourceTask && <ActionMenuItem asChild>
+              <Link to={sourceTask}><History/>{uiText("workbench:viewGeneratedTask")}</Link>
+            </ActionMenuItem>}
+          </ActionMenu>
+        </div>}
       </figcaption>
       {rangeOpen && onReference && <form className="conversation-video-discussion" onSubmit={event => {
         event.preventDefault();

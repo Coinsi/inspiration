@@ -40,7 +40,8 @@ import { MaterialVideoPreview } from "@/components/MaterialVideoPreview";
 import { MediaAudio } from "@/components/MediaAudio";
 import { MediaImage } from "@/components/MediaImage";
 import { MediaPreview } from "@/components/MediaPreview";
-import { MediaVideo } from "@/components/MediaVideo";
+import { MediaPrompt } from "@/components/MediaPrompt";
+import { MediaStageVideo } from "@/components/MediaVideo";
 import { LibraryUpload } from "@/components/LibraryUpload";
 import { PendingUploads } from "@/components/PendingUploads";
 import { LibrarySearch, type SegmentResult } from "@/components/LibrarySearch";
@@ -169,7 +170,8 @@ function Collection({ projectId }: { projectId: string }) {
     queryKey: ["library-item", projectId, media],
     queryFn: () => api.get<LibraryMedia>(`${base}/items/${media}`),
     enabled: !!media,
-    refetchInterval: media ? 4000 : false,
+    refetchInterval: q => q.state.data?.versions.some(version =>
+      ["queued", "processing", "uploading"].includes(version.status)) ? 4000 : false,
   });
   const generated = useQuery({
     queryKey: ["material-generation", projectId, generation],
@@ -253,6 +255,11 @@ function Collection({ projectId }: { projectId: string }) {
     )
       mutation.mutate({ item, action: "trash" });
   }
+  // Earlier results store up to 120 characters of the prompt as the default name.
+  const result = generated.data;
+  const resultTitle = result && result.title.length > 38 && result.prompt?.startsWith(result.title)
+    ? result.work?.title || [kindNames[result.output_type], new Date(result.created_at).toLocaleDateString(formatLocale())].join(" · ")
+    : result?.title ?? "";
   return (
     <div className="studio-page material-workspace unified-materials">
       <header className="materials-heading">
@@ -375,7 +382,7 @@ function Collection({ projectId }: { projectId: string }) {
               ) : null}
             </div>
           ) : (
-            <div className="materials-grid">
+            <div className="materials-grid" data-audio-list={kind === "audio" && !deleted || undefined}>
               {list.data.items.map((item, index) => {
                 const previewKey = `${item.source}:${item.id}`;
                 const videoSrc =
@@ -384,78 +391,92 @@ function Collection({ projectId }: { projectId: string }) {
                   item.status === "ready" &&
                   !deleted &&
                   (item.preview_hash || item.blob_hash);
+                const audio = item.kind === "audio" && !item.is_test &&
+                  item.status === "ready" && !deleted && item.blob_hash;
                 return (
-                  <article className="material-tile" key={previewKey}>
-                    <div className="material-thumb">
-                      {videoSrc ? (
-                        <MaterialVideoPreview
-                          src={blobUrl(projectId, videoSrc, item.source === "upload" && item.preview_hash ? undefined : "playback")}
-                          poster={blobUrl(projectId, item.poster_hash || item.blob_hash || videoSrc, "thumbnail")}
-                          label={item.name}
-                          active={previewId === previewKey}
-                          priority={index === 0}
-                          onActiveChange={(active) =>
-                            setPreviewId((current) =>
-                              active
-                                ? previewKey
-                                : current === previewKey
-                                  ? null
-                                  : current,
-                            )
-                          }
-                          onOpen={() => open(item)}
-                        />
-                      ) : (
-                        <button
-                          className="material-preview-open"
-                          aria-label={uiText("library:previewName", { name: item.name })}
-                          disabled={deleted}
-                          onClick={() => open(item)}
-                        >
-                          {item.is_test ? (
-                            <span className="text-sm">{uiText("library:offlineTestingPlaceholder")}</span>
-                          ) : item.poster_hash ||
-                            (item.kind === "image" && item.blob_hash) ? (
-                            <MediaImage
-                              src={blobUrl(
-                                projectId,
-                                item.poster_hash || item.blob_hash!,
-                                "thumbnail",
-                              )}
-                              alt={item.name}
-                              priority={index === 0}
-                              deferUntilVisible
-                              showLoadingLabel
-                            />
-                          ) : item.kind === "video" ? (
-                            <Film size={34} />
-                          ) : item.kind === "audio" ? (
-                            <AudioLines size={34} />
-                          ) : item.kind === "image" ? (
-                            <span className="grid justify-items-center gap-2 text-xs"><ImageIcon size={28} />{uiText("library:noPreviewImage")}</span>
-                          ) : (
-                            <Users size={34} />
-                          )}
-                        </button>
-                      )}
-                      <span className="material-kind">
-                        {kindNames[item.kind]}
-                        {item.duration_ms
-                          ? ` · ${mediaTime(item.duration_ms)}`
-                          : ""}
-                      </span>
-                      {item.status !== "ready" && (
-                        <span className="material-status">
-                          {mediaStatus(item.status, currentLanguage())}
+                  <article className="material-tile" data-audio={audio ? true : undefined} key={previewKey}>
+                    {audio ? (
+                      <MediaAudio
+                        density="row"
+                        src={blobUrl(projectId, audio)}
+                        label={item.name}
+                        durationMs={item.duration_ms}
+                        peaks={item.peaks}
+                        suspended={Boolean(media || generation || attachment || editing || upload || impact || reuse)}
+                        onOpen={() => open(item)}
+                      />
+                    ) : (
+                      <div className="material-thumb">
+                        {videoSrc ? (
+                          <MaterialVideoPreview
+                            src={blobUrl(projectId, videoSrc, item.source === "upload" && item.preview_hash ? undefined : "playback")}
+                            poster={blobUrl(projectId, item.poster_hash || item.blob_hash || videoSrc, "thumbnail")}
+                            label={item.name}
+                            active={previewId === previewKey}
+                            priority={index === 0}
+                            onActiveChange={(active) =>
+                              setPreviewId((current) =>
+                                active
+                                  ? previewKey
+                                  : current === previewKey
+                                    ? null
+                                    : current,
+                              )
+                            }
+                            onOpen={() => open(item)}
+                          />
+                        ) : (
+                          <button
+                            className="material-preview-open"
+                            aria-label={uiText("library:previewName", { name: item.name })}
+                            disabled={deleted}
+                            onClick={() => open(item)}
+                          >
+                            {item.is_test ? (
+                              <span className="text-sm">{uiText("library:offlineTestingPlaceholder")}</span>
+                            ) : item.poster_hash ||
+                              (item.kind === "image" && item.blob_hash) ? (
+                              <MediaImage
+                                src={blobUrl(
+                                  projectId,
+                                  item.poster_hash || item.blob_hash!,
+                                  "thumbnail",
+                                )}
+                                alt={item.name}
+                                priority={index === 0}
+                                deferUntilVisible
+                                showLoadingLabel
+                              />
+                            ) : item.kind === "video" ? (
+                              <Film size={34} />
+                            ) : item.kind === "audio" ? (
+                              <AudioLines size={34} />
+                            ) : item.kind === "image" ? (
+                              <span className="grid justify-items-center gap-2 text-xs"><ImageIcon size={28} />{uiText("library:noPreviewImage")}</span>
+                            ) : (
+                              <Users size={34} />
+                            )}
+                          </button>
+                        )}
+                        <span className="material-kind">
+                          {kindNames[item.kind]}
+                          {item.duration_ms
+                            ? ` · ${mediaTime(item.duration_ms)}`
+                            : ""}
                         </span>
-                      )}
-                    </div>
+                        {item.status !== "ready" && (
+                          <span className="material-status">
+                            {mediaStatus(item.status, currentLanguage())}
+                          </span>
+                        )}
+                      </div>
+                    )}
                     <div className="material-tile-body">
-                      <h2 title={item.name}>
+                      {!audio && <h2 title={item.name}>
                         <button disabled={deleted} onClick={() => open(item)}>
                           {item.name}
                         </button>
-                      </h2>
+                      </h2>}
                       <div className="material-tile-meta">
                         <p>
                           {item.is_test ? uiText("library:offlineTest") : sourceNames[item.source]}
@@ -518,7 +539,7 @@ function Collection({ projectId }: { projectId: string }) {
           )}
         </>
       )}
-      <Modal open={!!media} title={detail.data?.name || uiText("library:assetDetails")} width={detail.data && !detail.data.deleted_at ? 1120 : 480} onClose={closeDetail}
+      <Modal open={!!media} title={uiText("library:assetDetails")} width={detail.data && !detail.data.deleted_at ? 1120 : 480} onClose={closeDetail}
         bodyClassName={detail.data && !detail.data.deleted_at ? "library-viewer-body" : "min-h-0 overflow-auto"}>
         {!detail.data ? <DetailStatus error={detail.error} retry={() => void detail.refetch()} /> :
           detail.data.deleted_at ? <div className="materials-error" role="status">{uiText("library:thisMaterialHasBeenMovedToTheRecycleBin")}<Button onClick={() => choose({ tab: "trash", media: "" })}>{uiText("library:goToTheRecycleBin")}</Button>
@@ -574,16 +595,18 @@ function Collection({ projectId }: { projectId: string }) {
                 <MediaPreview
                   src={blobUrl(projectId, generated.data.blob_hash)}
                   displaySrc={blobUrl(projectId, generated.data.blob_hash, "display")}
-                  label={generated.data.title}
+                  label={resultTitle}
                   filename={`inspiration-${generation}`}
                 />
               ) : generated.data.output_type === "audio" ? (
-                <MediaAudio src={blobUrl(projectId, generated.data.blob_hash)} label={generated.data.title} />
+                <MediaAudio density="stage" src={blobUrl(projectId, generated.data.blob_hash)}
+                  label={resultTitle} durationMs={generated.data.duration_ms} />
               ) : (
-                <MediaVideo
+                <MediaStageVideo
                   src={blobUrl(projectId, generated.data.blob_hash, "playback")}
-                  label={generated.data.title}
-                  presentation="studio"
+                  label={resultTitle}
+                  width={generated.data.width} height={generated.data.height}
+                  durationMs={generated.data.duration_ms || undefined}
                   poster={blobUrl(projectId, generated.data.poster_hash || generated.data.blob_hash, "thumbnail")}
                 />
               )}
@@ -593,18 +616,17 @@ function Collection({ projectId }: { projectId: string }) {
                 {generated.data.output_type === "image" ? (
                   <ImageIcon size={15} />
                 ) : generated.data.output_type === "audio" ? <AudioLines size={15} /> : <Film size={15} />}{uiText("gen.gen")}{kindNames[generated.data.output_type]}
-                <span>{uiText("library:savedToMaterialLibrary")}</span>
               </div>
-              {generated.data.title.length > 60 ? (
+              {resultTitle.length > 50 ? (
                 <details className="material-result-title">
                   <summary>
-                    <h2>{generated.data.title}</h2>
+                    <h2>{resultTitle}</h2>
                     <ChevronDown size={15} aria-hidden="true" />
                     <span className="sr-only">{uiText("library:expandOrCollapseMaterialName")}</span>
                   </summary>
                 </details>
               ) : (
-                <h2>{generated.data.title}</h2>
+                <h2>{resultTitle}</h2>
               )}
               <MaterialProfile
                 projectId={projectId}
@@ -688,6 +710,7 @@ function Collection({ projectId }: { projectId: string }) {
                 >
                   <ArrowUpRight size={15} />{uiText("library:sourceTask")}</Link>
               </div>
+              {generated.data.prompt && <MediaPrompt key={generation} text={generated.data.prompt} />}
               {generated.data.output_type !== "audio" && <div className="material-result-usage">
                 <h3>{uiText("library:useOfTheWork")}</h3>
                 <AdoptMaterial
@@ -697,11 +720,6 @@ function Collection({ projectId }: { projectId: string }) {
                   kind={generated.data.output_type}
                 />
               </div>}
-              <details className="material-result-prompt">
-                <summary>{uiText("library:draftPrompt")}<ChevronDown size={15} aria-hidden="true" />
-                </summary>
-                <p>{generated.data.prompt || uiText("library:noHintWordsRecorded")}</p>
-              </details>
             </aside>
           </div>
         )}
@@ -715,11 +733,12 @@ function Collection({ projectId }: { projectId: string }) {
               src={blobUrl(projectId, attached.data.blob_hash)} label={attached.data.title}
               displaySrc={blobUrl(projectId, attached.data.blob_hash, "display")}
               filename={attached.data.filename} />
-              : attached.data.kind === "video" ? <MediaVideo
+              : attached.data.kind === "video" ? <MediaStageVideo
                 src={blobUrl(projectId, attached.data.blob_hash, "playback")} label={attached.data.title}
+                durationMs={attached.data.duration_ms || undefined}
                 poster={blobUrl(projectId, attached.data.blob_hash, "thumbnail")} />
-              : <audio className="w-full" controls preload="metadata"
-                src={blobUrl(projectId, attached.data.blob_hash)} aria-label={attached.data.title} />}
+              : <MediaAudio density="stage" durationMs={attached.data.duration_ms}
+                 src={blobUrl(projectId, attached.data.blob_hash)} label={attached.data.title} />}
           </div>
           <aside className="material-result-info">
             <div className="material-result-kind">{kindNames[attached.data.kind]}{uiText("library:conversationAttachments")}</div>

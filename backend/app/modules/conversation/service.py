@@ -53,7 +53,7 @@ def summary(c):
 
 def message_out(m):
     context = dict(m.context or {})
-    for key in ("exclude_recall", "dialogue_decision", "private_turn"):
+    for key in ("exclude_recall", "dialogue_decision", "private_turn", "inherited_options"):
         context.pop(key, None)
     system_spans = context.pop("system_copy", None)
     system_error = context.pop("system_error", None)
@@ -470,6 +470,11 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=
         raise Conflict(msg('conversation.restoreThisConversationBeforeSendingMoreMessages'))
     if _has_active(db, c, include_production=False):
         raise Conflict(msg('conversation.thisConversationHasAnUnfinishedTaskPleaseReviewContinue'))
+    requested_options = data.agent_options
+    if not retry_message_id and settings.production_harness_enabled:
+        from app.modules.identity.assistant import resolve_turn
+
+        data = resolve_turn(db, ctx, data)
     # Bound loading as well as model context, even after thousands of turns.
     rows, more = _page(db, c)
     ordinal = rows[-1].ordinal + 1 if rows else 1
@@ -558,8 +563,10 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=
     effective = reply.context.get("production") or {}
     if effective.get("use_memory") is False or effective.get("use_history") is False:
         user.context["private_turn"] = True
-    if data.agent_options:
-        user.context["agent_options"] = data.agent_options.model_dump()
+    if requested_options:
+        user.context["agent_options"] = requested_options.model_dump()
+    elif data.agent_options:
+        user.context["inherited_options"] = data.agent_options.model_dump()
     if data.automation:
         user.context["automation"] = data.automation.model_dump()
     if retry_message_id:
@@ -673,7 +680,7 @@ def _retry_payload(db, ctx, c, reply_row, allow_resume, allow_completed):
     return {
         "content": source.content,
         "mode": context.get("mode", "standard"),
-        "agent_options": context.get("agent_options"),
+        "agent_options": context.get("agent_options") or context.get("inherited_options"),
         "project_files": context.get("file_requests", []),
         # Editing restores the original labels and versions without another
         # lookup per file. A programmatic retry only takes Send fields.

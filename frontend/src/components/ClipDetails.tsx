@@ -1,3 +1,4 @@
+import { MediaAudio } from "@/components/MediaAudio";
 import { useI18n } from "@/lib/i18n";
 import { type Lang } from "@/lib/localization";
 import { useRef, useState } from "react";
@@ -74,7 +75,7 @@ export function ClipDetails({ project, clip, scene, locale }: { project: string;
               (uiText("interface:referenceInformationWasNotRecorded", { lng: locale }))}</p>}
           {ref && <div className="mt-2" role="region" aria-label={ref.label}>
             <p className="mb-1 text-xs text-muted-foreground">{(activeRef ?? 0) + 1} · {ref.label}{ref.role !== ref.label && " · " + ref.role}</p>
-            {ref.kind === "audio" ? <audio controls src={blobUrl(project, ref.blob_hash)} /> :
+            {ref.kind === "audio" ? <MediaAudio src={blobUrl(project, ref.blob_hash)} label={ref.label} /> :
               ref.kind === "video" ? <div className="h-56"><MediaVideo label={ref.label} src={blobUrl(project, ref.blob_hash, "playback")} /></div> :
               <MediaImage alt={ref.label} src={blobUrl(project, ref.blob_hash, "display")} className="h-56 bg-transparent [&_img]:object-contain" />}
           </div>}

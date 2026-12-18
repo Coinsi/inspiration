@@ -1,7 +1,7 @@
 // Actual chat components, deterministic API fixtures. No paid provider calls.
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { startChatFixture } from './chat-fixture.mjs';
+import { assistantDefaults, signedInUser, startChatFixture } from './chat-fixture.mjs';
 const { browser, out, url, close } = await startChatFixture('../test-results/production-chat');
 let run, conversation, rejectSend = false, rejectControl = false;
 let controlGate, controlArrived;
@@ -19,6 +19,8 @@ try {
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1/projects/fixture', '');
     const method = route.request().method(), ok = json => route.fulfill({ json });
+    if (path === "/api/v1/me") return ok(signedInUser);
+    if (path === "/assistant-settings") return ok(assistantDefaults);
     if (path === '/providers') return ok([{ provider_name: 'text', kind: 'llm', enabled: true, config: { is_default: true, model: 'text', label: '文字模型' } }]);
     if (path === '/works') return ok([]);
     if (path === '/workbench/references' || path === '/attachments') return ok({ items: [], has_more: false });
@@ -55,6 +57,14 @@ try {
     if (run.status === 'succeeded') await page.locator('.conversation-message-assistant').waitFor();
     else await page.locator('.production-task[data-status]').waitFor({ state: 'attached' });
   };
+  scenario('needs_attention', 'failed');
+  run.tasks = [];
+  conversation.messages[1].content = '';
+  await load();
+  await page.getByText('这条记录没有保留具体原因，可查看任务步骤。').waitFor();
+  await page.getByRole('button', {name:'任务未完成'}).click();
+  await page.getByRole('dialog').waitFor();
+  await page.keyboard.press('Escape');
   scenario('needs_attention', 'waiting_input');
   conversation.messages[1].context.production.questions = [
     { task_id: 'task', message: run.tasks[0].state.question },
@@ -281,7 +291,7 @@ try {
   await page.screenshot({path: resolve(out, 'model-retry-320.png')});
   await page.locator('.production-brief-toggle').click();
   const detail = page.getByRole('dialog');
-  await detail.getByText('查看步骤', {exact:true}).click();
+  await detail.getByRole('button', { name:/^查看步骤/ }).click();
   await detail.getByText('等待模型重试', {exact:true}).first().waitFor();
   assert.equal(await detail.locator('time').last().getAttribute('datetime'), nextTry);
   await page.keyboard.press('Escape');

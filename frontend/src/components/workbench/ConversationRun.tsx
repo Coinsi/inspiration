@@ -21,7 +21,7 @@ import "./conversation-run.css";
 
 export type AgentOptions = {
   allow_web?: boolean;
-  profile: "standard" | "extended";
+  profile: "standard" | "extended" | "auto";
   use_memory: boolean;
   use_history?: boolean;
   auto_memory?: boolean;
@@ -145,7 +145,7 @@ export type ChatStep = {
   validation?: { done: number; total: number };
   id: string; tool: string; role?: string; message: string; status: string; parent_id?: string; job_id?: string | null;
   error?: {
-    code?: string; retryable?: boolean; recovery?: string;
+    code?: string; message?: string; retryable?: boolean; recovery?: string;
     model_retry?: ModelRetry; model_service?: boolean; retry_limit?: "step" | "receipt";
   };
 };
@@ -155,11 +155,12 @@ export function snapshot(run: ChatRun, steps: ChatStep[], error?: string): Produ
   if (run.event_sequence === undefined || steps.some(step => step.error?.code === "QUOTA_EXCEEDED")) return;
   return {
     id: run.run_id, goal: "", engine: run.engine || "", model_provider: run.model_provider, status: run.status, revision: run.revision,
-    error: run.pause_code ? { code: run.pause_code, message: error } : undefined,
+    error: run.pause_code || error ? { code: run.pause_code || undefined, message: error } : undefined,
     event_sequence: run.event_sequence, policy: { budget_points: run.limits?.budget_points }, plan: run.plan, plan_estimate: run.plan_estimate,
+    questions: run.questions,
     tasks: steps.map(step => ({
       id: step.id, parent_id: step.parent_id, key: step.id, role: step.role || step.tool, goal: step.message,
-      status: step.status, validation: step.validation, error: step.error ? { ...step.error, message: error } : undefined,
+      status: step.status, validation: step.validation, error: step.error ? { ...step.error, message: step.error.message || error } : undefined,
     })),
   };
 }

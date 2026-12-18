@@ -6,6 +6,13 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href : 'playwright');
 
+export const signedInUser = {user:{id:"studio-user",display_name:"创作者"}, memberships:[{project_id:"fixture",role:"admin"}]};
+export const assistantDefaults = {
+  personal: { revision: 0, options: {} }, project: { revision: 0, options: {} },
+  effective: { profile: "standard", use_memory: true, use_history: true, auto_memory: false,
+    allow_sandbox: false, allow_web: false },
+};
+
 export async function startChatFixture(folder) {
   const out = resolve(process.env.ARTIFACT_DIR || folder);
   await mkdir(out, { recursive: true });
@@ -14,10 +21,12 @@ export async function startChatFixture(folder) {
   await build({ stdin: { contents: `
   import React from 'react'; import {createRoot} from 'react-dom/client';
   import {QueryClient,QueryClientProvider} from '@tanstack/react-query'; import {BrowserRouter} from 'react-router-dom';
-  import {AuthProvider} from './src/lib/auth'; import {I18nProvider} from './src/lib/i18n';
+  import {AuthProvider, useAuth} from './src/lib/auth'; import {I18nProvider} from './src/lib/i18n';
   import {ConversationWorkspace} from './src/components/workbench/ConversationWorkspace';
+  localStorage.setItem('inspiration_token','offline-fixture');
+  function ReadyChat(){ return useAuth().me ? <ConversationWorkspace projectId="fixture"/> : null; }
   const q=new QueryClient({defaultOptions:{queries:{retry:false}}});
-  createRoot(document.getElementById('root')).render(<I18nProvider><QueryClientProvider client={q}><AuthProvider><BrowserRouter><ConversationWorkspace projectId="fixture"/></BrowserRouter></AuthProvider></QueryClientProvider></I18nProvider>);
+  createRoot(document.getElementById('root')).render(<I18nProvider><QueryClientProvider client={q}><AuthProvider><BrowserRouter><ReadyChat/></BrowserRouter></AuthProvider></QueryClientProvider></I18nProvider>);
   `, resolveDir: process.cwd(), loader: 'tsx' }, bundle: true, loader: { '.svg': 'dataurl', '.png': 'dataurl' }, outfile: resolve(out, 'fixture.js'), format: 'esm', jsx: 'automatic', alias: { '@': resolve('src') }, define: { 'process.env.NODE_ENV': '"development"' } });
   await writeFile(resolve(out, 'index.html'), '<!doctype html><html class="light"><meta charset="utf-8"><link rel="stylesheet" href="/production.css"><link rel="stylesheet" href="/fixture.css"><style>body{margin:0}.conversation-workspace{height:100vh!important;min-height:0!important}#root{height:100vh}</style><div id="root"></div><script type="module" src="/fixture.js"></script></html>');
   const server = createServer(async (req, res) => { const name = ({ '/fixture.js': 'fixture.js', '/fixture.css': 'fixture.css', '/production.css': 'production.css' })[req.url] || 'index.html'; res.setHeader('Content-Type', name.endsWith('.js') ? 'text/javascript' : name.endsWith('.css') ? 'text/css' : 'text/html'); res.end(await readFile(resolve(out, name))); });
