@@ -403,7 +403,8 @@ def test_fixed_skill_version_is_not_replaced_by_newer_revision(studio):
             db, ids, conversation(db, ids), skills=[{"id": skill.id, "revision": 1}]
         )
         assert reply.context["skills"] == [{"id": str(skill.id), "revision": 1}]
-        assert reply.context["applied_skills"] == [
+        assert "applied_skills" not in reply.context
+        assert reply.context["selected_skills"] == [
             {"id": str(skill.id), "revision": 1, "name": "镜头方法"}
         ]
         assert run.context["skills"][0]["revision"] == 1

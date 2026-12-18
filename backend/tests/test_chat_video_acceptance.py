@@ -254,3 +254,39 @@ def test_precision_contracts_and_private_diagnostics():
         }
         result = validation_feedback.failure(check, index=2)
         assert "not public" not in str(result) and "第 2 个" in result["message"]
+
+
+@pytest.mark.parametrize(("prompt", "frames", "accepted"), [
+    ("不超过4秒", 100, False),
+    ("不要超过 4 秒", 104, False),
+    ("至少 4 秒", 92, False),
+    ("画面保持 4 秒以内", 96, True),
+    ("at least 4 seconds", 98, True),
+])
+def test_numeric_limits_survive_validation_and_decode(
+    studio, monkeypatch, tmp_path, prompt, frames, accepted,
+):
+    _, sessions, _ = studio
+    rid, _, _ = direct_clip(studio, monkeypatch, tmp_path, seconds=frames / 24, goal=prompt)
+    runtime.execute(claim(sessions, rid), sessions)
+    with sessions() as db:
+        task = db.scalars(select(ProductionTask)).one()
+        check, = task.state["technical_checks"]
+        assert task.status == ("succeeded" if accepted else "failed")
+        assert check["expected"]["duration_tolerance_ms"] == video_timing.STRICT_MS
+        if not accepted:
+            assert not validation_feedback.recheckable(check)
+            assert "4 秒" in validation_feedback.failure(check)["message"]
+
+
+def test_duration_range_stays_out_of_provider_arguments():
+    from app.modules.harness import media_plan
+
+    item = media_plan.Item(
+        provider="test", request_type="video", prompt="风景", provider_params={"duration": 4},
+        min_duration_ms=3800, max_duration_ms=4000,
+    )
+    assert item.limits() == {"min_duration_ms": 3800, "max_duration_ms": 4000}
+    assert "min_duration_ms" not in item.generation().model_dump()
+    with pytest.raises(ValueError):
+        media_plan.Item(**{**item.model_dump(), "max_duration_ms": 3900})

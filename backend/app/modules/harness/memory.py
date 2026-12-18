@@ -254,7 +254,7 @@ def _terms(goal):
     words = re.findall(r"[a-z0-9_-]{2,40}|[\u3400-\u9fff]{2,}", goal.lower()[:8000])
     terms = []
     for word in words:
-        if len(word) > 3 and word[0] >= "\u3400":
+        if len(word) > 2 and word[0] >= "\u3400":
             terms.extend(word[i : i + 2] for i in range(len(word) - 1))
         else:
             terms.append(word)
@@ -270,16 +270,22 @@ def _phrases(goal):
     return list(dict.fromkeys(s.strip() for s in values if s.strip()))[-4:]
 
 
-def recall(db, ctx, run, goal, selected=()):
+def recall(db, ctx, run, goal, selected=(), *, sources=()):
     if not enabled(run) or ctx.user.id != run.created_by or ctx.project.id != run.project_id:
         return []
-    return _ranked(db, ctx, run.work_id, goal, selected=selected)
+    return _ranked(db, ctx, run.work_id, goal, selected=selected, sources=sources)
 
 
-def _ranked(db, ctx, work_id, query, *, selected=(), search=False):
+def _ranked(db, ctx, work_id, query, *, selected=(), search=False, sources=(), probe=False):
     value = func.lower(Memory.title + " " + Memory.content)
     needle = query[:8000].replace("\x00", " ").lower()
-    matches = [func.strpos(value, term) > 0 for term in _terms(needle)]
+    terms = _terms(needle)
+    if not search:
+        terms = [t for t in terms if t not in {
+            "上次", "一次", "之前", "以后", "一个", "这个", "一下", "怎么", "请问",
+            "需要", "可以", "记得", "what", "the", "to", "for", "of", "is", "and", "in",
+        }]
+    matches = [func.strpos(value, term) > 0 for term in terms]
     phrases = [func.strpos(value, phrase) > 0 for phrase in _phrases(needle)]
     # An exact name late in a long brief outranks generic words repeated in
     # earlier notes. Restrict ownership and work before selecting any content.
@@ -290,6 +296,14 @@ def _ranked(db, ctx, work_id, query, *, selected=(), search=False):
     if search:
         statement = statement.where(or_(named, *phrases, *matches))
     else:
+        filters = [Memory.pinned, named, *phrases, *matches]
+        if selected:
+            filters.append(Memory.id.in_(selected))
+        if sources:
+            filters.append(Memory.source_message_id.in_(sources))
+        statement = statement.where(or_(*filters))
+        if probe:
+            return db.scalar(statement.limit(1)) is not None
         statement = statement.add_columns(
             Memory.revision, Memory.work_id, Memory.title, Memory.content,
             Memory.pinned, Memory.source_message_id,

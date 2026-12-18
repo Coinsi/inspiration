@@ -11,7 +11,7 @@ from app.core.permissions import require
 from app.models.agent import AgentRun
 from app.models.conversation import ConversationMessage
 from app.models.identity import Project
-from app.modules.agent import tools
+from app.modules.agent import governance, tools
 from app.modules.assist.targets import get_adapter
 from app.modules.generation import jobs
 
@@ -132,7 +132,9 @@ def create(db, ctx, data):
 
         if {s.id for s in data.skill_versions} != set(data.skills):
             raise Conflict(msg('agent.theSelectedSkillDoesNotMatchTheVersionPlease'))
-        selected_skills = selected_versions(db, ctx.project.id, data.skill_versions, actor_id=ctx.user.id)
+        selected_skills = selected_versions(
+            db, ctx.project.id, data.skill_versions, actor_id=ctx.user.id,
+        )
     else:
         selected_skills = snapshots(db, ctx, data.skills)
     r = AgentRun(
@@ -178,6 +180,7 @@ def review(db, ctx, run_id, step_id, data):
         raise Conflict(msg('agent.thisStepDoesNotRequireReview'))
     job = None
     if data.action == "approve":
+        governance.check_review(ctx, r, step)
         result = tools.apply_review(db, ctx, r, step)
         if step["tool"] == "generation.request":
             job = result
@@ -306,16 +309,13 @@ def control(db, ctx, run_id, data):
 
 
 def invoke_external(db, ctx, data):
-    from types import SimpleNamespace
-
     from app.core.errors import CapabilityUnsupported
 
+    governance.require_tool(data.tool, public=True)
     spec, args = tools.parse(data.tool, data.arguments)
-    if data.tool in ("finish", "skill.load", "skill.read_file"):
-        raise CapabilityUnsupported(msg('agent.thisToolIsOnlyUsedWithinOnlineTasksPlease'))
     if not spec.review:
-        result = tools.execute(
-            db, ctx, SimpleNamespace(scope=[], skill_snapshot=[]), data.tool, data.arguments
+        result = governance.execute(
+            db, ctx, None, data.tool, data.arguments, public=True
         )
         audit.record(
             db,
@@ -360,11 +360,12 @@ def invoke_external(db, ctx, data):
         steps=[],
         status="waiting_review",
     )
-    result = tools.execute(db, ctx, r, data.tool, data.arguments)
+    result = governance.execute(db, ctx, r, data.tool, data.arguments, public=True)
     r.steps = [
         {
             "id": uuid.uuid4().hex,
             "tool": data.tool,
+            "contract": governance.contract(data.tool),
             "arguments": data.arguments,
             "message": "外部 AI 提出的操作，请核对后决定是否应用。",
             "status": "review",

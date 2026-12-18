@@ -18,21 +18,12 @@ from app.core.database import get_db
 from app.core.deps import get_project_context
 from app.core.errors import Forbidden, NotFound, Unauthorized
 from app.core.localization import LANGUAGES, match_language, msg, render_labels
-from app.modules.agent import connections, mcp_oauth, schemas, service, tools
+from app.modules.agent import connections, governance, mcp_oauth, schemas, service, tools
 from app.modules.skill.methods import METHODS, get_method
 
 router = APIRouter(tags=["creative methods"])
 DB = Depends(get_db, scope="function")
-PUBLIC_TOOLS = {
-    "project.overview",
-    "shot.list",
-    "object.read",
-    "object.propose_edit",
-    "library.search",
-    "canvas.read",
-    "job.read",
-    "generation.request",
-}
+PUBLIC_TOOLS = governance.PUBLIC_TOOLS
 
 
 def method_language(response: Response, lang: str | None = None):
@@ -150,7 +141,7 @@ def create_server():
     @server.tool(annotations=read_only)
     async def list_creative_tools() -> list[dict[str, Any]]:
         """List the supported project operations and their argument schemas."""
-        return [item for item in tools.catalogue() if item["name"] in PUBLIC_TOOLS]
+        return governance.catalogue(public=True)
 
     @server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False))
     async def invoke_creative_tool(

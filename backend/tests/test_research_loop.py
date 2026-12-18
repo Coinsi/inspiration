@@ -235,7 +235,13 @@ def read_last_matches(packet):
     }
 
 
-def test_no_pin_recovers_one_book_then_an_unrelated_topic_closes_it(studio, monkeypatch):
+@pytest.mark.parametrize(("topic", "answer"), [
+    ("二加二等于多少？", "四。"),
+    ("剪辑软件的时间线怎么添加背景音乐？", "把音频拖到音轨上。"),
+])
+def test_no_pin_recovers_one_book_then_an_unrelated_topic_closes_it(
+    studio, monkeypatch, topic, answer,
+):
     ref = populate(studio)
     url = start(studio, monkeypatch)
     first = send(studio, url, "小说中是谁在港口归还信物？")
@@ -272,8 +278,9 @@ def test_no_pin_recovers_one_book_then_an_unrelated_topic_closes_it(studio, monk
     assert "book_reading" not in packets[0] and packets[1]["decision_feedback"]
     assert packets[-1]["book_reading"][0]["indexed"] == 90
 
-    other = send(studio, url, "帮我算一下二加二")
-    message, _ = play(studio, url, monkeypatch, other, [finish("四", basis="unrelated")])
+    other = send(studio, url, topic)
+    message, _ = play(studio, url, monkeypatch, other, [finish(answer, basis="unrelated")])
+    assert message["content"] == answer
     assert message["context"]["production"]["reading"]["status"] == "closed"
     for question in ("加上三", "再加五"):
         next_id = send(studio, url, question)

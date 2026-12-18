@@ -149,7 +149,8 @@ def register(tool, handler, review_handler=None):
         _REVIEW_HANDLERS[tool.name] = review_handler
 
 
-def catalogue(group=None):
+def catalogue(group=None, *, names=None):
+    selected = set(names) if names is not None else None
     return [
         {
             "name": t.name,
@@ -160,7 +161,7 @@ def catalogue(group=None):
             "version": t.version,
         }
         for t in CATALOG.values()
-        if group is None or t.group == group
+        if (group is None or t.group == group) and (selected is None or t.name in selected)
     ]
 
 

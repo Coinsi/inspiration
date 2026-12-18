@@ -93,7 +93,11 @@ def _create_request(context, args, request_key):
     work_id = args.work_id or context.work_id
     if args.work_id and str(args.work_id) != str(context.work_id):
         raise Forbidden(msg('harness.generateTargetThatDoesNotBelongToTheCurrent'))
-    selected = {(str(s["id"]), s["revision"]) for s in context.skill_snapshot}
+    # A suggested reading is not a grant to attach that document directly to
+    # a provider request. Only user-selected, version-pinned documents qualify.
+    selected = {
+        (str(s["id"]), s["revision"]) for s in context.skill_snapshot if not s.get("optional")
+    }
     if any((str(s.id), s.revision) not in selected for s in args.skills):
         raise Forbidden(msg('harness.generateOnlyTheFixedSkillVersionSelectedInThis'))
     raw = args.model_dump(exclude={"prompt"})

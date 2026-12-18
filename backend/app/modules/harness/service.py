@@ -790,7 +790,15 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             if deciding(run, task):
                 # The user just clarified the deliverable. Never unlock an
                 # approved plan, a fixed file requirement or a quote-only cap.
-                task.state.pop("turn_intent", None)
+                intent = task.state.pop("turn_intent", None)
+                previous = task.state.pop("goals", None)
+                if previous or intent:
+                    # Only an authenticated reply at a waiting-input boundary
+                    # can reopen the goals. Preserve them as context, not grants.
+                    task.state["previous_goals"] = previous or []
+                    task.state["previous_intent"] = intent
+                    task.state["goal_revision"] = task.state.get("goal_revision", 0) + 1
+                    task.state.pop("media_quote", None)
             task.status = "queued"
         run.status = "queued"
     elif data.action == "recheck_media":

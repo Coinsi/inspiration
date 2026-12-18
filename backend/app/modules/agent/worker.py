@@ -15,7 +15,7 @@ from app.core.errors import AppError
 from app.core.localization import msg
 from app.models.agent import AgentRun
 from app.models.generation import GenerationJob
-from app.modules.agent import service, tools
+from app.modules.agent import governance, service, tools
 from app.modules.agent.schemas import ModelAction
 from app.modules.assist.service import _engine
 
@@ -142,7 +142,7 @@ def advance(run_id):
             if r.status == "waiting_job":
                 steps = copy.deepcopy(r.steps)
                 step = steps[-1]
-                result = tools.execute(db, ctx, r, "job.read", {"id": step["job_id"]})
+                result = governance.execute(db, ctx, r, "job.read", {"id": step["job_id"]})
                 if result["status"] in ("pending", "submitted", "running"):
                     return False
                 step.update(
@@ -174,14 +174,16 @@ def advance(run_id):
                             or any(not isinstance(n, str) for n in names)
                         ):
                             raise ValueError("请按 names 加载1到4个工具")
-                        available = {t["name"] for t in tools.catalogue()}
+                        available = {t["name"] for t in governance.catalogue(ctx, r)}
                         if set(names) - available:
                             raise ValueError("工具不存在")
                         result = {"loaded": names}
                         spec = None
                     else:
-                        spec, _ = tools.parse(step["tool"], step["arguments"])
-                        result = tools.execute(db, ctx, r, step["tool"], step["arguments"])
+                        result = governance.execute(db, ctx, r, step["tool"], step["arguments"])
+                        spec = tools.CATALOG[step["tool"]]
+                        if spec.review:
+                            step["contract"] = governance.contract(spec.name)
                     step.update(
                         result=json.loads(json.dumps(result, default=str)),
                         status="review" if spec and spec.review else "succeeded",
@@ -225,25 +227,17 @@ def advance(run_id):
                     for name in s.get("result", {}).get("loaded", []):
                         loaded = [n for n in loaded if n != name] + [name]
             loaded = loaded[-4:]
-            directory = [
-                t
-                for t in tools.catalogue()
-                if t["name"] != "present" or (r.input_context or {}).get("conversation_id")
-            ]
+            from app.modules.harness.skill_routing import resolve
+
+            directory = governance.catalogue(ctx, r)
+            available_skills, _ = resolve(
+                governance.context_for(r), {s["name"]: (s, None) for s in directory}, {}, r.goal,
+            )
             payload = {
                 "goal": r.goal,
                 "conversation_context": r.input_context or {},
                 "scope": r.scope,
-                "available_skills": [
-                    {
-                        "id": s["id"],
-                        "name": s["name"],
-                        "description": s["description"],
-                        "revision": s["revision"],
-                        **({"instructions": s["instructions"]} if s.get("method_id") else {}),
-                    }
-                    for s in (r.skill_snapshot or [])
-                ],
+                "available_skills": available_skills,
                 "tools": [
                     t
                     if t["name"] in loaded or t["name"] == "finish"

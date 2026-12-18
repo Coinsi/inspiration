@@ -8,7 +8,8 @@ from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
 from app.models.agent import AgentRun
 from app.models.conversation import ConversationMessage
-from app.modules.agent import schemas, service, tools
+from app.modules.agent import governance, schemas, service, tools
+from app.modules.tools.capabilities import policy_for
 
 router = APIRouter(prefix="/projects/{project_id}/agent", tags=["agent"])
 DB = Depends(get_db, scope="function")
@@ -18,7 +19,13 @@ RUN = Depends(require_action("agent.run"))
 
 @router.get("/tools")
 def catalogue(ctx: ProjectContext = READ):
-    return tools.catalogue()
+    # The skill editor needs the full vocabulary, including tools that require
+    # a future selection or work. Mark the narrower external API explicitly.
+    public = governance.public_names()
+    return [
+        {**item, "external": item["name"] in public, "effect": policy.effect}
+        for item in tools.catalogue() if (policy := policy_for(item["name"])) is not None
+    ]
 
 
 @router.post("/runs")

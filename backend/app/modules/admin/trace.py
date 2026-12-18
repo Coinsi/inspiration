@@ -364,6 +364,50 @@ def _events(db, run, before, limit):
     ]
 
 
+def _route_evidence(row):
+    """Do not pass arguments, user text or unregistered names to the console."""
+    from app.modules.tools import registry
+
+    def registered(values, limit):
+        if not isinstance(values, list):
+            return []
+        return [s for s in values[:limit] if isinstance(s, str) and s in registry.CATALOG]
+
+    item = dict(row._mapping)
+    routes = item.pop("skill_route")
+    read = item.pop("skill_read")
+    loaded = item.pop("loaded")
+    results = item.pop("results")
+    if row.tool == "capabilities.discover":
+        item["loaded"] = registered(loaded, 4)
+        if type(results) is int and results >= 0:
+            item["results"] = results
+    skills = []
+    for rec in [*(routes[:8] if isinstance(routes, list) else []), read]:
+        if not isinstance(rec, dict) or not identifier(rec.get("id")):
+            continue
+        if type(rec.get("revision")) is not int or rec.get("origin") not in (
+            "selected", "optional",
+        ):
+            continue
+        if rec.get("status") not in (
+            "candidate", "missing_tools", "no_reader", "match_limit", "included",
+            "excerpt", "read", "file",
+        ):
+            continue
+        skills.append({
+            "id": str(identifier(rec["id"])), "revision": rec["revision"],
+            **({"position": rec["position"]} if (
+                type(rec.get("position")) is int and 1 <= rec["position"] <= 8
+            ) else {}),
+            "origin": rec["origin"], "status": rec["status"],
+            "missing": registered(rec.get("unavailable_tools"), 16),
+        })
+    if skills:
+        item["skill_route"] = skills
+    return item
+
+
 def attempts(db, run_id, task_id, offset, limit):
     # The worker may successfully hand a failing tool receipt back to the
     # model. Show the tool outcome without changing the scheduler's status.
@@ -381,6 +425,16 @@ def attempts(db, run_id, task_id, offset, limit):
             case(_STREAM_REASONS, value=Attempt.error["message_key"].astext).label("stream_reason"),
             Attempt.operation["phase"].astext.label("phase"),
             Attempt.operation["tool"].astext.label("tool"),
+            Attempt.operation["skill_route"].label("skill_route"),
+            Attempt.operation["skill_read"].label("skill_read"),
+            case(
+                (Attempt.operation["tool"].astext == "capabilities.discover",
+                 Attempt.result["loaded"]),
+            ).label("loaded"),
+            case(
+                (Attempt.operation["tool"].astext == "capabilities.discover",
+                 Attempt.result["total"]),
+            ).label("results"),
             func.coalesce(
                 Attempt.result[("error", "detail", "reason")].astext == "invalid_tool_arguments",
                 False,
@@ -399,7 +453,7 @@ def attempts(db, run_id, task_id, offset, limit):
     return {
         "items": [
             {
-                **row._mapping,
+                **_route_evidence(row),
                 "phase": LABEL(row.phase),
                 "tool": LABEL(row.tool),
                 "code": LABEL(row.code),

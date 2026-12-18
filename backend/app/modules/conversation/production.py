@@ -14,7 +14,7 @@ from sqlalchemy import func, literal_column, select
 
 from app.core.config import settings
 from app.core.errors import Conflict, NotFound
-from app.core.localization import command_intent, display, label_ref, msg
+from app.core.localization import command_intent, command_question, display, label_ref, msg
 from app.models.conversation import Conversation, ConversationMessage
 from app.models.harness import ProductionAttempt, ProductionEvent, ProductionRun, ProductionTask
 from app.modules.conversation import production_view
@@ -87,6 +87,7 @@ def _history_references(db, ctx, history):
 
 
 def _direct_plan(db, ctx, conversation, data):
+    from app.modules.harness import video_timing
     from app.modules.harness.media_tools import GenerateArgs, estimate
     from app.modules.skill.service import selected_versions
 
@@ -127,6 +128,9 @@ def _direct_plan(db, ctx, conversation, data):
                 tool="media.generate",
                 arguments=args.model_dump(mode="json"),
                 expected_output="artifact",
+                output_requirements=(
+                    video_timing.bounds(data.content) if args.request_type == "video" else {}
+                ),
             )
         ],
     )
@@ -281,7 +285,7 @@ def start(db, ctx, conversation, message, data, history):
     omitted = []
     # Conversation sends hold the conversation lock. Resolve a pending production
     # before creating a new run, so ordinary feedback does not fork the work.
-    continuation = prior = None
+    continuation = prior = prior_event = None
     target = None
     if guidance:
         target = _owned_run(db, ctx, conversation.id, guidance.run_id, lock=True)
@@ -291,14 +295,20 @@ def start(db, ctx, conversation, message, data, history):
             from app.modules.harness import autonomy
 
             return autonomy.revoke(db, ctx, target, message, data, key)
-        if guidance.action == "interact" and command_intent(data.content) in {
+        asking = guidance.action in {"interact", "respond"} and command_question(data.content)
+        if asking:
+            # Never forward a question to the approval, reply or impact paths.
+            guidance = guidance.model_copy(update={"action": "ask"})
+        elif guidance.action == "interact" and command_intent(data.content) in {
             "pause", "resume", "cancel", "confirm", "reject",
         }:
             guidance = guidance.model_copy(update={"action": "respond"})
-        fresh = _starts_new_turn(db, target, message, data)
+        fresh = not asking and _starts_new_turn(db, target, message, data)
         original = _check_continuation(target, data, exact=fresh)
         if not fresh and guidance.action in during_run.SIDE_ACTIONS:
-            side = during_run.prepare_side(db, target, data)
+            side = during_run.prepare_side(
+                db, target, data.model_copy(update={"production": guidance})
+            )
             # No implicit switch to a different model or memory policy for a
             # side question. The submitted request stays intact for replays.
             options = original.model_copy(update={"auto_memory": False, "allow_sandbox": False})
@@ -356,6 +366,14 @@ def start(db, ctx, conversation, message, data, history):
                     .with_for_update()
                     .execution_options(populate_existing=True)
                 )
+    if continuation and not prior_event and command_question(data.content):
+        # An older client can omit the control envelope. Protect the same
+        # question here, before archiving the main reply or merging its inputs.
+        target = continuation
+        original = _check_continuation(target, data)
+        side = during_run.prepare_side(db, target, data)
+        options = original.model_copy(update={"auto_memory": False, "allow_sandbox": False})
+        continuation = None
     if continuation:
         if during_run.progress_requested(data):
             return during_run.receipt(db, continuation, message, data)
@@ -494,7 +512,10 @@ def start(db, ctx, conversation, message, data, history):
             contextual_media = bool(
                 data.media
                 and data.mode != "test"
-                and needs_generation_context(history, data.content)
+                and needs_generation_context(
+                    history, data.content, db=db, ctx=ctx, work_id=conversation.work_id,
+                    use_memory=options.use_memory and data.media.request_type in {"image", "video"},
+                )
             )
             if data.media:
                 plan, policy, quote = _direct_plan(db, ctx, conversation, data)
@@ -521,8 +542,10 @@ def start(db, ctx, conversation, message, data, history):
                     ),
                 ]
             if side:
-                policy = schemas.Policy(max_tasks=1, max_parallel=1, max_actions=24,
-                                        max_total_actions=24, effects=["read"], max_active_seconds=600)
+                policy = schemas.Policy(
+                    max_tasks=1, max_parallel=1, max_actions=24, max_total_actions=24,
+                    effects=["read"], max_active_seconds=600,
+                )
             run = service.create_run(
                 db,
                 ctx,
@@ -531,8 +554,12 @@ def start(db, ctx, conversation, message, data, history):
                     request_key=key,
                     work_id=conversation.work_id,
                     conversation_id=conversation.id,
-                    engine=target.engine if side else ("mock" if data.mode == "test" else "cloud_llm"),
-                    model_provider=target.model_provider if side else (None if data.mode == "test" else data.model_provider),
+                    engine=target.engine if side else (
+                        "mock" if data.mode == "test" else "cloud_llm"
+                    ),
+                    model_provider=target.model_provider if side else (
+                        None if data.mode == "test" else data.model_provider
+                    ),
                     scope=data.scope,
                     skills=[s.id for s in data.skills],
                     skill_versions=data.skills,
@@ -569,7 +596,10 @@ def start(db, ctx, conversation, message, data, history):
                 options_by_version = skill_versions(db, ctx.user.id)
                 if options_by_version:
                     run.context = {**run.context, "optional_skills": [
-                        {**choice.document, "id": str(ident), "revision": revision, "optional": True}
+                        {
+                            **choice.document, "id": str(ident), "revision": revision,
+                            "optional": True,
+                        }
                         for (ident, revision), choice in options_by_version.items()
                     ]}
             if not side:
@@ -621,7 +651,7 @@ def start(db, ctx, conversation, message, data, history):
         "model_provider": data.model_provider,
         "scope": [s.model_dump(mode="json") for s in data.scope],
         "skills": [s.model_dump(mode="json") for s in data.skills],
-        **({"applied_skills": _frozen_skills(run)} if data.skills else {}),
+        **({"selected_skills": _frozen_skills(run)} if data.skills else {}),
         "media": data.media.model_dump(mode="json") if data.media else None,
         # Keep the submitted command separate from live production metadata for
         # message idempotency and safe retry behavior.
@@ -981,7 +1011,9 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
     replies = [result["message"] for result in roots]
     content = "\n\n".join(replies)
     active_preview = saved_preview = ""
-    if not content and run.status in {"running", "queued", "paused", "failed", "canceled", "needs_attention"}:
+    if not content and run.status in {
+        "running", "queued", "paused", "failed", "canceled", "needs_attention",
+    }:
         active_preview = "\n\n".join(
             t.state["model_preview"] for t in rows
             if not t.parent_id and t.status == "running" and t.state.get("model_preview")
@@ -1198,7 +1230,9 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             **({"library_draft": roots[0]["library_draft"]}
                if run.status == "succeeded" and len(roots) == 1
                and roots[0].get("library_draft") else {}),
-            "goals": [g for task in rows if not task.parent_id for g in task.state.get("goals", [])][:12],
+            "goals": [
+                g for task in rows if not task.parent_id for g in task.state.get("goals", [])
+            ][:12],
             "matched_skills": [s for t in rows for s in t.state.get("matched_skills", [])][:8],
             "queued_goals": [t.goal[:180] for t in rows if t.state.get("appended")
                              and t.status in {"blocked", "queued"}],
@@ -1369,7 +1403,9 @@ def control(db, ctx, message, data):
     request_key = getattr(data, "request_key", None)
     origin = getattr(data, "origin", None) or "conversation_control"
     if request_key:
-        _apply_control(db, ctx, run, uuid.uuid5(message.id, str(request_key)), data.action, origin=origin)
+        _apply_control(
+            db, ctx, run, uuid.uuid5(message.id, str(request_key)), data.action, origin=origin,
+        )
     else:
         # Legacy clients can only distinguish consecutive identical commands.
         _apply_control(

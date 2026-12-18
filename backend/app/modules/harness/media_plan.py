@@ -18,15 +18,31 @@ class Item(GenerateArgs):
     prompt: str = Field(min_length=1, max_length=6000)
 
     copies: int = Field(default=1, ge=1, le=64, strict=True)
+    min_duration_ms: int | None = Field(
+        default=None, strict=True, gt=0, le=1_800_000, exclude_if=lambda x: x is None,
+    )
+    max_duration_ms: int | None = Field(
+        default=None, strict=True, gt=0, le=1_800_000, exclude_if=lambda x: x is None,
+    )
+
+    def limits(self):
+        return self.model_dump(include={"min_duration_ms", "max_duration_ms"}, exclude_none=True)
 
     def generation(self):
         # count belongs to a single provider request. Independent copies
         # receive distinct task IDs and business keys only after approval.
-        return GenerateArgs.model_validate(self.model_dump(exclude={"copies"}))
+        return GenerateArgs.model_validate(
+            self.model_dump(exclude={"copies", "min_duration_ms", "max_duration_ms"})
+        )
 
     @model_validator(mode="after")
     def usable(self):
         video_timing.normalize(self)
+        if limits := self.limits():
+            if self.request_type != "video" or "duration" not in self.provider_params:
+                raise ValueError("Video timing limits require a nominal provider_params.duration")
+            if not video_timing.within_bounds(self.provider_params["duration"] * 1000, limits):
+                raise ValueError("Choose a supported duration within the requested bounds")
         self.prompt = self.prompt.strip()
         if not self.prompt:
             raise ValueError("empty prompt")
@@ -65,7 +81,7 @@ def propose(db, ctx, context, args):
         options = arguments["provider_params"]
         if index in timings:
             options["duration"] = timings[index]
-        required = video_timing.acceptance(item.request_type, options, {})
+        required = video_timing.acceptance(item.request_type, options, item.limits())
         key = fingerprint({k: v for k, v in arguments.items() if k != "count"})
         if key in seen:
             raise CapabilityUnsupported(msg("harness.combineIdentical"))

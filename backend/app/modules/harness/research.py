@@ -796,20 +796,22 @@ def check_finish(db, ctx, run, task, state, action):
     thread = thread_for(run, task) or {}
     work = state.get("research", {})
     lookup_gap = _needs_evidence(state)
+    # A mode describes how to read a source, not whether the user still
+    # means that source. Only a historical hint can be dismissed this way.
+    if (
+        action.basis == "unrelated"
+        and not work and not lookup_gap
+        and thread.get("origin") == "history"
+        and not CHAPTER_LABEL.search(task.goal)
+        and not re.search(r"^(?:那|接着|继续)|书中|原著|刚才|上一章|下[一个]章", task.goal.strip())
+        and not any(f.get("name") and f["name"] in task.goal for f in thread.get("files", []))
+    ):
+        _publish(run, task, state, "closed")
+        return action
     required = bool(work or packet_for(run, task) or lookup_gap)
     if not required:
         if thread:
             _publish(run, task, state, "complete")
-        return action
-    if (
-        action.basis == "unrelated"
-        and not work
-        and not lookup_gap
-        and thread.get("origin") == "history"
-        and thread.get("mode") == "investigate"
-        and not re.search(r"^(?:那|接着|继续)|书中|原著|刚才|上一章|下[一个]章", task.goal.strip())
-    ):
-        _publish(run, task, state, "closed")
         return action
 
     work = state.setdefault("research", {})
@@ -956,7 +958,8 @@ timeline 任务至少两次不同检索且各有回读，先找到人物或主�
 若有 review_draft，请逐条复核初稿的时间、遗漏、引证位置、动机和推断，有缺口继续查，
 无误后直接提交修订后的完整答案。查证不足，缩小结论并说明限制。
 确实无依据才可用 finish 加 basis="insufficient"，其他正常答复禁止添加 basis。
-引用来自历史而本轮完全另起话题时，直接回答可加 basis="unrelated"。
+引用来自历史时先判断本轮是否继续讨论该作品，再决定如何检索。模式只是阅读提示。
+若本轮已换话题（例如剪辑软件里的时间线），不查询旧书，直接回答并加 basis="unrelated"。
 只有多份资料无法确定目标时才用 {"kind":"question","message":"请澄清"}。
 分类标准有多解时，直接解释口径、分组举证，别为此停下来提问。
 仅当 packet.sandbox 存在、用户需要计算且本轮显式引用了资料时，才可发现并提议 sandbox.run。

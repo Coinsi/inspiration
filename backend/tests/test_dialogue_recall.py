@@ -174,12 +174,36 @@ def test_tool_authorization_private_pairs_and_followup(studio, enabled, history)
         )["messages"]
 
 
+def complete_capture(studio, user, quotes, *, decision=None):
+    """Resolve the actual sent turn with the same versions the model saw."""
+    _, sessions, _ = studio
+    with sessions() as db:
+        run = db.scalar(select(ProductionRun).where(
+            ProductionRun.context["dialogue"]["message_id"].astext == user["id"]
+        ))
+        run.engine = "mock"
+        db.flush()
+        ticket = service.claim(db, run.id)
+        db.commit()
+        packet = runtime.prepare(db, ticket)["packet"]
+        db.commit()
+        info = {"preferences": [{"quote": quote} for quote in quotes]}
+        if decision:
+            info["decision"] = decision
+        answer = kernel.ACTION.validate_python(dict(kind="finish", message="好的", continuity=info))
+        runtime.apply_action(db, ticket, answer)
+        db.commit()
+        return packet
+
+
 def test_supersession_manual_pin_and_forget_are_final(studio):
     client, sessions, ids = studio
     a = "以后女主的服装统一用白色。"
     b = "以后女主的服装统一用蓝色。"
     original, _ = send(client, ids, a + "以后男主的服装统一用黑色。")
-    send(client, ids, "以后女主的服装统一用红色。" + b)
+    complete_capture(studio, original, [a, "以后男主的服装统一用黑色。"])
+    update, _ = send(client, ids, "以后女主的服装统一用红色。" + b)
+    complete_capture(studio, update, ["以后女主的服装统一用红色。", b])
     with sessions() as db:
         ctx = context(db, ids)
         notes = memory.listing(db, ctx)
@@ -202,6 +226,7 @@ def test_supersession_manual_pin_and_forget_are_final(studio):
         )
         db.commit()
     independent, _ = send(client, ids, a)
+    complete_capture(studio, independent, [a])
     with sessions() as db:
         ctx = context(db, ids)
         notes = memory.listing(db, ctx)
@@ -349,3 +374,34 @@ def test_rollup_never_publishes_active_or_secret_turns():
         7,
         9,
     ]
+
+
+def test_opt_in_learning_waits_for_evidence_and_separates_sentences(studio):
+    client, sessions, ids = studio
+    original = "以后女主的服装统一用白色。"
+    tentative = "以后女主的服装改成蓝色可能更好。"
+    changed = "以后女主的衣服改成绿色。"
+    other = "从第一集到大结局，男主都穿白衣。"
+    for line, decision in [
+        (original, None),
+        (tentative, {"kind": "deferred", "quote": tentative}),
+        ("以后女主的服装改成蓝色。", {"kind": "rejected", "quote": "以后女主的服装改成蓝色。"}),
+    ]:
+        user, _ = send(client, ids, line)
+        complete_capture(studio, user, [line], decision=decision)
+        with sessions() as db:
+            note, = memory.listing(db, context(db, ids))
+            assert note["content"] == original and note["revision"] == 1
+    update, _ = send(client, ids, changed)
+    complete_capture(studio, update, [changed])
+    mixed, _ = send(client, ids, "这一版暂时用绿色。" + other)
+    complete_capture(studio, mixed, ["这一版暂时用绿色。", other])
+    private, _ = send(client, ids, "以后旁白默认用英文。请勿保存。")
+    complete_capture(studio, private, ["以后旁白默认用英文。"])
+    with sessions() as db:
+        ctx = context(db, ids)
+        assert {(m["content"], m["revision"]) for m in memory.listing(db, ctx)} == {
+            (changed, 2), (other, 1),
+        }
+    user, _ = send(client, ids, "怎么给背景音乐做淡出？")
+    assert not complete_capture(studio, user, []).get("personal_memory")

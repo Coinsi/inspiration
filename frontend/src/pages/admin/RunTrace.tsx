@@ -31,6 +31,16 @@ type TraceItem = {
   cancel_origin?: string;
   stream_reason?: string;
   tool?: string;
+  loaded?: string[];
+  results?: number;
+  skill_route?: {
+    id: string;
+    revision: number;
+    position?: number;
+    origin: "selected" | "optional";
+    status: string;
+    missing: string[];
+  }[];
   code?: string;
   plan_position?: number;
   model?: string;
@@ -320,8 +330,9 @@ function Step({ id, item, number }: { id: string; item: TraceItem; number: numbe
     retry: 1,
     gcTime: 0,
   });
+  const toolName = (name: string) => t("workbench:run." + name, { defaultValue: name });
   const label = item.tool
-    ? t("workbench:run." + item.tool, { defaultValue: item.tool })
+    ? toolName(item.tool)
     : t("administration:ops." + item.kind, { defaultValue: t("administration:ops.taskStep") });
   return (
     <div className="ops-step">
@@ -388,9 +399,29 @@ function Step({ id, item, number }: { id: string; item: TraceItem; number: numbe
                 <div className="ops-activity" key={row.number}>
                   <div>
                     {t("administration:ops.retryN", { number: row.number })} <Badge value={row.status} />
-                    <small>{[row.tool, row.phase, row.invalid_arguments && t("workbench:stepInvalidInput"),
+                    <small title={[row.tool, row.phase].filter(Boolean).join(" · ")}>
+                      {[row.tool ? toolName(row.tool) : row.phase,
+                      row.invalid_arguments && t("workbench:stepInvalidInput"),
                       row.stream_reason && t("administration:ops.stream." + row.stream_reason),
                       row.code].filter(Boolean).join(" · ")}</small>
+                    {row.results != null && (
+                      <small title={row.loaded?.join(", ")}>
+                        {t("administration:ops.route.results", { total: row.results })}
+                        {!!row.loaded?.length && " · " + t("administration:ops.route.loaded", {
+                          names: row.loaded.map(toolName).join(", "),
+                        })}
+                      </small>
+                    )}
+                    {row.skill_route?.map((skill, i) => (
+                      <small key={skill.id + i} title={[skill.id, ...skill.missing].join(" · ")}>
+                        {t("administration:ops.route." + skill.origin)} {skill.position} · v{skill.revision}
+                        {(!skill.missing.length || skill.status !== "missing_tools") &&
+                          " · " + t("administration:ops.route." + skill.status)}
+                        {!!skill.missing.length && " · " + t("administration:ops.route.missing", {
+                          names: skill.missing.map(toolName).join(", "),
+                        })}
+                      </small>
+                    ))}
                   </div>
                   <small>{date(row.created_at)}</small>
                 </div>

@@ -12,7 +12,10 @@ MAX_TOOLS = 4
 
 def brief(tool):
     return {
-        k: tool.get(k) for k in ("name", "description", "group", "available", "unavailable_reason")
+        k: tool[k] for k in (
+            "name", "description", "group", "available", "unavailable_reason",
+            "effect", "scope", "output", "review", "charges",
+        ) if k in tool
     }
 
 

@@ -111,10 +111,15 @@ def test_automatic_capture_is_opt_in_scoped_and_replay_safe(studio, monkeypatch)
     with sessions() as db:
         assert not memory.listing(db, context(db, ids))
     user = send(text, auto_memory=True)
-    assert user["context"]["memory_hint"]["saved"]
+    from tests.test_dialogue_recall import complete_capture
+
+    assert not user["context"].get("memory_hint")
+    with sessions() as db:
+        assert not memory.listing(db, context(db, ids))
+    complete_capture(studio, user, [text])
     assert client.get(status_url + user["id"]).json() == {"saved": True, "duplicate": False}
     assert client.get(status_url + proposal["id"]).json() == {"saved": False, "duplicate": True}
-    send(text, auto_memory=True)
+    complete_capture(studio, send(text, auto_memory=True), [text])
     with sessions() as db:
         ctx = context(db, ids)
         note, = memory.listing(db, ctx)

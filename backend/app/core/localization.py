@@ -140,8 +140,24 @@ def _command_aliases() -> dict[str, str]:
 
 
 def _command_form(value: str) -> str:
-    return re.sub(r"[\s，。！？,.!?]", "", value).casefold()
+    # Match the whole command. Never join fragments separated by punctuation.
+    return " ".join(value.strip().rstrip("。.!！").casefold().split())
+
+
+_QUESTIONS = frozenset("?？﹖؟¿⁇⁈⁉‽")
+
+
+def command_question(text: str) -> bool:
+    """A question about a command is a query, even in a pending review."""
+    return bool(_QUESTIONS.intersection(text)) and _question_subject(text) is not None
+
+
+def _question_subject(text: str) -> str | None:
+    plain = "".join(ch for ch in text if ch not in _QUESTIONS)
+    return _command_aliases().get(_command_form(plain))
 
 
 def command_intent(text: str) -> str | None:
+    if _QUESTIONS.intersection(text):
+        return "progress" if _question_subject(text) == "progress" else None
     return _command_aliases().get(_command_form(text))

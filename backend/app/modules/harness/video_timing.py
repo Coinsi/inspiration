@@ -11,12 +11,49 @@ CHAT_MS = 500
 # A direct video preset describes a nominal length. Explicit editing constraints
 # in the prompt still take priority, even outside a reviewed storyboard.
 _PRECISE = re.compile(
-    r"(?:精确|精准|严格|恰好|正好|必须|不得|不能|不超过|至少|至多|对齐|卡点|逐帧)"
+    r"(?:精确|精准|严格|恰好|正好|必须|不得|不能|不要?超过|不要?少于|至少|至多|对齐|卡点|逐帧)"
     r".{0,16}(?:秒|帧|\d\s*s\b)|(?:秒|帧)(?:整|以内|以上|以下|之内|不差)|"
     r"\b(?:exact(?:ly)?|precise(?:ly)?|at (?:least|most)|no (?:more|less) than|"
     r"frame[- ]accurate)\b.{0,20}(?:seconds?|\d\s*s\b|frames?)",
     re.IGNORECASE,
 )
+
+
+_SPAN = r"(?<![\d.])(\d{1,5}(?:\.\d{1,3})?)\s*(?:秒|seconds?\b|s\b)"
+_BOUNDS = {
+    "max_duration_ms": (
+        re.compile(r"(?:不(?:要|得|能)?超过|至多|最多|at most|no more than)\s*" + _SPAN, re.I),
+        re.compile(_SPAN + r"(?:以内|之内|以下)", re.I),
+    ),
+    "min_duration_ms": (
+        re.compile(
+            r"(?:不(?:要|得|能)?(?:低|少|短)于|至少|最少|at least|no less than)\s*" + _SPAN, re.I
+        ),
+        re.compile(_SPAN + r"以上", re.I),
+    ),
+}
+
+
+def bounds(goal):
+    """Extract only unambiguous numeric limits, separately from a preset's nominal time."""
+    from decimal import Decimal
+
+    from app.modules.harness.media_quote import instruction
+
+    text = instruction(goal)
+    result = {}
+    for key, patterns in _BOUNDS.items():
+        values = {int(Decimal(s) * 1000) for pattern in patterns for s in pattern.findall(text)}
+        if len(values) == 1 and (value := values.pop()) > 0:
+            result[key] = value
+    return result
+
+
+def within_bounds(duration, expected):
+    return (
+        (expected.get("min_duration_ms") is None or duration >= expected["min_duration_ms"])
+        and (expected.get("max_duration_ms") is None or duration <= expected["max_duration_ms"])
+    )
 
 
 def seconds(value):
@@ -106,6 +143,7 @@ def acceptance(request_type, options, required):
         not value or required.get("media_type", "video") != "video"
         or required.get("has_video") is False
         or required.get("duration_ms", value * 1000) != value * 1000
+        or not within_bounds(value * 1000, required)
     ):
         raise CapabilityUnsupported(msg("harness.durationMismatch"))
     return {
@@ -122,6 +160,7 @@ def casual_clip(direct, key, goal, requirements):
         direct is True and key == "generate"
         and requirements in ({}, {"duration_tolerance_ms": STRICT_MS})
         and not _PRECISE.search(goal)
+        and not bounds(goal)
     )
 
 

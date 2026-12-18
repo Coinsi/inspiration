@@ -419,3 +419,19 @@ def test_pause_during_compilation_resumes_validated_action_without_second_model_
     assert len(calls) == 1
     with sessions() as db:
         assert db.scalar(select(func.count()).select_from(GenerationJob)) == 1
+
+
+@pytest.mark.parametrize("prefix", ["按上次的人设", "按上一次的人设", "按之前的人设", ""])
+def test_direct_image_compiler_sees_relevant_personal_memory(studio, compiler, prefix):
+    from tests.test_agent_memory import command
+    from tests.test_media_workflow import post_ok
+
+    client, sessions, ids = studio
+    url = f"/api/v1/projects/{ids['project']}/production/memories"
+    post_ok(client, url, command(title="女主", content="女主黑色长发，系白色丝带。"))
+    post_ok(client, url, command(title="配乐", content="过场用马头琴。"))
+    _, _, ticket = create_run(sessions, ids, [], content=f"{prefix}画一张女主。")
+    runtime.execute(ticket, sessions)
+    calls, _ = compiler
+    assert len(calls) == 1
+    assert [note["title"] for note in calls[0]["packet"]["personal_memory"]] == ["女主"]

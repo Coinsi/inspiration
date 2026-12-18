@@ -107,7 +107,18 @@ def seed(db, password):
                 number=1,
                 status=status,
                 lease_token=uuid.uuid4(),
-                operation={"phase": "tool", "tool": "media.generate"},
+                operation=(
+                    {
+                        "phase": "tool", "tool": "capabilities.discover",
+                        "arguments": {"query": "PRIVATE-SEARCH"},
+                        "skill_route": [{
+                            "id": str(uuid.uuid4()), "revision": 7, "name": "PRIVATE-SKILL",
+                            "origin": "optional", "position": 1, "status": "missing_tools",
+                            "unavailable_tools": ["web.search"],
+                        }],
+                    } if i in (1, 21) else {"phase": "tool", "tool": "media.generate"}
+                ),
+                result={"loaded": ["project.browse"], "total": 1} if i in (1, 21) else {},
                 created_at=at,
                 updated_at=at,
             )

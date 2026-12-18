@@ -100,6 +100,7 @@ def invoke(
     invocation_id: str | None = None,
     allow_charges: bool = False,
     release_for_web: bool = False,
+    propagate_errors: bool = False,
 ) -> ToolResult:
     """Validate scope/effects and execute once using existing business permission checks.
 
@@ -199,6 +200,10 @@ def invoke(
         if isinstance(output, dict) and output.get("preview_job_id"):
             result.recovery["job_id"] = str(output["preview_job_id"])
     except AppError as exc:
+        if propagate_errors:
+            # Preserve typed HTTP errors for synchronous callers. Do not leak
+            # unexpected handler errors, validation payloads or provider data.
+            raise
         result.error = _failure(exc)
     except OpError as exc:
         # This typed edit error is authored for users. Unexpected exceptions

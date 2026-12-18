@@ -54,6 +54,12 @@ class Expectations(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     media_type: Literal["image", "audio", "video"] | None = None
     duration_ms: int | None = Field(default=None, gt=0)
+    min_duration_ms: int | None = Field(
+        default=None, strict=True, gt=0, exclude_if=lambda x: x is None,
+    )
+    max_duration_ms: int | None = Field(
+        default=None, strict=True, gt=0, exclude_if=lambda x: x is None,
+    )
     duration_tolerance_ms: int = Field(default=STRICT_MS, ge=0, le=1000)
     width: int | None = Field(default=None, gt=0)
     height: int | None = Field(default=None, gt=0)
@@ -208,6 +214,9 @@ def _stricter_delivery(item, stored):
     if not receipt_matches(stronger, stored):
         return item
     wanted = item.expected
+    for key in ("min_duration_ms", "max_duration_ms"):
+        if wanted.get(key) is not None and wanted[key] != prior.get(key):
+            return item
     for key in ("media_type", "width", "height", "has_audio", "has_video"):
         if wanted.get(key) is not None and prior.get(key) != wanted[key]:
             return item
@@ -446,6 +455,8 @@ def _expect(result, prepared, metadata):
         expected=medium,
     ):
         return False
+    from app.modules.harness.video_timing import within_bounds
+
     for key in ("width", "height", "has_audio", "has_video", "duration_ms"):
         expected = prepared.expected.get(key)
         if expected is None:
@@ -456,6 +467,14 @@ def _expect(result, prepared, metadata):
             passed = abs(actual - expected) <= prepared.expected["duration_tolerance_ms"]
         if not _check(result, "expected_" + key, passed, actual=actual, expected=expected):
             return False
+    if prepared.expected.get("min_duration_ms") or prepared.expected.get("max_duration_ms"):
+        actual = metadata.get("duration_ms")
+        return _check(
+            result, "duration_bounds",
+            actual is not None and within_bounds(actual, prepared.expected),
+            actual=actual,
+            expected={k: prepared.expected.get(k) for k in ("min_duration_ms", "max_duration_ms")},
+        )
     return True
 
 
@@ -627,13 +646,16 @@ def _av(path, prepared, result, canceled, started):
         ],
     )
     if timed:
+        from app.modules.harness.video_timing import within_bounds
+
         actual = _video_span(path.parent / "pts", metadata.get("frame_rate"))
         if actual is None:
             return _stop(result, "not_checked", "VIDEO_TIMING_UNKNOWN", "无法核实画面轨时长")
         result["coverage"]["video_duration_ms"] = actual
         if not _check(
             result, "decoded_video_duration",
-            abs(actual - timed) <= prepared.expected["duration_tolerance_ms"],
+            abs(actual - timed) <= prepared.expected["duration_tolerance_ms"]
+            and within_bounds(actual, prepared.expected),
             actual=actual, expected=timed,
         ):
             return _stop(result, "failed", "INCOMPLETE_VIDEO", "画面轨时长与约定的时长不一致")

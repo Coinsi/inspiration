@@ -12,6 +12,7 @@ READ_TOOLS = (
     "media.models", TOOL, "media.estimate", "media.search", "media.inspect",
     "project.browse", "project.read", "project.overview", "production.read_history",
     "web.search", "web.image_search", "web.read", "web.find",
+    "skill.load", "skill.read_file", "project.search_text", "project.read_context",
 )
 _MEDIA = re.compile(
     r"视频|短片|成片|影片|图片|图像|海报|音频|配乐|生图|出图|图生|文生|张图|幅画|插画|立绘|"
@@ -73,9 +74,28 @@ def enquiry(goal: str) -> bool:
 
 
 def explicitly_read_only(goal: str) -> bool:
-    """Pre-limit the tool catalogue only for an explicit 'price only' restriction."""
+    """Only an independent price-only directive may narrow the initial grant.
+
+    Leave narrative, historical and conditional phrases to the normal turn.
+    No inferred intent grants spending authority.
+    """
     text = instruction(goal)
-    return bool(_MEDIA.search(goal) and _ONLY.search(text))
+    if not _MEDIA.search(goal):
+        return False
+    clauses = [s.strip() for s in re.split(r"[。！？!?,，;；\n]", text) if s.strip()]
+    no_production = {"不要执行", "不要提交", "不要生成", "不生成", "不制作"}
+    if clauses and clauses[-1] in no_production and not _EXECUTE.search(text):
+        # E.g. "给这条视频只报价，不生成". Both commands must agree. A
+        # past, conditional or negated price reference alone cannot bind it.
+        return any(
+            not m.start() or any(match.end() == m.start() for match in _MEDIA.finditer(clause))
+            for clause in clauses[:-1] if (m := _ONLY.search(clause)) and m.end() == len(clause)
+        )
+    return any(
+        _ONLY.fullmatch(clause)
+        or (match := _ONLY.match(clause)) and clause[match.end():] in no_production
+        for clause in clauses
+    )
 
 
 Request = media_plan.Batch

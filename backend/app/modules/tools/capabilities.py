@@ -120,6 +120,11 @@ _POLICIES = {
 }
 
 
+def policy_for(name: str) -> ToolPolicy | None:
+    """Return the immutable live policy without materializing its schemas."""
+    return _POLICIES.get(name)
+
+
 def register_contract(name: str, policy: ToolPolicy) -> None:
     """Application plugins declare semantics explicitly, after registering a tool."""
     from app.modules.tools import registry

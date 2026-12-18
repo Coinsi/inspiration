@@ -57,6 +57,27 @@ def snapshot(capability):
     }
 
 
+def _prior_video_contract(capability, expected, live):
+    """Only the two advisory schemas gained optional timing limits.
+
+    Reconstruct the precise old hash for an in-flight chat. This never applies
+    to a job, a paid call, a changed policy, or a new tool version.
+    """
+    if (
+        capability.name not in {"media.quote", "media.plan"} or capability.version != 1
+        or capability.effect != "read" or capability.requires_review
+        or not capability.policy or capability.policy.charges_on_invoke
+        or capability.policy.starts_job
+    ):
+        return False
+    prior = copy.deepcopy(capability.input_schema)
+    item = prior.get("$defs", {}).get("Item", {})
+    for field in ("min_duration_ms", "max_duration_ms"):
+        if field in item.get("required", []) or not item.get("properties", {}).pop(field, None):
+            return False
+    return {**live, "input_schema_hash": _digest(prior)} == expected
+
+
 def assert_frozen_tool(name, frozen, *, ctx=None, context=None):
     """Reject version *and* undeclared schema/effect drift before executing an action."""
     if frozen.get("contract_version") != CONTRACT_VERSION:
@@ -65,7 +86,8 @@ def assert_frozen_tool(name, frozen, *, ctx=None, context=None):
     if not expected:
         raise Conflict(msg('harness.theToolHasNotYetReadAndFixedTheContract'))
     capability = capabilities.get_capability(name, ctx=ctx, context=context)
-    if snapshot(capability) != expected:
+    live = snapshot(capability)
+    if live != expected and not _prior_video_contract(capability, expected, live):
         raise Conflict(
             msg("harness.theToolVersionOrExecutionContractHasChangedConfirm"), {"tool": name}
         )
@@ -145,7 +167,8 @@ def tool_context(run, grants=None, *, task=None):
             "narrowed_scope": bool(root_scope and effective != root_scope),
             "use_memory": bool(run.conversation_id and run.context.get("use_memory")),
             "allow_web": bool(
-                run.conversation_id and run.context.get("allow_web") and settings.web_research_enabled
+                run.conversation_id and run.context.get("allow_web")
+                and settings.web_research_enabled
             ),
             "allow_sandbox": bool(run.conversation_id and run.context.get("allow_sandbox")),
         },

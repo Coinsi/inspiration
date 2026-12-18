@@ -302,6 +302,16 @@ def test_invalid_assembly_fails_before_pricing_or_reservation(studio, monkeypatc
         assert not db.scalar(select(GenerationJob.id))
 
 
+def test_historical_ratio_cannot_override_selected_render():
+    from app.modules.harness import assembly_settings, schemas
+
+    options = schemas.AssemblyOptions(name="片尾", aspect_ratio="9:16", mute=False)
+    edit = assembly_settings.propose(
+        "之前导出的是 16:9，这回竖屏。导出时请勿静音", options, rendering=True,
+    )
+    assert edit["render"] == {"height": 720, "aspect_ratio": "9:16", "mute": False}
+
+
 @pytest.mark.parametrize("fault", ["contract", "effect", "storage"])
 def test_recheck_export_policy_before_spending_a_credit(studio, monkeypatch, fault):
     import copy
@@ -375,6 +385,8 @@ def test_wire_guards_keep_old_decisions_and_forbid_export_argument_substitution(
     ),
     ("导出时比例可能是 9:16 或者 1:1。", "默认", "16:9", False, 720),
     ("输出设置示例 `导出 9:16 静音`", "默认", "16:9", False, 720),
+    ("导出时请勿静音", "默认", "16:9", False, 720),
+    ("导出的时候千万不能静音", "默认", "16:9", False, 720),
 ])
 def test_explicit_export_fields_are_separate_from_quoted_project_content(
     content, name, ratio, muted, height

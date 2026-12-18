@@ -43,6 +43,17 @@ def detail(check):
     name = last.get("name") if last.get("status") == "failed" else None
     actual, target = last.get("actual"), last.get("expected")
     numbers = all(type(n) is int and 0 <= n < 10**10 for n in (actual, target))
+    if name in {"duration_bounds", "decoded_video_duration", "expected_duration_ms"} and (
+        type(actual) is int and 0 <= actual < 10**10
+    ):
+        spec = check.get("expected") or {}
+        for key, label in (("min_duration_ms", "validation.tooShort"),
+                           ("max_duration_ms", "validation.tooLong")):
+            bound = spec.get(key)
+            if type(bound) is int and 0 < bound < 10**10 and (
+                actual < bound if key == "min_duration_ms" else actual > bound
+            ):
+                return msg(label, actual=_seconds(actual), bound=_seconds(bound))
     if name in _TIMES and numbers:
         tolerance = (check.get("expected") or {}).get("duration_tolerance_ms", STRICT_MS)
         if name == "picture_coverage":
@@ -82,6 +93,7 @@ def recheckable(check):
         and last.get("status") == "failed"
         and last.get("name") in ("expected_duration_ms", "decoded_video_duration")
         and expected.get("duration_tolerance_ms") == STRICT_MS
+        and not expected.get("min_duration_ms") and not expected.get("max_duration_ms")
         and type(target) is int and target >= 4000 and target == expected.get("duration_ms")
         and type(actual) is int and STRICT_MS < abs(actual - target) <= CHAT_MS
     )

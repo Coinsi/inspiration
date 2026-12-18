@@ -63,7 +63,14 @@ class TaskSpec(Strict):
     def output_contract(cls, value):
         from app.modules.harness.technical_validation import Expectations
 
-        return Expectations.model_validate(value).model_dump(exclude_none=True)
+        result = Expectations.model_validate(value).model_dump(exclude_none=True)
+        low = result.get("min_duration_ms", 0)
+        high = result.get("max_duration_ms", float("inf"))
+        if not low <= result.get("duration_ms", low) <= high:
+            raise ValueError("The requested duration must fit within the timing limits")
+        if result.get("media_type") == "image" and (low or "max_duration_ms" in result):
+            raise ValueError("Images have no duration")
+        return result
 
     @field_validator("quality_requirements")
     @classmethod
@@ -307,6 +314,10 @@ class Continuity(Strict):
 class FinishAction(TurnAction):
     kind: Literal["finish"]
     message: str = Field(min_length=1, max_length=8000)
+    # Only needed when distinct deliverables cannot be counted as a list.
+    text_items: list[Annotated[str, Field(min_length=1, max_length=8000)]] = Field(
+        default_factory=list, max_length=256, exclude_if=lambda items: not items,
+    )
     library_draft: LibraryDraft | None = Field(default=None, exclude_if=lambda v: v is None)
     continuity: Continuity | None = Field(default=None, exclude_if=lambda v: v is None)
 

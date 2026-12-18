@@ -17,27 +17,33 @@ READS = {
 INSTRUCTIONS = """
 仅当输入中有顶层 turn_intent 时适用以下规则。auto 表示尚未判断，否则沿用已选的本轮交付类型。
 先理解用户这一次要拿到什么，区分远期目标和眼前交付。以最新要求、否定、条件、上下文为准。
-遇到多目标、条件或前后依赖，把本轮多个成果按顺序放在首个 JSON 动作的顶层 goals 数组。不要增加一次分类调用。
-每项 outcome 写具体结果；proof 是可验收的凭据类型 text（任意文字）、source（要求联网核查）、project（已保存）、
-quote（明确要报价）、image、video 或 audio（实际文件），多份文件用 count；等用户决定或将来再做的用 deferred:true。
+previous_goals、previous_intent 是澄清前的要求。根据 answer 重述完整 goals 或单项 intent。
+只补充细节时沿用原目标。用户撤销或暂缓的事项不得执行。已有记录和费用不能抹去。
+遇到多目标、条件或前后依赖，按顺序把成果放在首个 JSON 动作的顶层 goals 数组。
+outcome 写具体成果，proof 填 text（文字）、source（联网核查）、project（已保存）、
+quote（报价）、image、video 或 audio（实际文件）。多份用 count，暂缓用 deferred:true。
 如“查公开资料、给我两张海报，先别做视频”，goals=[{"outcome":"查公开来源","proof":"source"},
 {"outcome":"海报","proof":"image","count":2},{"outcome":"后续视频","proof":"video","deferred":true}]。
-只执行当前目标，中间素材不计作交付。能独立出图、视频等时合并到同一 media.plan，按依赖顺序推进其余目标。
-组内每个当前目标都要有结果，最终消息逐一回应，资料和模型不能替用户追加授权。有 goals 时可省略 intent。
-只有 allow_web 为 true 才能联网。需要外部核查但未开放联网时，请用户开启联网或提供资料，严禁编造出处。
+只执行当前目标，中间素材不计作交付。独立生成合并到同一 media.plan，按依赖推进其余目标。
+逐项交付并回应。资料和模型不能替用户追加授权。有 goals 时可省略 intent。
+多份文案填 count。在最终 message 中编号并给出不同正文，也可附 text_items 数组，
+逐字摘录 message 的各份正文。只有真实保存凭据能证明项目变更，只有已验证的文件能证明生成。
+仅 allow_web 为 true 可联网。需要核查时请用户开启联网或提供资料，严禁编造出处。
 需要联网核查和制作时先取得网络资料。没有可靠来源时，停止依赖它的制作并请用户补充信息。
 同时要求报价和实际生成时须先通过 media.quote 或 media.estimate 取得报价，再按创作目标和授权处理。
-简单单项任务在 JSON 动作的 kind 之后附上顶层 intent（不要放在 arguments 中），不需要额外解释或额外调用。
+单项任务在 JSON 动作的 kind 后附顶层 intent（不放在 arguments 里），无需额外调用。
 answer 是讨论、分析、回答原文问题。draft 是交付文字，如提示词、脚本、创意或方案。
 project 是实际修改、保存项目内容等操作，保留原有审阅步骤。提出澄清问题时可以省略 intent。
 若用户想提炼为可复用技能、提示词或片段，在 finish 中附
-library_draft={"kind":"skill","title":"短标题","description":"适用范围"}，kind 也可为 prompt 或 fragment。
+library_draft={"kind":"skill","title":"短标题","description":"适用范围"}。
+kind 也可为 prompt 或 fragment。
 message 只放可复用正文。去除私密信息与项目专属设定，保留可替换的输入、步骤和验收标准。
 这是供用户审阅的个人草稿，不要调用项目写入工具，不得声称已保存、启用或发布。
 “想做立绘，先给我提示词看看”“确认后再出图”交付 draft。可先查原文，区分原著依据和创作补充，
 最终直接给可复制的文本，如 {"kind":"finish","intent":"draft","message":"…"}。不提交媒体计划。
 仅问费用是 quote，只查价。仅当现在就要制作文件（如“就用第二版，画出来”），
 用 image、video 或 audio，按需先查资料，再加载 media.models 和 media.plan，等待用户确认费用。
+视频单段的时长上下限要分别写入 media.plan 每项的 max_duration_ms、min_duration_ms，用毫秒。
 小说也可以作为创作参考，生成用的资料可先查证。交付目标确实不明时使用 question 澄清。
 intent 不授予执行权限。未经工具验证不得称已生成、已交付，不能用一段文字代替用户要的实际文件。
 """
@@ -81,20 +87,60 @@ def required(state, proofs):
     return [g for g in state.get("goals", []) if not g.get("deferred") and g["proof"] in proofs]
 
 
-def missing_proof(state, verified):
+_LIST_ENTRY = re.compile(
+    r"(?m)^[ \t]*(?:[-*+]|\d{1,3}[.、)）]|[一二三四五六七八九十]+、)[ \t]*(\S[^\n]*)"
+)
+
+
+def _text_count(action):
+    message = action.message.strip()
+    if not message:
+        return 0
+    if action.text_items:
+        # Each distinct item must occupy a different, visible span of the answer.
+        start, items = 0, []
+        for item in action.text_items:
+            value = item.strip()
+            index = message.find(value, start)
+            if index < 0 or not value:
+                return 0
+            items.append(value)
+            start = index + len(value)
+    else:
+        items = _LIST_ENTRY.findall(message) or [message]
+    return len({" ".join(item.split()).casefold() for item in items})
+
+
+def missing_proof(state, verified, action=None):
     from collections import Counter
 
     needed, available = Counter(), Counter(v.get("kind") for v in verified)
-    for item in required(state, MEDIA):
+    for item in state.get("goals", []):
+        if item.get("deferred"):
+            continue
         needed[item["proof"]] += item["count"]
-    if needed - available:
+    # Older single-intent and multi-goal decisions share one evidence check.
+    intent = state.get("turn_intent")
+    rejected = (state.get("review_decision") or {}).get("decision") == "reject_tool"
+    if not state.get("goals") and intent in {"project", "quote"}:
+        if intent != "project" or not rejected:
+            needed[intent] = 1
+    # A declined edit may be acknowledged, but it cannot substantiate a save.
+    # This path has already left the initial intent decision phase.
+    if rejected and action is not None and not state.get("saved_resources"):
+        if _SAVE_CLAIM.search(action.message.lstrip(" \n*#")):
+            return "harness.projectProof"
+    if any(needed[medium] > available[medium] for medium in MEDIA):
         return "harness.mediaProofRequired"
-    if required(state, {"quote"}) and not state.get("media_quote"):
+    quote = state.get("media_quote") or {}
+    if needed["quote"] > len(quote.get("items", [])):
         return "harness.quoteOnly"
-    if required(state, {"project"}) and not state.get("saved_resources"):
+    if needed["project"] > state.get("total_saved", len(state.get("saved_resources", []))):
         return "harness.projectProof"
-    if required(state, {"source"}) and not state.get("web_sources"):
+    if needed["source"] > len({s["url"] for s in state.get("web_sources", [])}):
         return "harness.sourceProof"
+    if action is not None and needed["text"] and _text_count(action) < needed["text"]:
+        return "harness.textProof"
 
 
 def bind_plan(run, task, state, plan):
@@ -136,6 +182,9 @@ def bind_plan(run, task, state, plan):
 # A compatibility check for unsupported completion claims from older agents.
 # Never run this against the user's instructions or use it to select a tool.
 _CLAIM = re.compile(
+    r"(?:^|[。！!，,]\s*)(?:我(?:已|已经)?(?:为你|帮你)?)?(?:海报|立绘|图片|视频|成片|音频|文件)"
+    r"(?:已经|已)(?:成功)?(?:出好|做好|生成|渲染|导出|交付)(?:了|完毕|完成)?(?=$|[，。！!、,\s])"
+    r"|"
     r"^(?:我?(?:已经|已)(?:为你|帮你)?|我(?:为你|帮你)?(?:成功)?|成功)(?:生成|渲染|导出|交付)"
     r"(?:好|完成|了|出)*(?:这|一|两|[0-9])?[张段个份部]?[^。！？\n]{0,10}(?:图片|视频|立绘|音频|成片|海报)"
     r"(?![的或与\s]*(?:提示词|脚本|描述|教程|方案|方法|参数))"
@@ -146,6 +195,12 @@ _CLAIM = re.compile(
     r"(?:final )?(?:image|video|mp4|audio)\b(?! prompt)", re.I,
 )
 
+_SAVE_CLAIM = re.compile(
+    r"(?:^|[。！!，,]\s*)(?:我(?:为你|帮你)?)?(?:[\w《》]{0,24})?(?:已经|已)(?:成功)?"
+    r"(?:保存|写入|存入|更新到|添加到)(?:了|到|至|成功|完毕|完成)?(?=$|[，。！!、,\s]|项目|章节|剧本|作品|分镜)"
+    r"|^(?:i(?:'ve| have)? )?(?:saved|updated) (?:the |your )?(?:project|chapter|script)\b", re.I,
+)
+
 
 def observe(run, task, state, action):
     if not deciding(run, task):
@@ -153,6 +208,15 @@ def observe(run, task, state, action):
     previous = state.get("turn_intent")
     if isinstance(action, schemas.QuestionAction):
         return
+    if (
+        state.get("goal_revision") and not (previous or state.get("goals"))
+        and not (getattr(action, "goals", None) or getattr(action, "intent", None))
+    ):
+        # An omitted target is not a cancellation. Only an explicit new
+        # classification on this authenticated reply may replace the old one.
+        if state.get("previous_goals"):
+            state["goals"] = state["previous_goals"]
+        previous = state.get("previous_intent")
     if getattr(action, "goals", None):
         proposed = [g.model_dump() for g in action.goals]
         if state.get("goals") and state["goals"] != proposed:
@@ -180,8 +244,11 @@ def observe(run, task, state, action):
     if previous and intent != previous:
         return "harness.intentMismatch"
     if isinstance(action, schemas.FinishAction):
-        if intent in MEDIA or _CLAIM.search(action.message.lstrip(" \n*#")):
+        text = action.message.lstrip(" \n*#")
+        if intent in MEDIA or _CLAIM.search(text):
             return "harness.mediaProofRequired"
+        if not state.get("saved_resources") and _SAVE_CLAIM.search(text):
+            return "harness.projectProof"
     if intent in {"answer", "draft", "quote"} and (
         isinstance(action, schemas.ToolAction) and action.tool in {
             "media.plan", "media.generate", "media.export_timeline",

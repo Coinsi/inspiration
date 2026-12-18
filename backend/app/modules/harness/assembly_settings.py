@@ -36,8 +36,8 @@ class Settings(BaseModel):
 # these hints never adds a step, grants a tool or bypasses a user review.
 _EXPORT = re.compile(r"导出|输出|成片|渲染|\b(?:export|render|final cut|mp4)\b", re.I)
 _AMBIGUOUS = re.compile(
-    r"例如|例子|参考|原片|原视频|示例|如果|不要|不用|不需要|别|而非|不是|或者|"
-    r"\b(?:if|example|reference|source|instead|or|not|never|don't)\b", re.I
+    r"例如|例子|参考|原片|原视频|示例|如果|不|别|勿|禁止|而非|或者|曾经|之前|原来|上次|以前|"
+    r"\b(?:if|example|reference|source|instead|or|not|never|don't|previous|last time|was)\b", re.I
 )
 _TITLE = re.compile(
     r"(?:时间线(?:命名为|取名为|名为|叫做|叫)?|timeline(?: named| called)?)\s*[：:]?\s*$", re.I
@@ -76,14 +76,19 @@ def propose(goal, options, *, rendering):
     )
     mute = bool(_MUTE.search(relevant))
     keep = bool(_KEEP.search(relevant))
+    # Free-form export hints are defaults only. Keep an explicitly supplied
+    # structured choice even when an earlier example contains another value.
+    explicit = options.model_fields_set
     return Settings(
         name=name,
         render=Render(
-            height=_single((int(v) for v in _HEIGHT.findall(relevant)), options.height),
-            aspect_ratio=_single(
+            height=options.height if "height" in explicit else _single(
+                (int(v) for v in _HEIGHT.findall(relevant)), options.height
+            ),
+            aspect_ratio=options.aspect_ratio if "aspect_ratio" in explicit else _single(
                 (re.sub(r"\s+", "", v).replace("：", ":") for v in _RATIO.findall(relevant)),
                 options.aspect_ratio,
             ),
-            mute=mute if mute != keep else options.mute,
+            mute=mute if "mute" not in explicit and mute != keep else options.mute,
         ),
     ).model_dump()

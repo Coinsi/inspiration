@@ -32,12 +32,14 @@ from app.models.harness import ProductionAttempt, ProductionRun, ProductionTask
 # the first invocation of validation many hours after this worker started.
 from app.modules.harness import (
     book_reading,
+    discovery,
     kernel,
     media_plan,
     research,
     sandbox_execution,
     schemas,
     service,
+    skill_routing,
     validation_stage,
 )
 from app.modules.harness.compiled_plans import PENDING as COMPILED_PLANS
@@ -55,18 +57,6 @@ ASYNC_TOOLS = {
     "media.resume_receipt",
     "engineering.preview",
 }
-DISCOVER = {
-    "name": "capabilities.discover",
-    "description": "按业务组或名称查找实际可用工具",
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "group": {"type": "string"},
-            "names": {"type": "array", "items": {"type": "string"}},
-        },
-        "additionalProperties": False,
-    },
-}
 
 
 class DecisionCorrection(Conflict):
@@ -75,28 +65,6 @@ class DecisionCorrection(Conflict):
 
 class FinishCorrection(DecisionCorrection):
     """The model may correct the final selection, never restart production."""
-
-
-def _discovery(ctx, context, task):
-    from app.modules.harness import guidance
-    from app.modules.harness.prompt_budget import MAX_TOOLS
-
-    tool = copy.deepcopy(DISCOVER)
-    names = tool["input_schema"]["properties"]["names"]
-    offered = sorted(
-        item.name
-        for item, reason in capabilities.tool_index(
-            ctx=ctx,
-            context=context,
-            allowed=research.review_tools(task),
-            read_only=guidance.is_impact(task) or research.reviewing(task),
-        )
-        if reason is None
-    )
-    names["maxItems"] = MAX_TOOLS if offered else 0
-    if offered and len(offered) <= 96:
-        names["items"]["enum"] = offered
-    return tool
 
 
 def tool_context(run, ticket, task=None):
@@ -203,16 +171,30 @@ def prepare(db, ticket, *, reserve_text=False):
         )
         if reading and "book_index" in reading:
             return reading
-    notes = (
-        memory.recall(db, ctx, run, task.goal, task.state.get("memory_selection", []))
-        if deciding or recovered else []
-    )
+    # Reuse the same live, scoped recall for direct media and conversational turns.
+    # Only IDs are cached. Source text and private notes are queried on replay.
+    recall_packet = {}
+    if (deciding or recovered) and run.conversation_id and compile_generation:
+        from app.modules.conversation import recall
+
+        recall.briefing(
+            db, ctx, run, task, {"history": run.context.get("history", [])}, recall_packet
+        )
+
+    def live_notes(view):
+        sources = [h["id"] for h in view.get("related_messages", []) if h["role"] == "user"]
+        return memory.recall(
+            db, ctx, run, task.goal, task.state.get("memory_selection", []), sources=sources
+        )
+
+    notes = live_notes(recall_packet) if compile_generation else []
     generation_books = {}
     if compile_generation and reading:
         book_reading.attach(db, locked, generation_books, reading["books"])
     generation_packet = (
         generation_context.packet(
-            db, ctx, run, task, memories=notes, books=generation_books.get("book_reading", ())
+            db, ctx, run, task, memories=notes, books=generation_books.get("book_reading", ()),
+            related=recall_packet.get("related_messages", ()),
         )
         if compile_generation else None
     )
@@ -311,23 +293,23 @@ def prepare(db, ticket, *, reserve_text=False):
     from app.modules.harness.prompt_budget import MAX_TOOLS
     from app.modules.harness.prompt_budget import bounded as bound_request
 
-    if research.reviewing(task):
-        names = [name for name in names if name in research.REVIEW_TOOLS]
-    names = names[-MAX_TOOLS:]
+    directory = discovery.index(ctx, context, run, task)
+    skills, skill_trace = skill_routing.resolve(context, directory, task.state, task.goal)
+    route_changed = bool(skill_trace and skill_trace != task.state.get("skill_routing"))
+    if route_changed:
+        task.state = {**task.state, "skill_routing": skill_trace}
+    names = [
+        name for name in names if name in directory and directory[name][1] is None
+    ][-MAX_TOOLS:]
     packet = {
         "protocol_version": kernel.PROTOCOL_VERSION,
         "task": task.specification,
         "context": bundle,
         "scope": context.scope,
         "work_id": context.work_id,
-        "skills": [
-            {**{k: skill.get(k) for k in ("id", "name", "revision")},
-             "description": (skill.get("description") or "")[:240],
-             "optional": bool(skill.get("optional"))}
-            for skill in context.skill_snapshot
-        ],
+        "skills": skills,
         "tools": [] if task.state.get("repair_finish") else [
-            _discovery(ctx, context, task),
+            discovery.schema(directory),
             *capabilities.catalogue(names=names, ctx=ctx, context=context),
         ],
         "steps": checkpoint.effective_steps(task.state.get("steps", []))[-10:],
@@ -357,15 +339,24 @@ def prepare(db, ticket, *, reserve_text=False):
         packet["earlier_messages"] = "production.read_history"
     if run.context.get("quote_only"):
         packet["quote_only"] = True
-    if context.input_context.get("allow_web") and task.role != "impact" and not research.reviewing(task):
+    if (
+        context.input_context.get("allow_web") and task.role != "impact"
+        and not research.reviewing(task)
+    ):
         packet["allow_web"] = True
     if run.context.get("side_for"):
         packet["main_task"] = run.context["main_snapshot"]
-        packet["can_route"] = run.context["can_route"] and not task.state.get("steps")
+        packet["can_route"] = run.context.get("can_route", False)
     from app.modules.harness import turn_intent
 
     if turn_intent.deciding(run, task) and not research.reviewing(task):
         packet["turn_intent"] = task.state.get("turn_intent", "auto")
+        if task.state.get("goal_revision") and not (
+            task.state.get("goals") or task.state.get("turn_intent")
+        ):
+            packet["previous_goals"] = task.state["previous_goals"]
+            packet["previous_intent"] = task.state.get("previous_intent")
+            packet["goal_revision"] = task.state["goal_revision"]
     if task.state.get("goals"):
         packet["goals"] = task.state["goals"]
     if files := context.input_context.get("project_files"):
@@ -407,12 +398,13 @@ def prepare(db, ticket, *, reserve_text=False):
             packet["sandbox"] = {"provider": "E2B", "approval": "each_command", "online": False}
     if handoff := checkpoint.handoff(task):
         packet["checkpoint"] = handoff
-    if notes:
-        packet["personal_memory"] = notes
     if (deciding or recovered) and run.conversation_id and not compile_generation:
         from app.modules.conversation import recall
 
         recall.briefing(db, ctx, run, task, bundle, packet)
+        notes = live_notes(packet)
+    if notes:
+        packet["personal_memory"] = notes
     if replanning:
         all_tasks = service.tasks(db, run)
 
@@ -516,6 +508,7 @@ def prepare(db, ticket, *, reserve_text=False):
     attempt.operation = {
         "phase": "decision",
         **proof,
+        **({"skill_route": skill_routing.diagnostics(skill_trace)} if route_changed else {}),
         "memory_versions": task.state.get("pending_memory_versions")
         or {note["id"]: note["revision"] for note in notes},
     }
@@ -577,6 +570,8 @@ def _trim_receipt(receipt):
     value = copy.deepcopy(receipt)
     if isinstance(value.get("data"), dict):
         value["data"].pop("content_parts", None)
+        if value.get("tool") == "skill.load":
+            skill_routing.compact(value["data"])
     encoded = json.dumps(value, ensure_ascii=False, default=str)
     if len(encoded) > 24000:
         return {
@@ -727,7 +722,7 @@ def apply_action(db, ticket, action):
     if isinstance(action, schemas.FollowupAction):
         from app.modules.conversation import during_run
 
-        if not run.context.get("side_for") or not run.context.get("can_route") or state.get("steps"):
+        if not run.context.get("side_for") or not run.context.get("can_route"):
             raise DecisionCorrection(msg("during.readOnly"))
         return during_run.route(db, ctx, ticket, locked, action)
     if run.context.get("side_for"):
@@ -736,7 +731,8 @@ def apply_action(db, ticket, action):
         if not (isinstance(action, schemas.FinishAction) or (
             isinstance(action, schemas.ToolAction) and (
                 action.tool == "capabilities.discover" or
-                (action.tool in registry.CATALOG and capabilities.get_capability(action.tool).effect == "read"
+                (action.tool in registry.CATALOG
+                 and capabilities.get_capability(action.tool).effect == "read"
                  and action.tool not in COMPILED_PLANS and action.tool not in {
                      "media.plan", "present", "finish", "quality.check",
                  })
@@ -782,7 +778,12 @@ def apply_action(db, ticket, action):
             )
             raise DecisionCorrection(msg(problem), {
                 "requested_medium": keep if keep in turn_intent.MEDIA else None,
-                "goals": state.get("goals") if problem == "harness.mediaProofRequired" else None,
+                "required_proof": (
+                    getattr(action, "intent", None) if problem == "harness.projectProof" else None
+                ),
+                "goals": state.get("goals") if problem in {
+                    "harness.mediaProofRequired", "harness.projectProof",
+                } else None,
             })
     if run.context.get("quote_only") and not impact:
         if isinstance(action, (schemas.OutlineAction, schemas.PlanAction, schemas.WaitAction)) or (
@@ -842,12 +843,12 @@ def apply_action(db, ticket, action):
     elif isinstance(action, schemas.ToolAction):
         context = tool_context(run, ticket, task)
         allowed_tools = research.review_tools(task)
-        if discovery := _schema_preflight(
+        if preflight := _schema_preflight(
             action, task=task, state=state, ctx=ctx, context=context,
             allowed=allowed_tools, impact=impact,
         ):
             attempt.operation = {**attempt.operation, "requested_tool": action.tool}
-            action = discovery
+            action = preflight
         fingerprint = hashlib.sha256(
             json.dumps(action.model_dump(
                 mode="json", exclude={"message", "intent"}
@@ -935,14 +936,10 @@ def apply_action(db, ticket, action):
             context.input_context["execution"]["request_key"] = key
             attempt.operation = {**attempt.operation, "request_key": key}
         if action.tool == "capabilities.discover":
-            from app.modules.harness.prompt_budget import MAX_TOOLS, brief
+            from app.modules.harness.prompt_budget import MAX_TOOLS
 
-            if set(action.arguments) - {"group", "names"} or (
-                "group" in action.arguments and not isinstance(action.arguments["group"], str)
-            ):
-                raise DecisionCorrection(
-                    msg('harness.theToolOnlySupportsGroupsAndNames')
-                )
+            if not discovery.valid(action.arguments):
+                raise DecisionCorrection(msg("harness.discoveryArguments"))
             requested = action.arguments.get("names")
             if "names" in action.arguments and (
                 not isinstance(requested, list)
@@ -952,25 +949,9 @@ def apply_action(db, ticket, action):
                 raise DecisionCorrection(
                     msg('harness.youCanLoadUpTo4ToolsByName')
                 )
-            from app.core.localization import render_labels
-
-            def entry(item, reason):
-                return {
-                    "name": item.name,
-                    "description": render_labels(item.description),
-                    "group": item.group,
-                    "available": reason is None,
-                    "unavailable_reason": reason,
-                }
-
-            discovered = [
-                entry(item, reason)
-                for item, reason in capabilities.tool_index(
-                    ctx=ctx, context=context, allowed=allowed_tools,
-                    read_only=impact or research.reviewing(task),
-                    **action.arguments,
-                )
-            ]
+            directory = discovery.index(ctx, context, run, task)
+            skill_routing.resolve(context, directory, state, task.goal)
+            discovered, pagination = discovery.page(directory, action.arguments)
             # Editing unselected shots requires the real directory and timestamps.
             # Offer the read contract on the first lookup only, never run a read
             # or evict an explicit choice. Preserve live grants and the task list.
@@ -981,14 +962,9 @@ def apply_action(db, ticket, action):
                 and set(requested) <= {"story.update_shots", "media.read_timeline"}
                 and any(t["name"] == "story.update_shots" and t["available"] for t in discovered)
             ):
-                discovered.extend(
-                    entry(item, reason)
-                    for item, reason in capabilities.tool_index(
-                        ctx=ctx, context=context, allowed=allowed_tools, read_only=True,
-                        names=["project.browse"],
-                    )
-                    if reason is None
-                )
+                if (nearby := directory.get("project.browse")) and nearby[1] is None:
+                    discovered.append(discovery.entry(*nearby))
+                    pagination["total"] = len(discovered)
             # Unfiltered/group discovery is an index, never a bulk schema load.
             selected = discovered if requested else []
             recent = [t["name"] for t in selected if t["available"]]
@@ -1010,13 +986,14 @@ def apply_action(db, ticket, action):
             state["contract"] = frozen
             receipt = {
                 "status": "succeeded",
-                "data": [brief(t) for t in discovered],
+                **pagination,
+                "data": discovered,
                 "tool": action.tool,
                 "loaded": recent,
                 "note": (
-                    "按 names 加载完整输入契约，每次最多 4 个。未加载时只返回索引。"
+                    "用 names 加载契约，最多 4 个。next_offset 非空时可传 offset 继续查看。"
                     if discovered
-                    else "未匹配到工具。请从 names.items.enum 选择或用空参数查询目录。"
+                    else "未找到可用工具。可换 query、按 group 或用空参数查询目录。"
                 ),
             }
         else:
@@ -1032,6 +1009,13 @@ def apply_action(db, ticket, action):
             from app.modules.harness.plan_contracts import assert_frozen_tool
 
             frozen = state.get("contract") or task.specification.get("contract", {})
+            if action.tool in skill_routing.READERS:
+                directory = discovery.index(ctx, context, run, task)
+                skill_routing.resolve(context, directory, state, task.goal)
+                if action.tool not in directory or not any(
+                    s["id"] == str(action.arguments.get("id")) for s in context.skill_snapshot
+                ):
+                    raise DecisionCorrection(msg("harness.skillNotOffered"))
             capability = assert_frozen_tool(action.tool, frozen, ctx=ctx, context=context)
             if capability.effect != "read":
                 from app.modules.harness.resources import ensure_limits
@@ -1078,12 +1062,14 @@ def apply_action(db, ticket, action):
                 service.finish_attempt(db, ticket, locked=locked, result=_trim_receipt(receipt))
                 return
             research.observe(run, task, state, receipt, action.arguments)
-            if action.tool == "skill.load" and receipt["status"] == "succeeded":
-                selected = receipt["data"]
-                if selected.get("optional"):
-                    meta = {k: selected[k] for k in ("id", "revision", "name")}
-                    if meta not in state.get("matched_skills", []):
-                        state["matched_skills"] = [*state.get("matched_skills", []), meta]
+            if action.tool in skill_routing.READERS:
+                if action.tool == "skill.load" and receipt["status"] == "succeeded":
+                    skill_routing.compact(receipt["data"])
+                read = skill_routing.observe(state, context, receipt, action.arguments)
+                if read:
+                    attempt.operation = {
+                        **attempt.operation, "skill_read": skill_routing.diagnostics([read])[0],
+                    }
             if action.tool.startswith("web."):
                 from app.modules.harness import web_tools
 
@@ -1415,7 +1401,7 @@ def apply_action(db, ticket, action):
             }
             service.finish_attempt(db, ticket, locked=locked, status="validating_job", state=state)
             return
-        if problem := turn_intent.missing_proof(state, verified):
+        if problem := turn_intent.missing_proof(state, verified, action):
             from app.modules.harness.web_tools import unavailable_reply
 
             notice = unavailable_reply(run, state, action) if (
@@ -1423,7 +1409,10 @@ def apply_action(db, ticket, action):
                 and not turn_intent.required(state, {"project", "quote"})
             ) else None
             if not notice:
-                raise DecisionCorrection(msg(problem), {"goals": state.get("goals")})
+                raise DecisionCorrection(msg(problem), {
+                    "goals": state.get("goals"),
+                    "required_proof": state.get("turn_intent"),
+                })
             # An honest no-result reply may never publish the unverified draft.
             action = action.model_copy(update={"message": notice, "library_draft": None})
         quality = None
@@ -1650,6 +1639,10 @@ def _execute_attempt(ticket, sessions=None):
                     state["decision_feedback"] = str(message)
                     if isinstance(exc, DecisionCorrection) and exc.detail.get("requested_medium"):
                         state.setdefault("turn_intent", exc.detail["requested_medium"])
+                    if isinstance(exc, DecisionCorrection) and exc.detail.get("required_proof") in {
+                        "project", "quote",
+                    }:
+                        state.setdefault("turn_intent", exc.detail["required_proof"])
                     if isinstance(exc, DecisionCorrection) and exc.detail.get("goals"):
                         # The rejected action was rolled back. Keep its accepted
                         # deliverables across retries, but never its permissions.

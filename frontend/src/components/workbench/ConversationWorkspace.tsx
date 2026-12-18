@@ -159,6 +159,7 @@ type Message = {
     mode?: string;
     scope?: Target[];
     skills?: SkillUse[];
+    selected_skills?: SkillUse[];
     applied_skills?: SkillUse[];
     memory_hint?: MemoryCapture;
     outputs?: MediaOutput[];
@@ -1822,7 +1823,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                     <div className="conversation-user-content">
                       {m.context.cut_selection && <small>{m.context.cut_selection.timeline} · {(m.context.cut_selection.start_ms / 1000).toFixed(2)}–{(m.context.cut_selection.end_ms / 1000).toFixed(2)}{uiText("workbench:secondVRevision", { revision: m.context.cut_selection.revision })}</small>}
                       <ConversationText content={m.content || ""} user prefix={
-                        <FileChips files={m.context.project_files} skills={m.context.applied_skills} open={item => setLibrary({ mode: "files", item })} />
+                        <FileChips files={m.context.project_files} skills={m.context.selected_skills ?? m.context.applied_skills} open={item => setLibrary({ mode: "files", item })} />
                       } />
                     </div>
                   )}

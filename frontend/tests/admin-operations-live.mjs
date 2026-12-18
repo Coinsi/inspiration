@@ -175,6 +175,9 @@ try {
   await assertCount(rows(), 12);
   await page.locator(".ops-step button").first().click();
   await page.locator(".ops-attempts .ops-activity").first().waitFor();
+  await page.locator(".ops-attempts").getByText(/已加载「查找项目文件」/).waitFor();
+  await page.locator(".ops-attempts").getByText(/个人技能 1.*v7.*搜索网页.*不可用/).waitFor();
+  await capture("run-tool-routing");
   await page.locator(".ops-trace .ops-tabs button").last().click();
   await rows().first().getByText(/#32\b/).waitFor();
   await page.locator(".ops-trace .ops-pages button").last().click();
@@ -304,6 +307,8 @@ try {
   await go(runPath);
   await assertCount(rows(), 20);
   assert.equal(await page.locator(".ops-inspection").count(), 0);
+  await page.locator(".ops-step button").first().click();
+  await page.locator(".ops-attempts").getByText(/个人技能 1.*v7.*搜索网页.*不可用/).waitFor();
   await capture("support-trace-mobile");
   await testCaseEditing(heldId, staffToken, superToken);
   await login("admin", "zh", "light", 390);
