@@ -23,7 +23,9 @@ from app.core.localization import msg
 # SDK-supported IAM/service-account providers need a separate credential contract.
 SDK_PROVIDERS = {
     "text": ("openai", "anthropic", "gemini", "deepseek", "mistral", "groq", "xai", "openrouter"),
-    "image": ("openai", "gemini", "fal_ai", "recraft", "black_forest_labs", "openrouter", "dashscope"),
+    "image": (
+        "openai", "gemini", "fal_ai", "recraft", "black_forest_labs", "openrouter", "dashscope",
+    ),
     "video": ("openai", "gemini", "runwayml", "fal_ai"),
 }
 
@@ -117,7 +119,9 @@ class LiteLLMMediaProvider(GenerationProvider):
         self.validate_request(req)
         params = connection(self.endpoint, self.token, self.provider)
         if self.provider == "dashscope" and self.modality == "image" and self.endpoint:
-            params["api_base"] = self.endpoint.rstrip("/") + "/services/aigc/multimodal-generation/generation"
+            params["api_base"] = (
+                self.endpoint.rstrip("/") + "/services/aigc/multimodal-generation/generation"
+            )
         params.update(model=self.model, prompt=req.prompt)
         params.update({**req.params, **req.provider_params})
         images = [BytesIO(image_file(ref)[1]) for ref in req.references]
@@ -142,8 +146,7 @@ class LiteLLMMediaProvider(GenerationProvider):
                 result = sdk().image_edit(**params)
             else:
                 if self.provider == "openai":
-                    # LiteLLM 1.106.3 drops max_retries when building image optional
-                    # params and overwrites even a supplied client's retry setting.
+                    # Some SDK versions reset image retries even on a supplied client.
                     # Fence the request-local transport to prevent paid replays.
                     with single_submission_client(self.endpoint, self.token) as client:
                         result = sdk().image_generation(client=client, **params)
@@ -158,7 +161,9 @@ class LiteLLMMediaProvider(GenerationProvider):
             if getattr(exc, "status_code", None) in (401, 403, 404, 429):
                 from app.modules.generation.model_routing import SubmissionRejected
 
-                raise SubmissionRejected.for_status(failure(exc, "生成服务拒绝提交").message, exc.status_code) from None
+                raise SubmissionRejected.for_status(
+                    failure(exc, "生成服务拒绝提交").message, exc.status_code
+                ) from None
             raise failure(exc, "生成提交") from None
 
     def poll(self, handle):
