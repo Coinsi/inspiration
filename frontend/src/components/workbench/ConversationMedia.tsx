@@ -7,6 +7,8 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { flushSync } from "react-dom";
 import { Link } from "react-router-dom";
 import {
+  Check,
+  ChevronDown,
   ImagePlus,
   X,
   Film,
@@ -61,6 +63,52 @@ type ResultActions = {
   /** Reference an existing result in a text discussion; ranges do not edit the file. */
   onReference?: (output: MediaOutput, selection: MediaReferenceSelection) => void;
 };
+// A pending question can refer to completed outputs already visible in this
+// conversation. Only send an ID after the user selects it and submits a reply.
+export function QuestionImages({ projectId, images, suggested, selected, disabled, choose }: {
+  projectId: string;
+  images: MediaOutput[];
+  suggested: boolean;
+  selected: string[];
+  disabled: boolean;
+  choose: (image: MediaOutput, label: string) => void;
+}) {
+  const { t: uiText } = useI18n();
+  if (!images.length) return null;
+  const label = uiText("workbench:choosePreviousImage");
+  const shapes = images.map(({ width: w, height: h }) => {
+    if (!w || !h) return "";
+    if (w === h) return uiText("workbench:earlierSquare");
+    return w > h ? uiText("workbench:earlierLandscape") : uiText("workbench:earlierPortrait");
+  });
+  const choices = (
+    <div className="question-images" role="group" aria-label={label}>
+      {images.map((item, index) => {
+        const name = shapes[index] && shapes.filter(shape => shape === shapes[index]).length === 1
+          ? shapes[index] : uiText("workbench:previousImageNumber", { number: index + 1 });
+        const active = selected.includes(item.id);
+        return (
+          <button key={item.id} type="button" disabled={disabled} aria-pressed={active}
+            onClick={() => choose(item, name)}>
+            <MediaImage src={blobUrl(projectId, item.thumbnail_hash || item.blob_hash, "thumbnail")}
+              alt="" deferUntilVisible className="question-thumb" />
+            <span>{name}{active && <Check size={14} aria-hidden />}</span>
+            {!!item.width && !!item.height && <small>{item.width} × {item.height}</small>}
+          </button>
+        );
+      })}
+    </div>
+  );
+  // Earlier conversations had no choice metadata. Keep a discreet fallback
+  // closed until requested so an unrelated question doesn't load any images.
+  return suggested ? choices : (
+    <details className="question-image-fallback">
+      <summary><ImagePlus size={15} />{label} · {images.length}<ChevronDown size={14} /></summary>
+      {choices}
+    </details>
+  );
+}
+
 export function useConversationMedia(
   projectId: string,
   key: string,

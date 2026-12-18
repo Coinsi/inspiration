@@ -279,6 +279,9 @@ class PlanAction(TurnAction):
 class QuestionAction(TurnAction):
     kind: Literal["question"]
     message: str = Field(min_length=1, max_length=4000)
+    image_choices: list[uuid.UUID] = Field(
+        default_factory=list, max_length=6, exclude_if=lambda v: not v
+    )
 
 
 MAX_FINISH_SELECTION = 32
@@ -319,6 +322,9 @@ class Continuity(Strict):
 class FinishAction(TurnAction):
     kind: Literal["finish"]
     message: str = Field(min_length=1, max_length=8000)
+    draft_images: list[uuid.UUID] = Field(
+        default_factory=list, max_length=6, exclude_if=lambda v: not v
+    )
     # Only needed when distinct deliverables cannot be counted as a list.
     text_items: list[Annotated[str, Field(min_length=1, max_length=8000)]] = Field(
         default_factory=list, max_length=256, exclude_if=lambda items: not items,

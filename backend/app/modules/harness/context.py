@@ -180,7 +180,7 @@ def resolve_references(db, ctx, references, *, skip_unavailable=False):
     return _resolve_batch(db, revalidate_context(db, ctx), references, skip_unavailable)
 
 
-def _resolve_batch(db, ctx, references, skip_unavailable=False):
+def _resolve_batch(db, ctx, references, skip_unavailable=False, *, optional_chat_media=False):
     from app.modules.harness import media_context
 
     refs = []
@@ -208,7 +208,9 @@ def _resolve_batch(db, ctx, references, skip_unavailable=False):
             else:
                 results.append(media_context._resolve(db, ctx, ref, sources=sources)[2])
         except (AppError, ValueError, TypeError):
-            if not skip_unavailable:
+            if not (skip_unavailable or (
+                optional_chat_media and ref and not ref.required and ref.kind != "document"
+            )):
                 raise
             results.append(None)
     return results
@@ -255,7 +257,8 @@ def _document(ref, documents):
     }
 
 
-def build_context(db, ctx, *, goal, references=(), facts=(), history=(), scopes=None, budget=None):
+def build_context(db, ctx, *, goal, references=(), facts=(), history=(), scopes=None,
+                  budget=None, optional_chat_media=False):
     """Build deterministic, JSON-serializable context without calling a model.
 
     Required facts/references and active user decisions are never silently dropped.
@@ -271,11 +274,13 @@ def build_context(db, ctx, *, goal, references=(), facts=(), history=(), scopes=
         history=history,
         scopes=scopes,
         budget=budget,
+        optional_chat_media=optional_chat_media,
     )[0]
 
 
 def build_context_with_pins(
-    db, ctx, *, goal, references=(), facts=(), history=(), scopes=None, budget=None
+    db, ctx, *, goal, references=(), facts=(), history=(), scopes=None, budget=None,
+    optional_chat_media=False,
 ):
     """Return all authorized source pins, even when the packet omits optional details."""
     ctx = revalidate_context(db, ctx)
@@ -332,10 +337,17 @@ def build_context_with_pins(
         for r in references
     ]
 
-    resolved = _resolve_batch(db, ctx, refs)
+    resolved = _resolve_batch(db, ctx, refs, optional_chat_media=optional_chat_media)
+    images = {
+        item["reference"]["id"] for item in resolved if item and item.get("media_type") == "image"
+        and item["reference"]["kind"] == "generation"
+    }
 
     def append_reference(ref, item):
         nonlocal used
+        if item is None:
+            omitted.append({"id": str(ref.id), "reason": "historical_media_unavailable"})
+            return
         size = _size(item)
         # Validate even omitted references: callers cannot hide unauthorized reads
         # behind a zero budget and later reuse them as valid context.
@@ -382,6 +394,10 @@ def build_context_with_pins(
             item["partial"] = True
         if isinstance(message.get("ordinal"), int):
             item["ordinal"] = message["ordinal"]
+        if message["role"] == "assistant" and message.get("draft_images"):
+            links = [i for i in message["draft_images"] if i in images][:6]
+            if links:
+                item["draft_images"] = links
         if message.get("project_files") or message.get("saved_resources"):
             from app.modules.harness.history_tools import locators
 
@@ -406,4 +422,4 @@ def build_context_with_pins(
     ).hexdigest()
     packet["budget"] = {"unit": "characters", "used": _size(packet), "limit": budget.max_chars}
     packet["omitted"] = omitted
-    return packet, [item["reference"] for item in resolved]
+    return packet, [item["reference"] for item in resolved if item]

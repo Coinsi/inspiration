@@ -129,6 +129,20 @@ def progress(
     }
 
 
+@router.put("/{conversation_id}/runs/{run_id}/automation")
+def change_automation(
+    conversation_id: uuid.UUID, run_id: uuid.UUID, data: schemas.ChangeAutomation,
+    ctx: ProjectContext = WRITE, db: Session = DB,
+):
+    """A user control, not a conversation turn or an answer to a pending question."""
+    from app.modules.conversation import production
+    from app.modules.harness import autonomy
+
+    conversation = service.get(db, ctx, conversation_id, lock=True)
+    run = production._owned_run(db, ctx, conversation.id, run_id, lock=True)
+    return autonomy.change(db, ctx, conversation, run, data)
+
+
 @router.patch("/{conversation_id}")
 def update(
     conversation_id: uuid.UUID, data: schemas.Update, ctx: ProjectContext = WRITE, db: Session = DB

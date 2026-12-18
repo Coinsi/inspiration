@@ -122,13 +122,28 @@ class AgentOptions(BaseModel):
 
 
 class GenerationConsent(BaseModel):
-    """Opt-in for this new turn only. A plan cannot fill in or edit this field."""
+    """Explicit user consent for one run. Never populated by a model or plan."""
 
     model_config = ConfigDict(extra="forbid")
     mode: Literal["smart", "continuous"]
     media: list[Literal["image", "video", "audio"]] = Field(min_length=1, max_length=3)
     budget_points: int = Field(strict=True, ge=1, le=1000000)
     max_outputs: int = Field(strict=True, ge=1, le=256)
+
+    @field_validator("media")
+    @classmethod
+    def distinct_media(cls, values):
+        return list(dict.fromkeys(values))
+
+
+class ChangeAutomation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    request_key: uuid.UUID
+    expected_revision: int = Field(strict=True, ge=1)
+    expected_version: int = Field(strict=True, ge=0)
+    # A null choice restores manual review. Absence is never a command.
+    automation: GenerationConsent | None
+    pending_event_sequence: int | None = Field(default=None, strict=True, ge=0)
 
 
 class Send(BaseModel):
@@ -159,13 +174,17 @@ class Send(BaseModel):
                 self.media.request_type not in {"image", "video"}
                 or any(f.kind in {"skill", "media_version"} for f in self.project_files)
             ))
-            or (self.production and self.production.action not in {"respond", "guidance", "reply", "ask", "interact"})
+            or (self.production and self.production.action not in {
+                "respond", "guidance", "reply", "ask", "interact"
+            })
         ):
             raise ValueError(render_labels(msg("projectTools.chatOnly")))
         if not self.content:
             if (
                 self.media
-                or (self.production and self.production.action not in {"respond", "guidance", "ask", "interact"})
+                or (self.production and self.production.action not in {
+                    "respond", "guidance", "ask", "interact"
+                })
                 or not (self.attachments or self.references or self.project_files)
             ):
                 raise ValueError(display('conversation.pleaseFillInTheMessageOrAddTheAttachment'))

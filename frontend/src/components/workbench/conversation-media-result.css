@@ -1,3 +1,33 @@
+.question-image-fallback { margin: 6px 0; }
+.question-image-fallback summary {
+  display: inline-flex; align-items: center; gap: 6px; list-style: none; cursor: pointer;
+  padding: 5px 0; color: hsl(var(--muted)); font-size: 13px;
+}
+.question-image-fallback summary::-webkit-details-marker { display: none; }
+.question-image-fallback summary:hover { color: hsl(var(--fg)); }
+.question-image-fallback[open] summary svg:last-child { transform: rotate(180deg); }
+.question-images {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(110px, 100%), 1fr));
+  width: min(100%, 480px); gap: 8px; padding: 6px 0;
+}
+.question-images button {
+  display: flex; flex-direction: column; padding: 4px 4px 7px; gap: 3px; border-radius: 12px;
+  min-width: 0; color: hsl(var(--fg)); font-size: 13px; line-height: 1.35;
+  border: 1px solid hsl(var(--border)); text-align: left;
+}
+.question-images button:is(:hover,:focus-visible,[aria-pressed="true"]) {
+  border-color: hsl(var(--primary)); background: hsl(var(--primary) / 0.06);
+}
+.question-images .question-thumb {
+  width: 100%; aspect-ratio: 4 / 3; height: auto; border-radius: 8px; margin-bottom: 3px;
+  overflow: hidden; background: hsl(var(--surface));
+}
+.question-images .question-thumb img { object-fit: contain; }
+.question-images button > span {
+  display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 0 5px;
+}
+.question-images small { padding: 0 5px; color: hsl(var(--muted)); font-size: 12px; }
+
 .conversation-results-toolbar { display: flex; justify-content: flex-end; margin: 16px 0 -12px; }
 .conversation-results-toolbar > button,
 

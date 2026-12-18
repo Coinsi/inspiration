@@ -209,7 +209,9 @@ def conversation_page(db, ctx, *, archived, offset, q):
     )
     match = recall.matching_chat(q) if q.strip() else None
     if match is not None:
-        query = query.where(match | c.title.icontains(q.strip().replace("\x00", ""), autoescape=True))
+        query = query.where(
+            match | c.title.icontains(q.strip().replace("\x00", ""), autoescape=True)
+        )
     # Window first. Only displayed chats need an excerpt, hit count and active status.
     window = query.order_by(c.updated_at.desc(), c.id).offset(offset).limit(30).cte()
     page = aliased(c, window)
@@ -355,6 +357,12 @@ def history_snapshot(messages):
             "content": content,
             "status": m.status,
         }
+        production = (m.context or {}).get("production") or {}
+        if m.role == "assistant" and production.get("draft_reply"):
+            item["draft_reply"] = True
+            if sources := production.get("draft_sources"):
+                item["draft_sources"] = sources[:6]
+                item["draft_images"] = [ref["id"] for ref in item["draft_sources"]]
         brief = (m.context or {}).get("generation_brief")
         if brief and m.role == "assistant":
             item["generation_brief"] = {

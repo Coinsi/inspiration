@@ -198,7 +198,9 @@ def prepare(db, ticket, *, reserve_text=False):
         )
         if compile_generation else None
     )
-    refs = task.specification.get("references") or run.context.get("references", [])
+    from app.modules.harness.plan_contracts import live_chat_inputs, task_references
+
+    refs = task_references(run, task)
     if generation_packet:
         refs = [c["reference"] for c in generation_packet["reference_candidates"]]
     elif generation_context.enabled(run, task) and task.state.get("generation_brief"):
@@ -241,6 +243,7 @@ def prepare(db, ticket, *, reserve_text=False):
         references=refs,
         facts=scoped_facts,
         history=run.context.get("history", []),
+        optional_chat_media=live_chat_inputs(run, task),
         budget={"max_history_messages": 24 if (
             run.context.get("profile") == "extended"
             or (run.context.get("profile") == "auto" and (
@@ -490,6 +493,15 @@ def prepare(db, ticket, *, reserve_text=False):
             _park_for_model(db, ticket, locked)
             return None
         run.context = {**run.context, **binding}
+    from app.modules.harness import chat_media
+
+    previews = []
+    if (run.conversation_id and task.key == "coordinator" and task.kind == "agent"
+            and not task.parent_id and not run.context.get("side_for")
+            and not packet.get("research") and not packet.get("recent_videos")):
+        if candidates := chat_media.bindings(run, bundle):
+            packet["chat_media"] = candidates
+            previews = chat_media.previews(run, task, packet, modalities)
     proof = {
         "engine": run.engine,
         "context_hash": bundle["content_hash"],
@@ -511,9 +523,11 @@ def prepare(db, ticket, *, reserve_text=False):
         state["decision_feedback"] = "恢复期间依据已更新，请按当前资料重新判断。"
         service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)
         return None
+    available_images = chat_media.image_pins(packet)
     attempt.operation = {
         "phase": "decision",
         **proof,
+        **({"chat_images": available_images} if available_images else {}),
         **({"skill_route": skill_routing.diagnostics(skill_trace)} if route_changed else {}),
         "memory_versions": task.state.get("pending_memory_versions")
         or {note["id"]: note["revision"] for note in notes},
@@ -524,6 +538,14 @@ def prepare(db, ticket, *, reserve_text=False):
         run.context.get("current_attachments", []),
         available=[item["reference"] for item in bundle["references"]],
     )
+    if packet.get("chat_media") and "image" not in modalities.get("modalities", []):
+        # A text-only planner can pass an existing generation to the video
+        # provider by ID. It must not claim it inspected the actual image.
+        generated = {item["input"]["generation_id"] for item in packet["chat_media"]
+                     if item["type"] == "image" and "generation_id" in item["input"]}
+        current = [ref for ref in current if not (
+            ref["kind"] == "generation" and ref["id"] in generated
+        )]
     if generation_packet:
         current = (
             [
@@ -553,6 +575,7 @@ def prepare(db, ticket, *, reserve_text=False):
         "generation_brief": task.state.get("generation_brief"),
         "media": [],
         "current_references": current,
+        "history_previews": previews,
         "inspection": task.state.get("inspection"),
         "input_contract": modalities,
         "kind": task.kind,
@@ -562,7 +585,7 @@ def prepare(db, ticket, *, reserve_text=False):
     # Text requests need no detached preparation. Keep reservation in this
     # transaction, but always commit it and release the run before inference.
     if (
-        reserve_text and not prepared["inspection"] and not current
+        reserve_text and not prepared["inspection"] and not current and not previews
         and not prepared["pending_action"] and not prepared["generation_brief"]
         and (task.kind != "tool" or generation_packet)
     ):
@@ -1328,7 +1351,14 @@ def apply_action(db, ticket, action):
                 db, ticket, locked=locked, status="waiting_children", state=new_state
             )
     elif isinstance(action, schemas.QuestionAction):
+        from app.modules.harness import chat_media
+
         state["question"] = action.message
+        state.pop("image_choices", None)
+        if action.image_choices and run.conversation_id and not task.parent_id:
+            state["image_choices"] = [
+                ref["id"] for ref in chat_media.selected_images(attempt, action.image_choices)
+            ]
         service.finish_attempt(
             db, ticket, locked=locked,
             status="waiting_input", state=state, result={"message": action.message}
@@ -1430,6 +1460,16 @@ def apply_action(db, ticket, action):
             from app.modules.harness import memory_capture
 
             memory_capture.finish(db, ctx, run, task, action, versions)
+        if (state.get("turn_intent") == "draft" and run.conversation_id
+                and not task.parent_id and not run.context.get("side_for")):
+            from app.modules.harness import chat_media
+
+            # Keep the draft's sources distinct from files delivered by this turn.
+            explicit = [v["id"] for v in run.context.get("current_attachments", [])
+                        if v.get("source_type") == "generation" and v.get("kind") == "image"]
+            state["draft_sources"] = chat_media.selected_images(
+                attempt, action.draft_images or explicit
+            )
         # Only tool receipts establish produced artifacts. Model supplied IDs are suggestions.
         service.finish_attempt(
             db,
@@ -1533,6 +1573,15 @@ def _execute_attempt(ticket, sessions=None):
                     ctx = service.execution_context(db, run)
                     media = current_media_parts(
                         db, ctx, prepared["current_references"], prepared["input_contract"]
+                    )
+            elif prepared.get("history_previews"):
+                from app.modules.harness.chat_media import preview_parts
+
+                with sessions() as db:
+                    run = db.get(ProductionRun, uuid.UUID(ticket["run_id"]))
+                    ctx = service.execution_context(db, run)
+                    media = preview_parts(
+                        db, ctx, prepared["history_previews"], prepared["input_contract"]
                     )
             if not prepared.get("model_reserved"):
                 with sessions() as db:

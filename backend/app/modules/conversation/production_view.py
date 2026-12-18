@@ -58,6 +58,8 @@ _STATE = (
     "media_quote",
     "agent_checkpoint",
     "turn_intent",
+    "draft_sources",
+    "image_choices",
     "goals",
     "matched_skills",
     "web_sources",
@@ -75,7 +77,7 @@ _CONTEXT = (
     "use_memory",
     "allow_sandbox",
     "allow_web",
-    "automation", "automation_revoked",
+    "automation", "automation_revoked", "automation_version", "approved_media_count",
     "side_for",
     "quote_only",
 )
@@ -137,7 +139,9 @@ def task_query(run_ids):
             case((visible.status == "waiting_review", s.review)).label("review"),
             case((visible.status == "waiting_input", s.question)).label("question"),
             case((visible.status == "running", visible.model_preview)).label("model_preview"),
-            case((visible.parent_id.is_(None), visible.interrupted_preview)).label("interrupted_preview"),
+            case((visible.parent_id.is_(None), visible.interrupted_preview)).label(
+                "interrupted_preview"
+            ),
             case((_has_job(s.job_receipt), _job(s.job_receipt))).label("job_receipt"),
             steps.label("steps"),
             case((visible.parent_id.is_(None), r.message)).label("message"),

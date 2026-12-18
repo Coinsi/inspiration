@@ -65,7 +65,7 @@ export type Review = {
   proposal?: Record<string, unknown> | null;
   edit?: { expected?: string; before?: Record<string, unknown>; after?: Record<string, unknown> } | null;
 };
-export type Decision = "revise_cut" | "approve_tool" | "reject_tool" | "approve_plan" | "revoke_automation";
+export type Decision = "revise_cut" | "approve_tool" | "reject_tool" | "approve_plan";
 export type GenerationConsent = {
   mode: "smart" | "continuous"; media: ("image"|"video"|"audio")[];
   budget_points: number; max_outputs: number; used?: number;
@@ -90,10 +90,12 @@ export type EditSettings = {
 
 export type ChatRun = Partial<AgentOptions> & {
   side_for?: string | null;
-  questions?: {task_id:string; message:string; requires_confirmation?:boolean}[];
+  questions?: {task_id:string; message:string; requires_confirmation?:boolean; image_choices?:string[]}[];
   direct_request?: boolean;
   automation?: GenerationConsent | null;
   automation_revoked?: boolean;
+  automation_version?: number;
+  approved_media_count?: number;
   library_draft?: { kind: "prompt" | "fragment" | "skill"; title: string; description: string };
   web_sources?: { url: string; title: string; read?: boolean; image_url?: string; retrieved_at?: string; published?: string }[];
   matched_skills?: {id:string; revision:number; name:string}[];
@@ -418,7 +420,10 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, hi
   providers?: ProviderConfig[]; disabled: boolean; onDecide: (budget: number, maskId?: string, assembly?: EditSettings) => void;
 }) {
   const consent = !run.automation_revoked && run.automation?.mode === "smart" ? run.automation : null;
-  const [value, setValue] = useState(String(consent?.budget_points ?? run.limits?.budget_points ?? 0));
+  // A change to the shield updates an untouched default. Never discard edits
+  // to the quote, its mask or its timeline just to refresh a default budget.
+  const [override, setValue] = useState<string>();
+  const value = override ?? String(consent?.budget_points ?? run.limits?.budget_points ?? 0);
   const [acceptedTiming, setAcceptedTiming] = useState<string>();
   const budget = Number(value);
   const estimate = run.plan_estimate?.status === "estimated" ? run.plan_estimate : null;

@@ -733,6 +733,16 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             from app.modules.harness import autonomy
 
             autonomy.record(run, pending, plan)
+        if "approved_media_count" in run.context:
+            count = sum(
+                int(item.arguments.get("count", 1))
+                for item in plan.tasks if item.tool == "media.generate"
+            )
+            if count:
+                run.context = {
+                    **run.context,
+                    "approved_media_count": run.context["approved_media_count"] + count,
+                }
         if pending:
             if signature := pending.state.get("pending_media_plan"):
                 from app.modules.harness import outline

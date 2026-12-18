@@ -175,6 +175,22 @@ def tool_context(run, grants=None, *, task=None):
     )
 
 
+def live_chat_inputs(run, task):
+    """Only the built-in chat coordinator follows subsequent user selections."""
+    return bool(
+        run.conversation_id and run.context.get("conversation_request") is not None
+        and not run.context.get("direct_request") and not run.context.get("side_for")
+        and not run.context.get("request", {}).get("plan")
+        and task and not task.parent_id and task.kind == "agent" and task.key == "coordinator"
+    )
+
+
+def task_references(run, task):
+    if task and not live_chat_inputs(run, task) and task.specification.get("references"):
+        return task.specification["references"]
+    return run.context.get("references", [])
+
+
 def task_context(run, task):
     """Use identical grants and chat pins during execution and delayed approval."""
     scope = task.specification.get("scope") if task else None
@@ -182,12 +198,11 @@ def task_context(run, task):
     if run.conversation_id and run.context.get("current_attachments"):
         from app.modules.harness.attachment_context import current_references
 
-        selected = task.specification.get("references") if task else None
         # Restrict sharing to complete, current-turn files explicitly available
         # in this task. A range, crop, history entry or raw hash grants nothing.
         pins = current_references(
             run.context["current_attachments"],
-            available=selected or run.context.get("references", []),
+            available=task_references(run, task),
         )
         context.input_context["shareable_attachments"] = {
             ref["id"]: ref["expected_blob_hash"] for ref in pins
@@ -578,6 +593,15 @@ def validate_tasks(db, ctx, run, requests, *, compiled_quotes=None):
             if task.tool in {"media.generate", "media.estimate"}:
                 if task.key not in (compiled_quotes or {}) and task.tool not in _PREFLIGHTS:
                     quotes[task.key] = context, parsed
+                if not task.references and run.conversation_id:
+                    # Prior chat pictures are candidates, not dependencies of
+                    # every child job. Retain pins for actual inputs and all
+                    # required sources so a changed original still fails closed.
+                    inputs = {(ref.source_type, str(ref.source_id)) for ref in parsed.references}
+                    refs = [
+                        ref for ref in refs if ref.get("required") or ref["kind"] == "document"
+                        or (ref["kind"], str(ref["id"])) in inputs
+                    ]
                 refs.extend(
                     {
                         "kind": ref.source_type, "id": str(ref.source_id),

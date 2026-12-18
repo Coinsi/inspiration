@@ -28,6 +28,7 @@ import { digest } from "@/lib/library";
 import {
   ConversationMediaControls,
   ConversationMediaResults,
+  QuestionImages,
   useConversationMedia,
   type CreationMode,
   type MediaOutput,
@@ -91,7 +92,8 @@ import { api, ApiError, isAccessError, type ProviderConfig } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { useAssistantPreferences, TurnPreferences } from "@/components/AssistantPreferences";
-import { ApprovalTrigger, ActiveApproval, ConsentSettings, LiveProgress, RunBar, RunEvidence, hint, validConsent, type Followup } from "./Continuity";
+import { LiveProgress, RunBar, RunEvidence, hint, type Followup } from "./Continuity";
+import { GenerationApproval, validConsent } from "./GenerationApproval";
 import type { GenerationConsent } from "./ConversationRun";
 import { CreativeEditor } from "@/components/CreativeEditor";
 import { creativeDetail, creativeText, recordEditionUse, type Draft as CreativeDraft } from "@/lib/creative";
@@ -337,7 +339,6 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     [],
   );
   const [overrides, setOverrides] = useState<Partial<AgentOptions>>({});
-  const [consentOpen, setConsentOpen] = useState<string | null>(null);
   // Respect pre-sync choices only on this device and in their original scope.
   const [legacy] = useState<Partial<AgentOptions>>(() => {
     try {
@@ -352,8 +353,10 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       };
     } catch { return {}; }
   });
-  const [once,setOnce] = useState<GenerationConsent|null>(null);
-  const consent = validConsent(once) ? once : validConsent(storedConsent) ? storedConsent : null;
+  // Undefined follows the device's project setting. Null is a one-turn manual override.
+  const [once, setOnce] = useState<GenerationConsent | null | undefined>();
+  const savedConsent = validConsent(storedConsent) ? storedConsent : null;
+  const consent = once === undefined ? savedConsent : once;
   const [progressPanel, setProgressPanel] = useState<{id: string; inline: boolean} | null>(null);
   const [followAction,setFollowAction] = useState<Followup>("interact");
   const [saveDraft,setSaveDraft] = useState<Partial<CreativeDraft>>();
@@ -655,6 +658,29 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     }
   }, [messages]);
   const latestRun = producer?.context.production;
+  const replyImages = useMemo(() => {
+    const questions = latestRun?.questions;
+    if (!producer || !latestRun || latestRun.status !== "needs_attention" ||
+        latestRun.direct_request || questions?.length !== 1 || questions[0].requires_confirmation) return [];
+    const ids = questions[0].image_choices;
+    const images = new Map<string, MediaOutput>();
+    let previous = 0;
+    for (let i = messages.indexOf(producer) - 1; i >= 0; i--) {
+      const row = messages[i];
+      if (row.role !== "assistant" || row.status !== "completed" || row.context.production?.side_for) continue;
+      if (!ids?.length && ++previous > 3) break;
+      // Keep the original message order even if the model reversed the choices.
+      const items = row.context.outputs ?? [];
+      for (let j = items.length - 1; j >= 0; j--) {
+        const item = items[j];
+        if (item.type === "image" && item.blob_hash && (!ids?.length || ids.includes(item.id)))
+          images.set(item.id, item);
+        if (images.size >= (ids?.length || 6)) break;
+      }
+      if (images.size >= (ids?.length || 6)) break;
+    }
+    return Array.from(images.values()).reverse();
+  }, [latestRun, producer, messages]);
   const continuing = latestRun ?? null;
   const asking = messages.some(m => m.context.production?.side_for === continuing?.run_id &&
     !!continuing && ["running","queued"].includes(m.status));
@@ -950,7 +976,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     onSuccess: async ({ id, data }) => {
       setSubmission(null);
       setFollowAction("interact");
-      if (mode === "text" && !continuing) { setOnce(null); setOverrides({}); }
+      if (mode === "text" && !continuing) { setOnce(undefined); setOverrides({}); }
       if (!selected) {
         const prefix = `${scope}.${id}`;
         for (const [key, value] of Object.entries({
@@ -1084,6 +1110,40 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     },
   });
   const [prepareControl] = useState(createConversationControls);
+  const approval = useMutation({
+    mutationFn: async ({ run, value, includePending, id }: {
+      run: ChatRun; value: GenerationConsent | null; includePending: boolean; id: string;
+    }) => {
+      const body = {
+        expected_revision: run.revision, expected_version: run.automation_version ?? 0,
+        automation: value,
+        ...(includePending && run.status === "needs_plan_approval" ? { pending_event_sequence: run.event_sequence } : {}),
+      };
+      const command = prepareControl(scopeKey, run.run_id + ".approval", JSON.stringify(body));
+      const result = await api.put<Pick<ChatRun, "run_id" | "revision" | "status" | "event_sequence" |
+        "automation" | "automation_version" | "automation_revoked" | "approved_media_count">>(
+        base + "/" + id + "/runs/" + run.run_id + "/automation", { ...body, request_key: command.body.request_key });
+      command.acknowledge();
+      return result;
+    },
+    onSuccess: async (result, { id, run }) => {
+      qc.setQueryData<Detail>(["conversation", projectId, id, lang], old => !old ? old : ({
+        ...old, messages: old.messages.map(message => {
+          const p = message.context.production;
+          if (!p || p.run_id !== result.run_id || p.is_current === false ||
+              (p.event_sequence ?? 0) > (result.event_sequence ?? 0)) return message;
+          return { ...message, context: { ...message.context, production: { ...p, ...result } } };
+        }),
+      }));
+      void qc.invalidateQueries({ queryKey: ["production-run", projectId, run.run_id] });
+      void qc.invalidateQueries({ queryKey: ["run-progress", base + "/" + id, run.run_id] });
+      if (run.status !== result.status || run.revision !== result.revision) await refresh(id);
+    },
+    onError: (error, { id }) => {
+      setComposerNotice(error.message);
+      void refresh(id);
+    },
+  });
   const decisionLock = useRef(false);
   type DecisionData = {
     run: ChatRun; action: Decision; review?: Review; budget?: number; maskId?: string;
@@ -1100,8 +1160,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       const editId = edit && await digest(new Blob([JSON.stringify(edit)]));
       const key = [run.run_id, token, run.revision, ...(editId ? [editId] : [])].join(".");
       const command = prepareControl(scopeKey, key, action);
-      const content = action==="revoke_automation" ? uiText("workbench:continuity.revoke") :
-        cut ? uiText("workbench:adjustSent") : review
+      const content = cut ? uiText("workbench:adjustSent") : review
         ? uiText(action === "approve_tool" ? "workbench:runConfirm" : "workbench:runDecline", { name: actionLabel(review.tool) })
         : uiText("workbench:runApproveBudget", { n: budget });
       const result = await api.post<Detail>(base + "/" + selected + "/messages", {
@@ -1117,7 +1176,6 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       return result;
     },
     onSuccess: async (result, { run, review, action }) => {
-      if (action==="revoke_automation") {setStoredConsent(null);setOnce(null);}
       followLatest.current = true;
       setAtBottom(true);
       setCompletionNotice("");
@@ -1214,7 +1272,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   // Decisions never consume the draft. Keep typing available while their
   // receipts refresh, but serialize submissions until the new revision lands.
   const draftLocked = send.isPending || retryTurn.isPending || editRetry.isPending;
-  const busy = draftLocked || decision.isPending;
+  const busy = draftLocked || decision.isPending || approval.isPending;
   const unfinished = busy || update.isPending || control.isPending || loadOlder.isPending ||
     (visible && detail.data?.messages.some(message => message.status === "queued" || message.status === "running")) ||
     attachments.items.some(item => ["preparing", "uploading", "processing"].includes(item.state));
@@ -1412,6 +1470,29 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     setComposerNotice("");
     commands.close();
     if (!window.matchMedia("(min-width: 1180px)").matches) setLibrary(null);
+    focusComposer();
+  };
+  const imageReply = useRef<{ runId: string; ref: ComposerReference } | null>(null);
+  const chooseReplyImage = (output: MediaOutput, label: string) => {
+    if (!activeText) return;
+    const previous = imageReply.current?.runId === activeText.run_id ? imageReply.current.ref : null;
+    // Replace only the selection made by this picker. Keep the user's other
+    // attachments and their unsent text in place.
+    const kept = media.refs.filter(ref => ref !== previous);
+    const exists = kept.some(ref => ref.source_type !== "media_version" && ref.id === output.id);
+    if (!exists && kept.length + attachments.items.length >= itemLimit) {
+      setComposerNotice(uiText("workbench:referenceContentIsFullRemoveOneItemBeforeAdding"));
+      return;
+    }
+    const ref: ComposerReference = {
+      id: output.id, source_type: "generation", title: label, blob_hash: output.blob_hash,
+      thumbnail_hash: output.thumbnail_hash, kind: "image", role: "reference",
+      width: output.width, height: output.height,
+    };
+    imageReply.current = exists ? null : { runId: activeText.run_id, ref };
+    media.setRefs(exists ? kept : [...kept, ref]);
+    setFollowAction("respond");
+    setDraft(current => current.trim() ? current : uiText("workbench:useSelectedImage"));
     focusComposer();
   };
   const reuseOutput = (output: MediaOutput, nextMode: CreationMode, selection?: MediaReferenceSelection) => {
@@ -1677,9 +1758,9 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
               followLatest.current = false;
               const panel = trigger.parentElement;
               const list = messageList.current;
-              // Reveal the first steps when a log opens against the bottom edge.
-              // Keep long logs and all other disclosures anchored at their title.
-              if (trigger.tagName === "SUMMARY" && panel instanceof HTMLDetailsElement && panel.classList.contains("conversation-run-log")) {
+              // Reveal choices and the first steps of a log above the composer.
+              if (trigger.tagName === "SUMMARY" && panel instanceof HTMLDetailsElement &&
+                  panel.matches(".conversation-run-log,.question-image-fallback")) {
                 requestAnimationFrame(() => {
                   if (!list || list !== messageList.current || !panel.open || !list.contains(panel)) return;
                   const pane = list.getBoundingClientRect();
@@ -1911,7 +1992,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                     </Button>}
                   <FileChips output files={run?.saved_resources} open={item => setLibrary({ mode: "files", item })} />
                   {canDecide && run && <>
-                    <PlanDecision key={run.revision} hidden={detailsOpen} projectId={projectId} run={run} providers={providers.data} disabled={disableDecision}
+                    <PlanDecision key={run.run_id + "." + run.revision} hidden={detailsOpen} projectId={projectId} run={run} providers={providers.data} disabled={disableDecision}
                       onDecide={(budget, maskId, assembly) => decide({ run, action: "approve_plan", budget, maskId, assembly })} />
                     {!detailsOpen && run.reviews?.map(review => review.review_id &&
                       <RunReview projectId={projectId} key={review.review_id} review={review} disabled={disableDecision}
@@ -1968,6 +2049,11 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                     retry={() => retryTurn.mutate(m)}
                     edit={() => editRetry.mutate(m)}
                   /> : null}
+                  {currentRun && m === producer && activeText && !!replyImages.length && !detail.data?.archived &&
+                    <QuestionImages key={activeText.run_id} projectId={projectId} images={replyImages}
+                      suggested={!!activeText.questions?.[0].image_choices?.length}
+                      selected={media.refs.filter(ref => ref.source_type !== "media_version").map(ref => ref.id)}
+                      disabled={busy || blocked || !!pending} choose={chooseReplyImage} />}
                   {!currentRun && detailsOpen && <Modal open width={700} title={detailsLabel} onClose={() => setDetailsId(null)}>{detailsContent}</Modal>}
                   {!production && m.status === "needs_review" && m.task_id && <Button variant="outline" size="sm" onClick={() => setInspect(m.task_id!)}>{uiText("workbench:reviewChanges")}</Button>}
                   {!production && m.status === "paused" && m.id === latest?.id && !detail.data?.archived &&
@@ -2071,7 +2157,9 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
           {mode !== "audio" && !submission && <FileChips files={files} open={item => setLibrary({ mode: "files", item })}
             remove={item => setFiles(current => current.filter(file => file.kind !== item.kind || file.id !== item.id))}
             disabled={busy || !!detail.data?.archived} />}
-          {mode !== "audio" && !submission && <ComposerAttachmentTray projectId={projectId} uploads={attachments} items={selectedMedia} setReferences={media.setRefs} disabled={busy || !!detail.data?.archived} frameRoles={mode === "video" && (!omni || preferFrames) ? (media.capabilities?.features || []).filter(feature => feature === "first_frame" || feature === "last_frame") : []} />}
+          {mode !== "audio" && !submission && <ComposerAttachmentTray projectId={projectId}
+            pickedImageId={activeText && activeText.run_id === imageReply.current?.runId ? imageReply.current.ref.id : undefined}
+            uploads={attachments} items={selectedMedia} setReferences={media.setRefs} disabled={busy || !!detail.data?.archived} frameRoles={mode === "video" && (!omni || preferFrames) ? (media.capabilities?.features || []).filter(feature => feature === "first_frame" || feature === "last_frame") : []} />}
           {((mode === "text" && visibleTargets.length > 0) || (mode !== "audio" && visibleSkills.length > 0)) && (
             <div className="conversation-attachments" aria-label={uiText("workbench:theContentSelectedForThisRoundIsAsFollows")}>
               {(mode === "text" ? visibleTargets : []).map((t) => {
@@ -2219,9 +2307,25 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                 onMemory={mode === "text" ? () => setLibrary({ mode: "memory" }) : undefined}
                 onSettings={mode === "text" && !activeText ? () => setSettingsOpen(true) : undefined}
                 onObjects={activeText ? undefined : () => setContextOpen(true)} />
-              {mode === "text" && <ApprovalTrigger run={activeText} consent={consent}
-                disabled={busy || !!detail.data?.archived} open={!!consentOpen}
-                onClick={() => setConsentOpen(activeText?.run_id || "next")}/>}
+              {mode === "text" && !activeText?.direct_request && <GenerationApproval
+                key={activeText?.run_id ?? "next"}
+                run={activeText} consent={consent} saved={savedConsent}
+                disabled={!visible || busy || control.isPending || !!detail.data?.archived}
+                onChange={(value, remember, target, includePending) => {
+                  if (target) {
+                    if (selected && activeText?.run_id === target.run_id)
+                      approval.mutate({ run: target, value, includePending, id: selected });
+                    return;
+                  }
+                  if (activeText) return;
+                  if (remember === true) {
+                    setStoredConsent(value);
+                    setOnce(undefined);
+                  } else {
+                    if (remember === false && savedConsent) setStoredConsent(null);
+                    setOnce(value);
+                  }
+                }} />}
             </div>}
             <div className="conversation-model-controls">
               <SelectField
@@ -2398,13 +2502,6 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
         files={files} skills={skills} references={media.refs} disabled={busy || !!detail.data?.archived}
         mediaFull={media.refs.length + attachments.items.length >= itemLimit} />}
       {saveDraft && <CreativeEditor initial={saveDraft} close={()=>setSaveDraft(undefined)}/>}
-      {consentOpen === "next" && !activeText && <ConsentSettings value={consent} saved={!!storedConsent} close={()=>setConsentOpen(null)}
-        onChange={(value,keep)=>{setStoredConsent(keep?value:null);setOnce(keep?null:value);}}/>}
-      {activeText && consentOpen === activeText.run_id && <ActiveApproval run={activeText} disabled={busy}
-        close={() => setConsentOpen(null)} revoke={() => {
-          setConsentOpen(null);
-          decide({run:activeText,action:"revoke_automation"});
-        }}/>}
       {settingsOpen && !activeText && <TurnPreferences projectId={projectId} base={baseOptions} overrides={overrides}
         close={() => setSettingsOpen(false)} apply={setOverrides}
         personal={() => {

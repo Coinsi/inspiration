@@ -51,6 +51,7 @@ def _history_references(db, ctx, history):
     for message in reversed(history.get("messages", [])):
         items = [
             *message.get("media_outputs", []),
+            *message.get("draft_sources", []),
             *message.get("attachments", []),
             *message.get("references", []),
         ]
@@ -575,6 +576,7 @@ def start(db, ctx, conversation, message, data, history):
                 **({"automation": data.automation.model_dump()}
                    if data.automation and not (data.media or data.production or side) else {}),
                 "task_generation_grants": True,
+                "approved_media_count": 0,
                 "use_memory": options.use_memory,
                 "use_history": options.use_history,
                 "auto_memory": options.auto_memory and options.use_memory and not side,
@@ -996,6 +998,7 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
         {
             "task_id": str(t.id),
             "message": t.state.get("question") or label_ref("conversation.moreInformation"),
+            **({"image_choices": t.state["image_choices"]} if t.state.get("image_choices") else {}),
             "guidance_id": t.state.get("guidance_id"),
             "requires_confirmation": bool(t.state.get("guidance_confirmation")),
         }
@@ -1211,6 +1214,10 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
                 saved_preview if active_preview and saved_preview and not parts
                 and not active_preview.startswith(saved_preview) else None
             ),
+            "draft_sources": next(
+                (t.state["draft_sources"] for t in rows if not t.parent_id
+                 and t.status == "succeeded" and t.state.get("draft_sources")), []
+            ),
             "draft_reply": any(
                 t.state.get("turn_intent") == "draft" for t in rows if not t.parent_id
             ),
@@ -1225,6 +1232,10 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "allow_web": bool(run.context.get("allow_web")),
             "automation": run.context.get("automation"),
             "automation_revoked": bool(run.context.get("automation_revoked")),
+            "automation_version": run.context.get("automation_version", 0),
+            "approved_media_count": run.context.get(
+                "approved_media_count", (run.context.get("automation") or {}).get("used", 0)
+            ),
             "side_for": run.context.get("side_for"),
             "direct_request": bool(run.context.get("direct_request")),
             **({"library_draft": roots[0]["library_draft"]}

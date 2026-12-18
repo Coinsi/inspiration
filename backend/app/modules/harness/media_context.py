@@ -33,6 +33,7 @@ def _sources(db, ctx, refs):
     from app.models.attachment import Attachment
     from app.models.generation import Generation
     from app.models.library import LibraryMedia, MediaVersion
+    from app.models.material import GeneratedMaterialState
     from app.modules.generation.jobs import available_targets
 
     ids = {}
@@ -63,10 +64,14 @@ def _sources(db, ctx, refs):
                 Blob,
             )
             .outerjoin(Blob, Blob.hash == Generation.output_blob_hash)
+            .outerjoin(
+                GeneratedMaterialState, GeneratedMaterialState.generation_id == Generation.id
+            )
             .where(
                 Generation.id.in_(generations),
                 Generation.project_id == ctx.project.id,
                 Generation.output_blob_hash.is_not(None),
+                GeneratedMaterialState.deleted_at.is_(None),
             )
         )
         rows = db.execute(query.execution_options(populate_existing=True)).all()
@@ -194,7 +199,7 @@ def describe_media(db, ctx, reference):
     return _resolve(db, ctx, reference)[2]
 
 
-def _image_part(data, region=None):
+def _image_part(data, region=None, *, edge=1536):
     if len(data) > MAX_SOURCE_BYTES:
         raise CapabilityUnsupported(msg('harness.imageFileExceedsTheMaximumReadLimit'))
     try:
@@ -210,7 +215,7 @@ def _image_part(data, region=None):
                 if right <= left or bottom <= top:
                     raise CapabilityUnsupported(msg('harness.theSelectedAreaIsLessThanOnePixel'))
                 im = im.crop((left, top, right, bottom))
-            im.thumbnail((1536, 1536))
+            im.thumbnail((edge, edge))
             out = io.BytesIO()
             im.save(out, "JPEG", quality=88)
             return {

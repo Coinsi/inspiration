@@ -47,8 +47,9 @@ function Thumbnail({ projectId, item, onDimensions }: {
 }
 const stateLabel = (item: AttachmentDraft) => item.state === "ready" ? null : item.state === "paused" ? uiText("workbench:reSelectTheOriginalFileForResending") : item.state === "failed" ? uiText("workbench:uploadFailedTryAgain") : item.state === "processing" ? uiText("workbench:preparingAttachment") : item.state === "preparing" ? uiText("workbench:readyToUpload") : uiText("workbench:uploadingValue", { value: Math.round((item.attachment?.uploaded_bytes || 0) / Math.max(1, item.size_bytes) * 100) });
 
-export function ComposerAttachmentTray({ projectId, uploads, items, setReferences, disabled, frameRoles = [] }: {
+export function ComposerAttachmentTray({ projectId, uploads, items, setReferences, disabled, pickedImageId, frameRoles = [] }: {
   projectId: string; uploads: ReturnType<typeof useConversationAttachments>; items: SelectedMedia[];
+  pickedImageId?: string;
   setReferences: (fn: (items: ComposerReference[]) => ComposerReference[]) => void; disabled: boolean; frameRoles?: string[];
 }) {
   const { t: uiText } = useI18n();
@@ -61,7 +62,8 @@ export function ComposerAttachmentTray({ projectId, uploads, items, setReference
   return <>
     {items.length > 0 && <div className="conversation-attachment-tray" aria-label={uiText("workbench:theContentSentThisTimeIs")}>
       {items.map(({ key, upload, reference }, i) => {
-        const number = numbers[i];
+        const number = items.length === 1 && reference && pickedImageId === reference.id
+          ? reference.title : numbers[i];
         if (reference) return <div className="conversation-attachment-card is-ready" key={key}>
           <button type="button" className="attachment-thumbnail" title={reference.title} aria-label={uiText("workbench:previewNumberTitle", { number, title: reference.title })} onClick={() => setPreview(reference)}>
             <Thumbnail projectId={projectId} item={reference} />

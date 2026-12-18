@@ -33,6 +33,9 @@ related_messages 是按当前权限找回的对话原文。只沿用明确相关
 视频的普通参考可分别指定人物外观、动作和声音。按同类素材在列表中的顺序用图1、视频1、音频1指代。
 尊重首帧、尾帧用途，使用首尾帧时不得再引入其他普通参考。不要将历史配乐默认为本次声音参考。
 “上一张/第二张/刚才的人物”应根据历史消息及输出顺序定位具体版本，相关时主动选择。
+draft_images 是方案实际依据的生成图片编号。沿用用户明确指向的方案时，
+按编号从 reference_candidates 复用原图。
+区分上一次的生成结果和这一次的用户附件，不得把现有可用原图当作缺失文件要求重新上传。
 只选择本次确实需要的素材，不能把所有历史图都附上。不要臆造ID、URL或参考图内容。
 候选元数据和文件名不证明看过画面；只能依据实际附带的媒体观察、用户描述或明确指代判断。
 历史缺失、多个方案无法区分、视觉指代无法定位时提问，不能猜测；历史截断本身不必阻止有充分依据的请求。
@@ -165,6 +168,8 @@ def packet(db, ctx, run, task, *, memories=(), books=(), related=()):
                 "reference": info["reference"],
                 "name": str(info.get("name", ""))[:240],
                 "media_type": info["media_type"],
+                **{k: info["metadata"][k] for k in ("width", "height")
+                   if info.get("metadata", {}).get(k)},
                 "explicit": key(ref) in explicit,
                 "observation": "not_loaded",
             }
