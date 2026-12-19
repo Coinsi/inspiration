@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import uuid
+from dataclasses import dataclass, field
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -768,6 +769,14 @@ def frozen_prompt(prompt, project_guidance):
     return "【项目创作偏好】\n" + project_guidance + "\n\n【本次要求】\n" + (prompt or "")
 
 
+@dataclass(frozen=True)
+class SubmissionPlan:
+    job: GenerationJob
+    reused: bool
+    inputs: list = field(default_factory=list)
+    caps: Capabilities | None = None
+
+
 def submit(
     db: Session,
     ctx: ProjectContext,
@@ -785,6 +794,32 @@ def submit(
     reuse_shot: bool = False,
     edit_intent: dict | None = None,
 ) -> GenerationJob:
+    plan = plan_submission(
+        db, ctx, target_type, target_id, gen_in,
+        mask=mask, character_preset=character_preset, extra_references=extra_references,
+        execution_origin=execution_origin, skill_snapshot=skill_snapshot,
+        project_guidance=project_guidance, reuse_shot=reuse_shot, edit_intent=edit_intent,
+    )
+    return persist_submission(db, ctx, plan, defer_dispatch=defer_dispatch)
+
+
+def plan_submission(
+    db: Session,
+    ctx: ProjectContext,
+    target_type: str,
+    target_id: uuid.UUID,
+    gen_in: schemas.GenerateIn,
+    *,
+    mask: ReferenceImage | None = None,
+    character_preset: dict | None = None,
+    extra_references: list[ReferenceImage] | None = None,
+    execution_origin: dict | None = None,
+    skill_snapshot: list | None = None,
+    project_guidance: str | None = None,
+    reuse_shot: bool = False,
+    edit_intent: dict | None = None,
+) -> SubmissionPlan:
+    """Freeze provider inputs and resolve reuse without reserving funds or creating a job."""
     # Serialize connection removal with new generation submissions.
     db.scalar(select(Project.id).where(Project.id == ctx.project.id).with_for_update())
     client_request = None
@@ -806,7 +841,7 @@ def submit(
                 raise Conflict(
                     msg("harness.theSystemRequestIdentifierHasBeenUsedForDifferentGeneration")
                 )
-            return existing
+            return SubmissionPlan(existing, True)
     provider = _provider_instance(db, ctx.project.id, gen_in.provider, user_id=ctx.user.id)
     caps = provider.capabilities()
     if mask and (
@@ -862,7 +897,6 @@ def submit(
     req.mask = mask
     est = asset_sheets.estimate_cost(provider, req, sheet)
 
-    from app.modules.generation.jobs import reserve_check
     from app.modules.media.generation_reference import public_base
 
     job = GenerationJob(
@@ -946,7 +980,7 @@ def submit(
             .limit(1)
         )
         if previous:
-            return previous
+            return SubmissionPlan(previous, True, inputs, caps)
         if (
             target_type == "shot"
             and "endpoint_hash" in job.input_snapshot
@@ -961,9 +995,21 @@ def submit(
                 .limit(1)
             )
             if previous:
-                return previous
+                return SubmissionPlan(previous, True, inputs, caps)
         job.shot_input_key = key
-    reserve_check(db, ctx.project.id, est.points, user_id=ctx.user.id)
+    return SubmissionPlan(job, False, inputs, caps)
+
+
+def persist_submission(
+    db: Session, ctx: ProjectContext, plan: SubmissionPlan, *, defer_dispatch: bool
+) -> GenerationJob:
+    """Reserve and queue the exact plan inspected under the project lock."""
+    from app.modules.generation.jobs import reserve_check
+
+    job = plan.job
+    if plan.reused:
+        return job
+    reserve_check(db, ctx.project.id, job.estimated_cost, user_id=ctx.user.id)
     db.add(job)
     db.flush()
     from app.modules.generation.billing import prepare as prepare_billing
@@ -978,9 +1024,9 @@ def submit(
         action="generation.submit",
         user_id=ctx.user.id,
         project_id=ctx.project.id,
-        target_type=target_type,
-        target_id=target_id,
-        detail={"job": str(job.id), "est": est.points},
+        target_type=job.target_type,
+        target_id=job.target_id,
+        detail={"job": str(job.id), "est": job.estimated_cost},
     )
 
     from app.modules.generation.jobs import dispatch

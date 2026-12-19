@@ -27,6 +27,9 @@ import { useI18n } from "@/lib/i18n";
 import { AccountHeaderActions } from "@/components/AccountMenu";
 import { AppearanceControls } from "@/components/AppearanceControls";
 import { useToast } from "@/components/ui/toast";
+import { localStudy } from "@/components/film/studyDraft";
+import { FilmReel, Screening } from "@/components/film/FilmReel";
+import { films, type Film } from "@/components/film/catalog";
 import { StudioScenes } from "@/components/StudioScenes";
 import { ProjectTrashDialog } from "@/components/ProjectTrashDialog";
 import { useConfirm } from "@/components/ui/confirm";
@@ -53,7 +56,7 @@ function ProjectCover({ project, label }: { project: Project; label: string }) {
 
 export default function Projects() {
   const qc = useQueryClient();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const intent = methodIntent(searchParams);
   const methods = useCreativeMethods(!!intent);
@@ -82,6 +85,31 @@ export default function Projects() {
   const { me } = useAuth();
   const { t: tr, lang } = useI18n();
   const toast = useToast();
+  const [study, setStudy] = useState<{ film: Film; index?: number }>();
+  const sampleId = searchParams.get("study");
+  const draftKey = searchParams.get("draft");
+  const returning = useMemo(() => sampleId === "local" ? localStudy(draftKey, tr) :
+    films(tr).find(f => f.id === sampleId), [sampleId, draftKey, tr]);
+  const expired = useRef(false);
+  useEffect(() => {
+    if (sampleId !== "local" || returning || expired.current) return;
+    expired.current = true;
+    const next = new URLSearchParams(searchParams);
+    next.delete("study");
+    next.delete("draft");
+    setSearchParams(next, { replace: true });
+    toast.push(tr("cinema:expiredLocal"), "error");
+  }, [sampleId, returning, searchParams, setSearchParams, tr, toast]);
+  const currentFilm = study?.film ?? returning;
+  const closeStudy = () => {
+    setStudy(undefined);
+    if (returning) {
+      const next = new URLSearchParams(searchParams);
+      next.delete("study");
+      next.delete("draft");
+      setSearchParams(next, { replace: true });
+    }
+  };
   const {
     data: projects,
     isLoading,
@@ -288,7 +316,7 @@ export default function Projects() {
             <Link className="text-sm text-muted-foreground hover:underline" to={intent ? `/for-agents/${intent.slug}${guideQuery}` : guideUrl}>← {connecting ? uiText("agents:backToConnectionGuide") : uiText("agents:backToCreativeMethods")}</Link>
             <h1 className="text-2xl font-medium">{cli ? uiText("agents:chooseAProjectForTheCli") : connecting ? uiText("agents:chooseAProjectForYourExternalAssistant") : uiText("agents:chooseAProjectToContinueValue", { value: methodName ? `「${methodName}」` : uiText("agents:creativeTask") })}</h1>
             <p className="text-sm text-muted-foreground">{cli ? cliLogin ? uiText("agents:afterChoosingAProjectConfirmThatThisDeviceMay") : uiText("agents:afterChoosingAProjectYouCanViewTheLocal") : connecting || intent?.mode === "external" ? uiText("agents:yourExternalAssistantConnectsOnlyToTheProjectYou") : uiText("agents:chooseTheMaterialsToWorkOnInTheNext")}{uiText("agents:youCanAlsoCreateAProject")}</p>
-          </header> : <StudioScenes />}
+          </header> : <StudioScenes suspended={!!currentFilm} openStudy={index => setStudy({ film: films(tr).find(f => f.id === "train")!, index })} />}
           <section id="project-list" className="space-y-6 scroll-mt-6">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <h2 className="flex items-baseline gap-2 text-xl font-semibold tracking-tight">
@@ -422,6 +450,9 @@ export default function Projects() {
               </div>
             )}
           </section>
+          {!intent && !connecting && !search && <FilmReel placement="projects" inactive={!!currentFilm} onSelect={film => setStudy({ film })} />}
+          {currentFilm && <Screening film={currentFilm} startShot={study?.index} onClose={closeStudy}
+            draftKey={returning ? draftKey || undefined : undefined} />}
         </main>
       </div>
     </div>

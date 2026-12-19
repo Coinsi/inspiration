@@ -1,3 +1,4 @@
+import { FilmReel } from "@/components/film/FilmReel";
 import { useEffect, useRef, useState } from "react";
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, ArrowUpRight, BadgeCheck, BookMarked, Bookmark, ChevronRight, Clapperboard,
@@ -224,6 +225,8 @@ export default function Creative({admin=false}: {admin?: boolean}) {
           </StudioSelect>}
         </div>
       </div>
+      {!admin && !isPersonal && !filtered && shelf === "market" && sort === "recommended" &&
+        <FilmReel placement="market" projectId={projectId || undefined} />}
       {author && <Button size="sm" className="mb-4" variant="outline" onClick={() => setAuthor(undefined)}>{authorName(author)} <X size={14}/></Button>}
       {feed.isPending ? <div className="creative-grid" aria-label={label("loading")}>
         {Array.from({length:6},(_,i)=><div key={i} className="h-64 rounded-2xl bg-elevated/50 animate-pulse"/>)}

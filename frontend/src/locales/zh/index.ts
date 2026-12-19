@@ -5,19 +5,20 @@ import domain2 from "./agents.json";
 import domain3 from "./assets.json";
 import domain4 from "./billing.json";
 import domain5 from "./canvas.json";
-import domain6 from "./common.json";
-import domain7 from "./core.json";
-import domain8 from "./editing.json";
-import domain9 from "./interface.json";
-import domain10 from "./library.json";
-import domain11 from "./models.json";
-import domain12 from "./navigation.json";
-import domain13 from "./production.json";
-import domain14 from "./tasks.json";
-import domain15 from "./website.json";
-import domain16 from "./workbench.json";
-import domain17 from "./works.json";
-import domain18 from "./writing.json";
+import domain6 from "./cinema.json";
+import domain7 from "./common.json";
+import domain8 from "./core.json";
+import domain9 from "./editing.json";
+import domain10 from "./interface.json";
+import domain11 from "./library.json";
+import domain12 from "./models.json";
+import domain13 from "./navigation.json";
+import domain14 from "./production.json";
+import domain15 from "./tasks.json";
+import domain16 from "./website.json";
+import domain17 from "./workbench.json";
+import domain18 from "./works.json";
+import domain19 from "./writing.json";
 
 export default {
   "account": domain0,
@@ -26,17 +27,18 @@ export default {
   "assets": domain3,
   "billing": domain4,
   "canvas": domain5,
-  "common": domain6,
-  "core": domain7,
-  "editing": domain8,
-  "interface": domain9,
-  "library": domain10,
-  "models": domain11,
-  "navigation": domain12,
-  "production": domain13,
-  "tasks": domain14,
-  "website": domain15,
-  "workbench": domain16,
-  "works": domain17,
-  "writing": domain18,
+  "cinema": domain6,
+  "common": domain7,
+  "core": domain8,
+  "editing": domain9,
+  "interface": domain10,
+  "library": domain11,
+  "models": domain12,
+  "navigation": domain13,
+  "production": domain14,
+  "tasks": domain15,
+  "website": domain16,
+  "workbench": domain17,
+  "works": domain18,
+  "writing": domain19,
 };

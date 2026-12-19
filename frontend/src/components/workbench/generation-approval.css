@@ -1,3 +1,8 @@
+.generation-approval .approval-actions {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px;
+  grid-column:1 / -1; margin-top:4px;
+}
+.generation-approval .approval-actions button { flex:auto; height:auto; min-height:36px; }
 .generation-approval.studio-popup[data-action-menu] {
   --auto-ink: hsl(21 81% 39%);
   width: min(344px, calc(100vw - 20px));

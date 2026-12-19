@@ -7,11 +7,14 @@ import { ArrowLeft, ArrowRight, Box, Clapperboard, FileText, Images, Pause, Play
 import { api } from "@/lib/api";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
 import { useInViewport } from "@/lib/use-in-viewport";
+import { FilmReel, Screening } from "@/components/film/FilmReel";
+import { films, type Film } from "@/components/film/catalog";
 import { SiteMedia } from "./SiteMedia";
 import { PublicHeader, PublicFooter } from "./PublicNavigation";
 import type { SiteBanner, SiteContent, SiteSection, SiteShortcut, SiteBlock } from "./types";
 import { categoryLabel, type BlogList } from "./BlogShared";
 import "./portal.css";
+import "./premiere.css";
 
 export const portalBlocks: SiteBlock[] = ["banners", "features", "journal"];
 export const shortcutInfo = {
@@ -62,6 +65,12 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
 }) {
   const { t: uiText, lang } = useI18n();
   const reduced = useReducedMotion();
+  const [study, setStudy] = useState<Film>();
+  const [reference, setReference] = useState(false);
+  const feature = films(uiText).find(f => f.id === "changan")!;
+  const filmProgress = useRef<HTMLSpanElement>(null);
+  const originalHero = !c.hero_media_id;
+  const lines = c.title.split("\n");
   const [paused, setPaused] = useState(false);
   const [heroPaused, setHeroPaused] = useState(() =>
     (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true);
@@ -116,7 +125,7 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
     document.addEventListener("visibilitychange", update);
     return () => document.removeEventListener("visibilitychange", update);
   }, []);
-  const rotating = (c.banner_autoplay ?? true) && promosInView && !paused && !hovered && !focused && !reduced && visible && !preview;
+  const rotating = !study && !reference && (c.banner_autoplay ?? true) && promosInView && !paused && !hovered && !focused && !reduced && visible && !preview;
   useEffect(() => {
     if (!rotating || pages < 2) return;
     const timer = window.setInterval(() => {
@@ -138,12 +147,22 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
     <PublicHeader brand={c.brand} active="home" projectUrl={destination()} preview={preview}
       accountUrl={authenticated ? "/projects" : "/login"} accountLabel={authenticated ? uiText("website:enterYourStudio") : uiText("website:registerLogin")} mainId="portal-main" />
     <main id="portal-main" tabIndex={-1}>
-      <section className="portal-hero">
+      <section className="portal-hero" data-premiere={originalHero || undefined}>
         <div className="portal-hero-frame" data-site-section="hero" ref={hero}>
-          <div className="portal-backdrop" aria-hidden="true"><SiteMedia id={c.hero_media_id ?? undefined} localSource={c.hero_media_id ? undefined : "/media/home-reference-updream.mp4"} poster={c.hero_media_id ? undefined : "/media/home-reference-updream.jpg"} mime={c.hero_media_id ? mediaTypes[c.hero_media_id] : "video/mp4"} preview={preview} alt={uiText("website:homePageMainVisual")} background playing={!reduced && !heroPaused && visible && heroInView} /></div>
+          <div className="portal-backdrop" aria-hidden="true" onTimeUpdateCapture={e => {
+            const media = e.target;
+            if (filmProgress.current && media instanceof HTMLVideoElement && media.duration) {
+              filmProgress.current.style.transform = "scaleX(" + (media.currentTime / media.duration) + ")";
+            }
+          }}>
+            <SiteMedia id={c.hero_media_id ?? undefined} localSource={originalHero ? feature.video : undefined}
+              poster={originalHero ? feature.frames[0].picture : undefined} mime={c.hero_media_id ? mediaTypes[c.hero_media_id] : "video/mp4"}
+              preview={preview} alt={uiText("website:homePageMainVisual")} background
+              playing={!reduced && !heroPaused && visible && heroInView && !study && !reference} />
+          </div>
           <div className="portal-hero-copy">
             {c.announcement && <p className="portal-announcement">{c.announcement}</p>}
-            <h1>{c.title}</h1>
+            <h1>{originalHero && lines.length === 2 ? <>{lines[0]}{"\n"}<span>{lines[1]}</span></> : c.title}</h1>
             <p className="portal-hero-subtitle">{c.subtitle}</p>
             <div className="portal-hero-actions">
               <BannerLink className="portal-launch-main" href={safeHref(c.primary?.href || "") || destination("canvas")}>
@@ -154,6 +173,14 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
               </BannerLink>
             </div>
           </div>
+          {originalHero && <button type="button" className="premiere-detail"
+            onClick={() => preview ? onInspect?.("hero") : setStudy(feature)}>
+            <span className="premiere-meta">
+              <span>{uiText("cinema:leadStory")}</span><strong>{feature.name}</strong>
+            </span>
+            <span className="premiere-open"><Play size={13} fill="currentColor" />{uiText("cinema:openStudy")}</span>
+            {!reduced && <span className="premiere-runtime"><span ref={filmProgress} /></span>}
+          </button>}
           {heroIsVideo && !reduced && <button type="button" className="portal-motion-control" aria-label={heroPaused ? uiText("website:playBackgroundVideo") : uiText("website:pauseBackgroundVideo")} onClick={() => setHeroPaused(v => !v)}>{heroPaused ? <Play size={16} /> : <Pause size={16} />}</button>}
         </div>
         {!!shortcuts.length && <nav className="portal-launch" data-site-section="shortcuts" data-count={shortcuts.length} aria-label={uiText("website:quickCreation")}>
@@ -165,6 +192,11 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
           })}
         </nav>}
       </section>
+      <div className="portal-width">
+        <FilmReel placement="home" onReference={setReference} omit={originalHero ? feature.id : undefined} inactive={!!study || preview}
+          onSelect={film => preview ? onInspect?.("hero") : setStudy(film)} />
+      </div>
+      {study && <Screening film={study} onClose={() => setStudy(undefined)} />}
       {(c.blocks || portalBlocks).map(block=><Fragment key={block}>
       {block==="banners" && !!banners.length && <section className="portal-promos portal-width" data-site-section="banners" role="region" aria-roledescription={uiText("website:carousel")} aria-label={uiText("website:activityRecommendations")}
         onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)} onFocusCapture={() => setFocused(true)} onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>

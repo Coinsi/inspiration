@@ -1,0 +1,93 @@
+OpenTV
+Copyright 2026 OpenTV Contributors (OpenDesign)
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+================================================================================
+Upstream & Ecosystem Attributions
+================================================================================
+
+OpenTV includes brand badges, local-agent wall artwork, and architectural
+patterns adapted from OpenDesign / OpenGame (Apache-2.0):
+  - https://github.com/nexu-io/open-design
+  - https://github.com/nexu-io/opengame
+
+The signed configuration reader includes the canonical JSON serializer and
+adapts the verifier and store from OpenMotion (Apache-2.0):
+  - https://github.com/nexu-io/openmotion/tree/77490055247ea9da97e675603e7ab4223aaab595/packages/signed-config
+
+================================================================================
+Third-Party Dependencies Summary
+================================================================================
+
+OpenTV uses dependencies declared in package.json and desktop/package.json.
+Separately licensed programs retain their own terms.
+
+1. Direct Dependencies (Permissive Licenses):
+   - Apache-2.0: typescript, puppeteer-core
+   - MIT: @earendil-works/pi-coding-agent 1.10.0 (https://github.com/earendil-works/pi)
+   - MIT: @hono/node-server, @modelcontextprotocol/sdk, @vitejs/plugin-react,
+     @xyflow/react, concurrently, electron, electron-builder, electron-updater,
+     hono, react, react-dom, zod, zustand, vite, jsonc-parser, proper-lockfile,
+     toml-eslint-parser
+   - BSD-3-Clause: smol-toml
+   - ISC: yaml
+   - Dual-Licensed (used strictly under MIT): jszip ("MIT OR GPL-3.0-or-later")
+     is elected and used solely under the MIT license option.
+
+2. Transitive Dependencies:
+   Principal pi dependencies:
+   - MIT: @earendil-works/pi-agent-core, @earendil-works/pi-ai,
+     @earendil-works/pi-codemode, @earendil-works/pi-mcp,
+     @earendil-works/pi-schema, @earendil-works/pi-telemetry,
+     @earendil-works/pi-tui, @anthropic-ai/sdk, quickjs-wasi, typebox,
+     marked, chalk
+   - Apache-2.0: @google/genai, openai, @silvia-odwyer/photon-node
+   - BSD-3-Clause: diff
+
+   Other dependencies:
+   - BlueOak-1.0.0: graceful-fs
+   - Permissive licenses including MIT, ISC, Apache-2.0, BSD-2-Clause,
+     BSD-3-Clause, 0BSD, CC-BY-4.0, and MIT/Zlib.
+
+3. Proprietary account connector (desktop packages):
+   - @powerformer/vela-cli 0.1.14 (UNLICENSED), provided by OpenDesign.
+     The desktop package includes its platform-specific native vela executable
+     for optional OpenDesign Cloud sign-in. The Apache-2.0 license for OpenTV
+     does not grant rights to this executable. Local BYOK needs no sign-in.
+
+4. Standalone media programs (desktop packages):
+   - yt-dlp (standalone PyInstaller executable, GPL-3.0-or-later).
+     See app-server/resolver for licenses, third-party notices and the
+     source archive name accompanying this release.
+   - FFmpeg and ffprobe 8.1.4 (LGPL-2.1-or-later), built with OpenH264
+     2.7.0 (BSD-2-Clause) and zlib 1.4 (Zlib). For license texts, sources
+     and build instructions see app-server/media in the app resources.
+   - Windows media tools include MinGW-w64 winpthreads (MIT and BSD-style
+     terms) and GCC runtimes (libgcc and libstdc++, GPL-3.0-or-later with
+     GCC Runtime Library Exception 3.1). See app-server/media/MEDIA.txt.
+
+Agent configuration switching adapts the live patch and transaction design of
+cc-switch (https://github.com/farion1231/cc-switch).
+
+MIT License
+
+Copyright (c) 2025 Jason Young
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

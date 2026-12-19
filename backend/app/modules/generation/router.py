@@ -9,13 +9,15 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
-from app.core.localization import msg
 from app.models.generation import GenerationJob
 from app.modules.generation import jobs, schemas, service, shot_batches
 from app.modules.generation.adoption import Adopt, Selection
+from app.modules.generation.scene_import import router as scene_import_router
+from app.modules.generation.uploads import store_uploaded_media
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["generation"])
 router.include_router(shot_batches.router)
+router.include_router(scene_import_router)
 TRIGGER = require_action("generation.trigger")
 PROVIDER_MANAGE = require_action("provider.manage")
 QUOTA_MANAGE = require_action("quota.manage")
@@ -213,115 +215,7 @@ def upload_media(
     ctx: ProjectContext = Depends(TRIGGER),
     db: Session = Depends(get_db, scope="function"),
 ):
-    import io
-    import tempfile
-    from pathlib import Path
-
-    from PIL import Image, ImageOps
-
-    from app.core import audit
-    from app.core.errors import CapabilityUnsupported
-    from app.models.generation import Generation
-    from app.storage import cas
-
-    jobs.validate_target(db, ctx.project.id, target_type, target_id)
-    data = file.file.read(100 * 1024 * 1024 + 1)
-    if not data or len(data) > 100 * 1024 * 1024:
-        raise CapabilityUnsupported(msg('generation.pleaseUploadAnImageOrAnMp4File'))
-    typ = "image"
-    try:
-        if file.content_type == "video/mp4":
-            typ = "video"
-            with tempfile.TemporaryDirectory() as tmp:
-                path = Path(tmp) / "input.mp4"
-                path.write_bytes(data)
-                jobs.media_engine.run(
-                    [
-                        "-protocol_whitelist",
-                        "file,pipe",
-                        "-i",
-                        str(path),
-                        "-map",
-                        "0:v:0",
-                        "-t",
-                        "0.1",
-                        "-f",
-                        "null",
-                        "-",
-                    ],
-                    timeout=30,
-                )
-        else:
-            with Image.open(io.BytesIO(data)) as im:
-                if im.width * im.height > 40_000_000:
-                    raise ValueError("图片超过 4000 万像素")
-                buf = io.BytesIO()
-                ImageOps.exif_transpose(im).save(buf, "PNG")
-                data = buf.getvalue()
-    except Exception as exc:
-        raise CapabilityUnsupported(
-            msg("generation.theFileCannotBeDecodedPleaseSelectAValid")
-        ) from exc
-    import hashlib
-
-    from app.models.identity import Project
-
-    digest = hashlib.sha256(data).hexdigest()
-    db.scalar(select(Project.id).where(Project.id == ctx.project.id).with_for_update())
-    existing = db.scalar(
-        select(Generation)
-        .join(GenerationJob, GenerationJob.id == Generation.job_id)
-        .where(
-            Generation.project_id == ctx.project.id,
-            Generation.target_type == target_type,
-            Generation.target_id == target_id,
-            Generation.output_blob_hash == digest,
-            GenerationJob.created_by == ctx.user.id,
-            GenerationJob.input_snapshot["operation"].astext == "upload",
-        )
-        .limit(1)
-    )
-    if existing:
-        return existing
-    blob = cas.put_bytes(db, data, "video/mp4" if typ == "video" else "image/png")
-    job = GenerationJob(
-        project_id=ctx.project.id,
-        target_type=target_type,
-        target_id=target_id,
-        provider="local",
-        request_type=typ,
-        status="succeeded",
-        estimated_cost=0,
-        actual_cost=0,
-        created_by=ctx.user.id,
-        input_snapshot={"operation": "upload", "filename": file.filename},
-    )
-    jobs.event(job, "succeeded", "上传完成")
-    db.add(job)
-    db.flush()
-    gen = Generation(
-        project_id=ctx.project.id,
-        job_id=job.id,
-        target_type=target_type,
-        target_id=target_id,
-        provider="local",
-        output_type=typ,
-        output_blob_hash=blob.hash,
-        cost_points=0,
-        input_refs={"operation": "upload", "filename": file.filename},
-    )
-    db.add(gen)
-    audit.record(
-        db,
-        action="media.upload",
-        user_id=ctx.user.id,
-        project_id=ctx.project.id,
-        target_type=target_type,
-        target_id=target_id,
-        detail={"job": str(job.id)},
-    )
-    db.flush()
-    return gen
+    return store_uploaded_media(db, ctx, target_type, target_id, file)
 
 
 # ── 供应商 / 配额 ──

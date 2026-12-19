@@ -1,6 +1,7 @@
 import { message as uiText, formatLocale } from "@/lib/localization";
 import { StoryAssetMatch, assetMatch, type AssetMatch } from "@/components/StoryAssetMatch";
 import { SceneTaskProgress, SceneTaskRows } from "@/components/SceneTaskProgress";
+import { ScriptReview } from "@/components/writing/ScriptReview";
 import { SceneSaveReview } from "@/components/SceneSaveReview";
 import { ScriptProduction } from "@/components/ScriptProduction";
 import { GenerationModelSelect } from "@/components/GenerationModelSelect";
@@ -38,7 +39,7 @@ import {
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/lib/auth";
-import { WritingAssistantDock } from "@/components/AssistPanel";
+import { useNarrowWritingPane, WritingAssistantDock } from "@/components/AssistPanel";
 import { selectTextRange, textRange, type WritingFocus } from "@/lib/writing-focus";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -99,10 +100,13 @@ function ScriptEditorWorkspace() {
     : (uiText("writing:backToScripts"));
   useRememberCreativeLocation(projectId, script && script.id === scriptId && !loadError && !loadingScript
     ? { kind: "script", id: script.id, title: script.title } : null);
-  const [assistOpen, setAssistOpen] = usePersistentState<boolean>(
-    "se.assistOpen",
-    false,
-  );
+  // Remember the desktop dock, but open a full-screen assistant only on demand.
+  const narrow = useNarrowWritingPane();
+  const dock = usePersistentState("se.assistOpen", false);
+  const dialog = useState(false);
+  const [assistOpen, setAssistOpen] = narrow ? dialog : dock;
+  const [, setDialog] = dialog;
+  useEffect(() => { if (!narrow) setDialog(false); }, [narrow, setDialog]);
   const [outlineOpen, setOutlineOpen] = usePersistentState<boolean>(
     "se.outlineOpen",
     true,
@@ -112,6 +116,8 @@ function ScriptEditorWorkspace() {
     "serif",
   );
 
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [suggestion, setSuggestion] = useState<{ instruction: string; consume: () => void }>();
   const [renameOpen, setRenameOpen] = useState(false);
   const [focusMode, setFocusMode] = useState(false);
   const [outlineQuery, setOutlineQuery] = useState("");
@@ -576,6 +582,25 @@ function ScriptEditorWorkspace() {
       className={cn("writing-workspace", focusMode && "is-writing-focus")}
       data-reading-font={readingFont}
     >
+      {reviewOpen && <ScriptReview title={script.title} blocks={blocks} active={activeScene}
+        locked={save.isPending || serverChanged || !!recovery} close={() => setReviewOpen(false)}
+        change={next => { setBlocks(next); setParagraphs(null); setTextFocus(null); }}
+        create={block => ({ ...block, key: nextKey++, id: crypto.randomUUID() })}
+        jump={block => {
+          setReviewOpen(false);
+          setParagraphs(null);
+          requestAnimationFrame(() => jumpTo(block.key));
+        }}
+        discuss={(instruction, block, scene) => {
+          setReviewOpen(false);
+          setFocusMode(false);
+          setParagraphs(null);
+          setTextFocus(block?.id ? { id: block.id, start: 0, end: scene ? 0 : Array.from(block.text).length } : null);
+          setFocusedKey(block?.key ?? null);
+          setSuggestion({ instruction, consume: () => setSuggestion(undefined) });
+          setAssistOpen(true);
+          if (block) document.getElementById("blk-" + block.key)?.scrollIntoView({ block: "center" });
+        }} />}
       {renameOpen && (
         <ScriptNameDialog
           projectId={projectId!}
@@ -619,6 +644,9 @@ function ScriptEditorWorkspace() {
             </div>
           </div>
         </div>
+        <Button className="script-review-open" size="sm" variant="outline" onClick={() => setReviewOpen(true)}>
+          <Activity size={15} />{uiText("cinema:doctor")}
+        </Button>
         <div className="writing-header-actions">
           <ScriptSourceReview projectId={projectId!} scriptId={scriptId!} />
           <Button
@@ -975,6 +1003,7 @@ function ScriptEditorWorkspace() {
             targetId={scriptId!}
             onCollapse={() => setAssistOpen(false)}
             onApplied={refreshAfterAssist}
+            suggestion={suggestion}
             scope={{
               label: focusLabel,
               selected: selectionText || (paragraphs ? focusLabel : undefined),

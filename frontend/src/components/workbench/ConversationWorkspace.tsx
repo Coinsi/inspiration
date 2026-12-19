@@ -1,3 +1,4 @@
+import { FilmReel } from "@/components/film/FilmReel";
 import { replyTimeFormatter } from "./reply-time";
 import { MediaQuote } from "./MediaQuote";
 import { message as uiText, formatLocale } from "@/lib/localization";
@@ -136,7 +137,7 @@ const TaskInspector = lazy(() =>
   import("@/pages/Agent").then((m) => ({ default: m.AgentWorkspace })),
 );
 const modeLabels: Record<CreationMode, string> = { get audio() { return uiText("common:audio"); }, get text() { return uiText("workbench:chat"); }, get image() { return uiText("common:image"); }, get video() { return uiText("gen.video"); } };
-type CutSelection = { timelineId: string; revision: number; clipId?: string; track?: "audio" | "visuals" | "subtitles"; name: string; start: number; end: number; projectId: string; workId: string };
+type CutSelection = { returnKey?: string; timelineId: string; revision: number; clipId?: string; track?: "audio" | "visuals" | "subtitles"; name: string; start: number; end: number; projectId: string; workId: string };
 type Target = { target_type: string; target_id: string };
 type Message = {
   id: string;
@@ -1850,6 +1851,11 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
           {!messages.length && !submission &&
             (!selected || (detail.isSuccess && !detail.isPending)) && (
               <div className="conversation-empty">
+                {!cutSelection && !busy && !detail.data?.archived && mode === "text" &&
+                  <FilmReel placement="studio" projectId={projectId} onUsePrompt={text => {
+                    setDraft(current => [current, text].filter(Boolean).join("\n\n"));
+                    requestAnimationFrame(() => focusComposer());
+                  }} />}
                 <h3>{beginnings[mode].title}</h3>
               </div>
             )}
@@ -2271,6 +2277,12 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
           )}
           {cutSelection && mode === "text" && <span className="conversation-attachment">
             <Clapperboard size={16} aria-hidden="true" /><span>{cutSelection.name} · {(cutSelection.start / 1000).toFixed(2)}–{(cutSelection.end / 1000).toFixed(2)}{uiText("workbench:secondVRevision", { revision: cutSelection.revision })}</span>
+            <Link className="conversation-return-edit" title={uiText("cinema:returnEdit")}
+              to={root + "/cuts?" + new URLSearchParams({ timeline: cutSelection.timelineId,
+                ...(cutSelection.workId ? { work: cutSelection.workId } : {}) })}
+              state={{ cutReturn: cutSelection.returnKey }}>
+              {uiText("cinema:returnEdit")}
+            </Link>
             <button aria-label={uiText("workbench:removeEditingSelection")} disabled={busy} onClick={() => setCutSelection(null)}><X size={12}/></button></span>}
           {composerNotice && <div className="conversation-composer-notice" role="status"><span>{composerNotice}</span>{composerUndo && <button type="button" onClick={undoComposer}><Undo2 size={13} />{uiText("workbench:undo")}</button>}<button type="button" aria-label={uiText("workbench:closePrompt")} onClick={() => { setComposerNotice(""); setComposerUndo(null); }}><X size={13} /></button></div>}
           {!progressPanel?.inline && progressView}

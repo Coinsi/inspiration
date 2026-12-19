@@ -112,6 +112,46 @@
   letter-spacing: -.035em;
   max-width: none;
 }
+.integrated-history.is-empty .conversation-messages:has(.film-reel) {
+  padding-block:clamp(6px,2.2dvh,24px) 19px;
+}
+.conversation-empty > .film-reel { width:100%; }
+.integrated-history.is-empty .conversation-empty:has(.film-reel) {
+  gap:10px;
+}
+.integrated-history.is-empty .conversation-main:has(.film-reel) .conversation-compose {
+  background:linear-gradient(150deg,hsl(var(--elevated)/.32),transparent 43%),hsl(var(--card));
+  border-color:hsl(var(--border-strong)/.68);
+  box-shadow:0 12px 42px -18px #080b0c55,inset 0 1px hsl(var(--fg)/.04);
+}
+.integrated-history.is-empty .conversation-main:has(.film-reel) .conversation-compose:focus-within {
+  border-color:hsl(var(--accent));
+}
+@media (min-width:768px) {
+  .integrated-history.is-empty .conversation-main:has(.film-reel) .conversation-starters { gap:10px 14px; margin-top:12px; }
+  .integrated-history.is-empty .conversation-main:has(.film-reel) .conversation-starters button {
+    flex-direction:row; align-items:center; gap:12px; border:1px solid hsl(var(--border));
+    padding:5px 13px 5px 5px; background:hsl(var(--surface)/.46); border-radius:9px;
+  }
+  .integrated-history.is-empty .conversation-main:has(.film-reel) .conversation-starters button:hover {
+    background:hsl(var(--card)); border-color:hsl(var(--border-strong));
+  }
+  .conversation-main:has(.film-reel) .conversation-still { width:29%; height:50px; border-radius:5px; flex:none; }
+  .conversation-main:has(.film-reel) .conversation-still-caption { flex:1; font-size:13px; }
+}
+@media (max-height:720px) and (min-width:768px) {
+  .conversation-empty > .film-reel { width:min(100%,98dvh); align-self:center; }
+  .integrated-history.is-empty .conversation-empty:has(.film-reel) h3 { font-size:32px; }
+  .integrated-history.is-empty .conversation-messages:has(.film-reel) { padding-block:0 12px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  @keyframes settle-still { from { opacity:0; translate:0 -12px; } to { opacity:1; translate:0 0; } }
+  .conversation-empty .film-card { animation:settle-still .55s cubic-bezier(.2,.72,.22,1) backwards; }
+  .conversation-empty .film-card:nth-child(2) { animation-delay:50ms; }
+  .conversation-empty .film-card:nth-child(3) { animation-delay:100ms; }
+  .conversation-empty .film-card:nth-child(4) { animation-delay:150ms; }
+  .conversation-empty .film-card:nth-child(5) { animation-delay:200ms; }
+}
 .integrated-history.is-empty .conversation-compose textarea { min-height: 96px; font-size: 18px; }
 .integrated-history .conversation-compose-tools {
   padding-top: 8px;
@@ -259,8 +299,10 @@
 .conversation-model-notice { margin: 8px 2px 0; font-size: 13px; line-height: 1.6; color: hsl(var(--muted)); overflow-wrap: anywhere; }
 .conversation-model-notice[role="alert"] { color: hsl(var(--danger)); }
 .conversation-model-notice :is(button, a) { display: inline-block; max-width: 100%; color: hsl(var(--fg)); text-decoration: underline; text-underline-offset: 3px; padding-block: 3px; }
-.conversation-jump-anchor { position: relative; z-index: 5; display: flex; justify-content: center; flex: none; height: 0; pointer-events: none; }
-.conversation-jump { position: absolute; bottom: 10px; pointer-events: auto; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid hsl(var(--border)); border-radius: 20px; background: hsl(var(--card)); font-size: 12px; box-shadow: 0 3px 12px #0001; }
+.conversation-return-edit { flex:none; padding:4px 5px; text-decoration:underline; text-underline-offset:3px; font-size:12px; }
+.conversation-return-edit:hover { color:hsl(var(--fg)); }
+.conversation-jump-anchor { display:flex; justify-content:center; align-items:center; flex:none; min-height:42px; padding:3px 12px; }
+.conversation-jump { position:relative; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid hsl(var(--border)); border-radius: 20px; background: hsl(var(--card)); font-size: 12px; box-shadow: 0 3px 12px #0001; }
 .conversation-connection { align-self: center; margin: 6px 14px; color: hsl(var(--muted)); font-size: 12px; }
 .conversation-connection button { text-decoration: underline; margin-left: 8px; }
 .conversation-submitting { display: flex; align-items: center; gap: 8px; padding: 12px 0; color: hsl(var(--muted)); font-size: 13px; }

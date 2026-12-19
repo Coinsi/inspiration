@@ -1,0 +1,24 @@
+Inspiration / Screening Room
+Temporary demonstration footage — December 2026
+Source: https://github.com/nexu-io/opentv/tree/177ed0f09ee028542695d88c31e5de8c4d0f1b57/examples
+OpenTV • Copyright 2026 OpenTV Contributors (OpenDesign)
+Apache License, Version 2.0. See LICENSE.txt and NOTICE.txt in this directory.
+
+changan1.webp, changan2.webp and changan.mp4
+  examples/comic-drama-cyber-changan/thumb-{1,2}.webp and final.mp4
+neon1.webp, neon2.webp and neon.mp4
+  examples/short-drama-neon-rain/thumb-{1,2}.webp and final.mp4
+crossing.webp, tape.webp and turn.webp
+  examples/last-ferry/{crossing,tape,turn}.webp
+
+The two MP4 files have been transcoded for web playback (AVC, AAC, fast start).
+The example images are unchanged. Descriptions, timing of still previews and
+Inspiration's editing controls are local adaptations. These are OpenTV example
+projects, not third-party entries from the community template catalog.
+The authors do not sponsor or endorse this site.
+
+dawn1.webp, dawn2.webp and dawn3.webp
+  Inspiration / studio-scenes.webp, separate crops of our own triptych.
+
+train1.webp, train2.webp and train3.webp
+  Inspiration / cinema-triptych.webp, the three original story panels.

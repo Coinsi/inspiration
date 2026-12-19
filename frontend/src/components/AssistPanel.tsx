@@ -48,6 +48,7 @@ type Props = {
   targetType: string;
   targetId: string;
   scope?: WritingScope;
+  suggestion?: { instruction: string; consume: () => void };
   onApplied?: () => void | Promise<void>;
   onCollapse?: () => void;
   className?: string;
@@ -55,12 +56,7 @@ type Props = {
   docked?: boolean;
 };
 
-export function WritingAssistantDock(props: Props) {
-  const { t: uiText } = useI18n();
-  const [docked, setDocked] = usePersistentState(
-    "writing.assistant.docked",
-    matchMedia("(min-width: 1180px)").matches,
-  );
+export function useNarrowWritingPane() {
   const [mobile, setMobile] = useState(
     () => matchMedia("(max-width: 900px)").matches,
   );
@@ -70,6 +66,16 @@ export function WritingAssistantDock(props: Props) {
     query.addEventListener("change", change);
     return () => query.removeEventListener("change", change);
   }, []);
+  return mobile;
+}
+
+export function WritingAssistantDock(props: Props) {
+  const { t: uiText } = useI18n();
+  const [docked, setDocked] = usePersistentState(
+    "writing.assistant.docked",
+    matchMedia("(min-width: 1180px)").matches,
+  );
+  const mobile = useNarrowWritingPane();
   if (mobile)
     return (
       <Modal
@@ -124,6 +130,7 @@ function PanelSession({
   targetType,
   targetId,
   scope,
+  suggestion,
   onApplied,
   onCollapse,
   onLayout,
@@ -162,6 +169,17 @@ function PanelSession({
   const input = drafts[draftId] || "";
   const setInput = (value: string) =>
     setDrafts((previous) => ({ ...previous, [draftId]: value }));
+  const filled = useRef<Props["suggestion"]>();
+  useEffect(() => {
+    if (!suggestion || filled.current === suggestion || (chosen === "latest" && chats.isPending)) return;
+    filled.current = suggestion;
+    setDrafts(previous => ({
+      ...previous,
+      [draftId]: [previous[draftId], suggestion.instruction].filter(Boolean).join("\n\n"),
+    }));
+    suggestion.consume();
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }, [suggestion, chosen, chats.isPending, draftId, setDrafts]);
   const chat = useQuery({
     queryKey: ["assist-chat", projectId, chatId],
     queryFn: () =>

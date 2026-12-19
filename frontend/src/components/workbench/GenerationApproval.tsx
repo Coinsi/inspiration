@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Check, ChevronDown, Shield, ShieldAlert, ShieldCheck } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useI18n } from "@/lib/i18n";
 import type { ChatRun, GenerationConsent } from "./ConversationRun";
@@ -51,7 +52,6 @@ export function GenerationApproval({ run, consent, saved, disabled, onChange }: 
   const [changed, setChanged] = useState(false);
   const last = useRef<GenerationConsent | null>(null);
   const basis = useRef<ChatRun | null>(null);
-  const escape = useRef(false);
   const selectedMode = useRef<Mode | null>(null);
   const credits = useRef<HTMLInputElement>(null);
   const group = useRef<HTMLDivElement>(null);
@@ -66,7 +66,6 @@ export function GenerationApproval({ run, consent, saved, disabled, onChange }: 
   function begin() {
     // Capture the actual version shown to the user, never a newer SSE snapshot.
     basis.current = run;
-    escape.current = false;
     selectedMode.current = null;
     const seed = current || run?.automation || last.current || saved;
     setChoice(current?.mode ?? "manual");
@@ -109,9 +108,7 @@ export function GenerationApproval({ run, consent, saved, disabled, onChange }: 
   const valid = validConsent(candidate("continuous"));
   function changeOpen(next: boolean) {
     if (next) return begin();
-    // Scope edits take effect on leaving the menu. Only an explicit mode
-    // selection may release an existing quote. Escape discards unfinished edits.
-    if (!escape.current && changed && (choice === "manual" || valid)) apply(choice, false);
+    // Dismissal never grants generation rights or changes the spending limit.
     setOpen(false);
   }
   const scope = allowed.map(m => copy(m)).join(" · ");
@@ -130,7 +127,6 @@ export function GenerationApproval({ run, consent, saved, disabled, onChange }: 
           event.preventDefault();
           group.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
         }}
-        onEscapeKeyDown={() => { escape.current = true; }}
         onKeyDown={event => event.stopPropagation()}>
         <header>
           <span>{run ? t("workbench:assistant.permissionStatus") : copy("nextApproval")}</span>
@@ -186,6 +182,14 @@ export function GenerationApproval({ run, consent, saved, disabled, onChange }: 
             <input type="checkbox" checked={remember ?? (!!saved && saved === current && !changed)}
               onChange={e => { setRemember(e.target.checked); setChanged(true); }}/>{copy("remember")}
           </label>}
+          <div className="approval-actions">
+            <Button type="button" size="sm" variant="ghost" onClick={() => setOpen(false)}>{t("cinema:cancel")}</Button>
+            <Button type="button" size="sm" disabled={!valid || choice === "manual" || !changed}
+              onClick={() => apply(choice, selectedMode.current === choice)}>
+              {choice === "continuous" && selectedMode.current === choice && run?.status === "needs_plan_approval"
+                ? t("cinema:applyPending") : t("cinema:applyLimit")}
+            </Button>
+          </div>
         </div>}
       </Popover.Content>
     </Popover.Portal>

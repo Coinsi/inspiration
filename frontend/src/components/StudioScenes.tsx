@@ -1,6 +1,6 @@
 import { message as uiText } from "@/lib/localization";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { Pause, Play } from "lucide-react";
+import { ArrowUpRight, Pause, Play } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import "./studio-scenes.css";
 
@@ -122,7 +122,7 @@ function MobileSceneRail({ selected, description, reduced, onSelect, onBusy }: {
   );
 }
 
-export function StudioScenes() {
+export function StudioScenes({ openStudy, suspended }: { openStudy: (index: number) => void; suspended: boolean }) {
   const { t: uiText } = useI18n();
 
   const heading = useId();
@@ -138,7 +138,7 @@ export function StudioScenes() {
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   const activeItem = scenes[selected];
   const current = activeItem;
-  const rotating = !paused && !hovered && !focused && !scrolling && visible && inView && !reduced;
+  const rotating = !suspended && !paused && !hovered && !focused && !scrolling && visible && inView && !reduced;
 
   useEffect(() => {
     const media = matchMedia("(prefers-reduced-motion: reduce)");
@@ -189,6 +189,10 @@ export function StudioScenes() {
             {uiText("production:threeActStills35Mm")}
           </span>
         </div>
+        <div className="scene-buttons">
+        <button type="button" className="scene-open-study" onClick={() => openStudy(selected)}>
+          {uiText("cinema:openFrames")}<ArrowUpRight size={15} />
+        </button>
         {!reduced && (
           <button type="button" className="scene-playback" aria-label={playbackLabel}
             onClick={() => {
@@ -199,6 +203,7 @@ export function StudioScenes() {
             <span className="scene-playback-label">{playbackLabel}</span>
           </button>
         )}
+        </div>
       </header>
       <div className="scene-gallery" onPointerEnter={e => { if (e.pointerType === "mouse") setHovered(true); }}
         onPointerLeave={() => setHovered(false)}>

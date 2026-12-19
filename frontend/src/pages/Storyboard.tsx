@@ -2,6 +2,7 @@ import { storyboardSelects } from "@/lib/storyboard-specs";
 import { formatList, message as uiText } from "@/lib/localization";
 import { ShotNameDialog } from "@/components/ShotNameDialog";
 import { StoryboardShotProduction, type StoryboardReference } from "@/components/StoryboardShotProduction";
+import { SceneScreening } from "@/components/film/SceneScreening";
 import { ShotBatchControl } from "@/components/ShotBatchControl";
 import { RemovedShotsDialog } from "@/components/RemovedShotsDialog";
 import { ShotActions, ShotDestinations, shotLink, useCanEditShots, useRemoveShots } from "@/components/ShotActions";
@@ -33,6 +34,7 @@ import {
   Loader2,
   Maximize2,
   Plus,
+  Play,
   Sparkles,
   Trash2,
 } from "lucide-react";
@@ -139,6 +141,7 @@ function StoryboardContent() {
     `sb.search.${projectId}`,
     "",
   );
+  const [screening, setScreening] = useState<{ start?: string; selection?: boolean }>();
   const [previewId, setPreviewId] = useState<string | null>(null);
   const canEdit = useCanEditShots(projectId!);
   const [selection, setSelection] = useState<{ sceneId: string; ids: string[] } | null>(null);
@@ -252,6 +255,7 @@ function StoryboardContent() {
     setSelection(null);
     setSceneTool(null);
     setPreviewId(null);
+    setScreening(undefined);
     setRenaming(null);
   }, [sceneId]);
 
@@ -364,7 +368,8 @@ function StoryboardContent() {
   };
 
   const selecting = !!scene && selection?.sceneId === scene.id;
-  const selectedShots = selecting ? (shots ?? []).filter(s => selection.ids.includes(s.id)) : [];
+  const selectedShots = useMemo(() => selecting ? (shots ?? []).filter(s => selection.ids.includes(s.id)) : [],
+    [selecting, selection, shots]);
   const sceneName = scene?.title || (scene ? (uiText("production:sceneOrdinal", { ordinal: scene.ordinal })) : "");
   const selectBox = (s: Shot) => selecting && (
     <label className="storyboard-select-shot">
@@ -597,7 +602,11 @@ function StoryboardContent() {
             </div>
             {scene && (
               <div className="storyboard-scene-actions">
-                {canEdit && <Button size="sm" aria-label={tr("sb.addShot")} title={tr("sb.addShot")} className="storyboard-add-shot" disabled={createShot.isPending} onClick={() => createShot.mutate()}>
+                {!!shots?.length && !shotsError && <Button variant="outline" size="sm" className="scene-playthrough"
+                onClick={() => setScreening({})}>
+                <Play size={14} fill="currentColor" />{tr("cinema:rehearse")}
+              </Button>}
+              {canEdit && <Button size="sm" aria-label={tr("sb.addShot")} title={tr("sb.addShot")} className="storyboard-add-shot" disabled={createShot.isPending} onClick={() => createShot.mutate()}>
                   {createShot.isPending ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
                   <span className="storyboard-add-label">{tr("sb.addShot")}</span>
                   <span className="storyboard-add-short">{tr("common.new")}</span>
@@ -622,6 +631,10 @@ function StoryboardContent() {
               onClick={() => setSelection({ sceneId: scene.id, ids: selectedShots.length === shots.length ? [] : shots.map(s => s.id) })}>
               {selectedShots.length === shots.length ? uiText("production:clearSelection") : uiText("production:selectThisScene")}
             </Button>
+            <Button size="sm" variant="outline" disabled={!selectedShots.length}
+              onClick={() => setScreening({ selection: true })}><Play size={14} />{tr("cinema:playSelection")}</Button>
+            <Button size="sm" variant="outline" disabled={!selectedShots.length || selectedShots.length > 100}
+              onClick={() => setSceneTool("batch")}><Layers size={15} />{tr("production:batchGeneration")}</Button>
             <Button variant="outline" size="sm" className="text-danger" disabled={!selectedShots.length || removal.busy}
               onClick={() => void removal.remove(selectedShots, sceneName)}>
               <Trash2 size={15} />{uiText("production:removeSelected")}
@@ -922,7 +935,7 @@ function StoryboardContent() {
       {scene && sceneTool === "visuals" && <SceneVisuals key={scene.id} projectId={projectId!} sceneId={scene.id} sceneTitle={scene.title}
         canEdit={canEdit} onClose={() => setSceneTool(null)} />}
       {canEdit && scene && shots && sceneTool === "batch" && <ShotBatchControl key={scene.id} projectId={projectId!}
-        sceneId={scene.id} shots={shots} onClose={() => setSceneTool(null)} />}
+        sceneId={scene.id} shots={shots} initialIds={selectedShots.map(s => s.id)} onClose={() => setSceneTool(null)} />}
       {renaming && (
         <ShotNameDialog
           projectId={projectId!}
@@ -930,15 +943,21 @@ function StoryboardContent() {
           onClose={() => setRenaming(null)}
         />
       )}
+      {screening && shots && <SceneScreening projectId={projectId!} title={sceneName}
+        shots={screening.selection ? selectedShots : shots} start={screening.start}
+        onClose={() => setScreening(undefined)}
+        onReview={id => { setScreening(undefined); setPreviewId(id); }} />}
       {previewId && shots && (
         <ShotReview projectId={projectId!} shots={shots} currentId={previewId}
+          onScreen={() => { setScreening({ start: previewId }); setPreviewId(null); }}
           sceneName={scene?.title} onSelect={setPreviewId} onClose={() => setPreviewId(null)} />
       )}
     </div>
   );
 }
 
-function ShotReview({ projectId, shots, currentId, sceneName, onSelect, onClose }: {
+function ShotReview({ projectId, shots, currentId, sceneName, onSelect, onClose, onScreen }: {
+  onScreen: () => void;
   projectId: string;
   shots: SequenceShot[];
   currentId: string;
@@ -1013,7 +1032,10 @@ function ShotReview({ projectId, shots, currentId, sceneName, onSelect, onClose 
                 return value ? <p className="storyboard-review-note" key={key}><strong>{title}</strong>{String(value)}</p> : null;
               })}
             </div>
-            <ShotDestinations projectId={projectId} shotId={shot.id} />
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="outline" size="sm" onClick={onScreen}><Play size={14} />{t("cinema:openPlayer")}</Button>
+              <ShotDestinations projectId={projectId} shotId={shot.id} />
+            </div>
           </div>
         </div>
       </div>

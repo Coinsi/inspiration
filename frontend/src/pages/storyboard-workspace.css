@@ -341,7 +341,10 @@
   .storyboard-labelled-field textarea { font-size: 16px; }
   .storyboard-sequence-header { gap: 6px; }
   .storyboard-scene-heading p { margin-top: 3px; }
-  .storyboard-sequence-toolbar { flex-wrap: nowrap; align-items: center; gap: 4px; margin: 9px 0 13px; }
+  .storyboard-sequence-toolbar { flex-wrap: wrap; align-items: center; gap: 4px; margin: 9px 0 13px; }
+  .storyboard-sequence-toolbar:has(.scene-playthrough) .storyboard-view-controls { flex:1 1 auto; min-width:max-content; }
+  .storyboard-sequence-toolbar:has(.scene-playthrough) .storyboard-scene-actions { flex:1 0 auto; justify-content:flex-end; }
+  .storyboard-selection-bar button { flex:auto; }
   .storyboard-view-controls { gap: 2px; flex: 1; }
   .storyboard-view-controls [role="tablist"] { min-width: 0; }
   .storyboard-view-controls [role="tab"] { min-width: 44px; min-height: 44px; padding-inline: 6px; }

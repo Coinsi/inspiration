@@ -520,7 +520,7 @@ try {
     await button("角色").click();
     const search = page.getByRole("searchbox", { name: "搜索名称" });
     await search.fill("Alpha");
-    await page.getByText("当前结果 1 项", { exact: true }).waitFor();
+    await page.getByRole("status").filter({ hasText: /^共 1 项$/ }).waitFor();
     await button("新建").click();
     const dialog = page.getByRole("dialog", { name: "新建" });
     await dialog.getByRole("button", { name: /^类型(?: · |$)/ }).click();
@@ -536,7 +536,7 @@ try {
     assert.equal(await editableName.inputValue(), "铜铃");
     assert.ok(await editableName.isEditable());
     await page.getByRole("link", { name: "返回角色与场景", exact: true }).click();
-    await page.getByText("当前结果 1 项", { exact: true }).waitFor();
+    await page.getByRole("status").filter({ hasText: /^共 1 项$/ }).waitFor();
     assert.equal(await search.inputValue(), "Alpha");
     assert.equal(await button("角色").getAttribute("aria-pressed"), "true");
     const rows = page.getByRole("row").filter({ has: page.getByRole("link", { name: /^打开 / }) });

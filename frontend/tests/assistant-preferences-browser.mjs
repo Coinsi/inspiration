@@ -243,6 +243,13 @@ try {
   await save("approval-menu");
   await option("持续生成").click();
   await menu.getByText(/填写积分上限/).waitFor();
+  // Tapping out while entering a cap must never create an authorization.
+  await menu.getByRole("spinbutton").first().fill("800");
+  await page.mouse.click(6,6);
+  await menu.waitFor({state:"hidden"});
+  assert.equal(await shield.getAttribute("data-mode"), "manual");
+  await shield.click();
+  await option("持续生成").click();
   await menu.getByRole("spinbutton").first().fill("80");
   await menu.getByRole("checkbox",{name:"视频"}).check();
   await save("approval");
@@ -291,9 +298,17 @@ try {
   await shield.click();
   await menu.getByText("范围与限额").click();
   await menu.getByRole("checkbox",{name:"图片"}).uncheck();
+  await menu.getByRole("spinbutton").first().fill("999");
+  await page.mouse.click(6,6);
+  await menu.waitFor({state:"hidden"});
+  await shield.click();
+  await menu.getByText("范围与限额").click();
+  assert.equal(await menu.getByRole("spinbutton").first().inputValue(), "80");
+  assert.equal(approvals.length,2);
+  await menu.getByRole("checkbox",{name:"图片"}).uncheck();
   await menu.getByRole("spinbutton").last().fill("7");
   await menu.getByRole("spinbutton").first().fill("200");
-  await menu.getByRole("spinbutton").first().press("Enter");
+  await menu.getByRole("button",{name:"应用限额"}).click();
   await page.locator(".approval-trigger[data-mode=continuous]:enabled").waitFor();
   assert.deepEqual(approvals.at(-1).automation, {mode:"continuous",budget_points:200,max_outputs:7,media:["video"]});
   await page.setViewportSize({width:360,height:740});

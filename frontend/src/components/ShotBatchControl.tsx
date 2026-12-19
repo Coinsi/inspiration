@@ -1,6 +1,7 @@
 import { useI18n } from "@/lib/i18n";
 import { message as uiText } from "@/lib/localization";
 import { generationModels } from "@/lib/model-selection";
+import { BatchReview, type Quote } from "@/components/film/BatchReview";
 import { GenerationModelSelect } from "@/components/GenerationModelSelect";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -36,20 +37,22 @@ export function ShotBatchControl({
   projectId,
   sceneId,
   shots,
+  initialIds,
   onClose,
 }: {
   projectId: string;
   sceneId: string;
   shots: Shot[];
+  initialIds?: string[];
   onClose: () => void;
 }) {
   const { t: uiText } = useI18n();
-  const [selected, setSelected] = useState<string[]>(() => suggestedShots("image"));
+  const [selected, setSelected] = useState<string[]>(() => initialIds?.length ? initialIds : suggestedShots("image"));
   const [media, setMedia] = useState("image");
   const [manualModel, setManualModel] = useState("");
   const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
-  const [history, setHistory] = useState(true);
-  const [pickedShots, setPickedShots] = useState(false);
+  const [history, setHistory] = useState(!initialIds?.length);
+  const [pickedShots, setPickedShots] = useState(!!initialIds?.length);
   const base = `/projects/${projectId}`;
   const path = `${base}/scenes/${sceneId}/generation-batches`;
   const runs = useQuery({
@@ -73,15 +76,17 @@ export function ShotBatchControl({
   const available = generationModels(models.data, media);
   const defaultProvider = available.find(p => p.config.is_default)?.provider_name || available[0]?.provider_name || "";
   const provider = manualModel || defaultProvider;
+  const payload = {
+    request_key: requestKey, provider, media_type: media,
+    shot_ids: shots.filter(s => selected.includes(s.id)).map(s => s.id),
+  };
+  const preview = useMutation({
+    mutationFn: () => api.post<Quote>(path + "/preview", payload),
+  });
   const create = useMutation({
-    mutationFn: () =>
-      api.post<Batch>(path, {
-        request_key: requestKey,
-        provider,
-        media_type: media,
-        shot_ids: selected,
-      }),
+    mutationFn: (quoteKey: string) => api.post<Batch>(path, { ...payload, quote_key: quoteKey }),
     onSuccess: async () => {
+      preview.reset();
       setHistory(true);
       await runs.refetch();
     },
@@ -103,15 +108,23 @@ export function ShotBatchControl({
     setSelected(suggestedShots(media));
     setPickedShots(false);
     create.reset();
+    preview.reset();
     retry.reset();
   }
   const showRuns = history && !!runs.data?.length;
+  const pending = create.isPending || preview.isPending;
+  function pick(ids: string[]) {
+    setSelected(ids);
+    setPickedShots(true);
+    setRequestKey(crypto.randomUUID());
+  }
   return (
       <Modal
         open
         onClose={onClose}
-        title={uiText("production:batchGenerateShots")}
-        width={630}
+        title={preview.data ? uiText("cinema:batchTitle") : uiText("production:batchGenerateShots")}
+        closeDisabled={create.isPending}
+        width={preview.data ? 748 : 630}
       >
         {runs.isLoading ? (
           <p role="status">{uiText("production:readingShotTasks")}</p>
@@ -172,13 +185,18 @@ export function ShotBatchControl({
               </details>
             ))}
           </>
+        ) : preview.data ? (
+          <BatchReview project={projectId} quote={preview.data} video={media === "video"} status={statusText}
+            busy={pending} approve={key => create.mutate(key)} error={create.error?.message}
+            retry={() => { create.reset(); preview.mutate(); }}
+            back={() => { create.reset(); preview.reset(); }} />
         ) : (
           <div className="space-y-4">
             <div className="flex flex-wrap gap-3">
               <SelectField
                 label={uiText("production:generate")}
                 value={media}
-                disabled={create.isPending}
+                disabled={pending}
                 onChange={(v) => {
                   setMedia(v);
                   setManualModel("");
@@ -194,54 +212,62 @@ export function ShotBatchControl({
             {!provider && !models.isLoading && (
               <p>{uiText("production:pleaseConfigureInTheModelServiceFirst")}{media === "image" ? uiText("common:image") : uiText("gen.video")}{uiText("production:model")}</p>
             )}
-            <div className="space-y-2 max-h-64 overflow-y-auto">
+            <div className="flex flex-wrap gap-1">
+              <Button size="sm" variant="outline" disabled={pending} onClick={() => pick(shots.slice(0, 100).map(s => s.id))}>
+                {uiText("cinema:selectAll")}
+              </Button>
+              <Button size="sm" variant="outline" disabled={pending} onClick={() => pick(suggestedShots("image"))}>
+                {uiText("cinema:withoutFrame")}
+              </Button>
+              <Button size="sm" variant="ghost" disabled={pending} onClick={() => pick([])}>{uiText("cinema:unselectAll")}</Button>
+              {shots.length > 100 && <small>{uiText("cinema:cap100")}</small>}
+            </div>
+            <div className="batch-picks space-y-1 max-h-64 overflow-y-auto">
               {shots.map((s) => (
                 <label key={s.id} className="flex items-center gap-2">
                   <input
                     type="checkbox"
                     checked={selected.includes(s.id)}
                     disabled={
-                      create.isPending ||
+                      pending ||
                       (!selected.includes(s.id) && selected.length >= 100)
                     }
                     onChange={(e) => {
-                      setPickedShots(true);
-                      setSelected(
+                      pick(
                         e.target.checked
                           ? [...selected, s.id]
                           : selected.filter((id) => id !== s.id),
                       );
-                      setRequestKey(crypto.randomUUID());
                     }}
                   />
-                  {shotName(s)}
+                  <span className="text-xs tabular-nums text-muted-foreground">{String(s.ordinal).padStart(2, "0")}</span> {shotName(s)}
                   {s.selected_generation_id && <small>{uiText("production:selectedVisual")}</small>}
                 </label>
               ))}
             </div>
-            <p className="text-sm text-muted-foreground">{uiText("production:forEachShotACandidateIsGeneratedAndBilled")}</p>
+            <p className="text-sm text-muted-foreground">{uiText("cinema:nextReview")}</p>
             {media === "video" && (
               <p className="text-sm text-muted-foreground">{uiText("production:theVideoModelUsedInTheFirstFrameWill")}</p>
             )}
             <GenerationModelSelect models={available} value={manualModel} defaultProvider={defaultProvider}
-              label={uiText("production:batchGenerateModel")} disabled={create.isPending || models.isLoading}
+              label={uiText("production:batchGenerateModel")} disabled={pending || models.isLoading}
               onChange={value => { setManualModel(value); setRequestKey(crypto.randomUUID()); }}>
               <Button
-                disabled={!available.some(p => p.provider_name === provider) || !selected.length || selected.length > 100 || create.isPending}
-                onClick={() => create.mutate()}
+                disabled={!available.some(p => p.provider_name === provider) || !selected.length || selected.length > 100 || pending}
+                onClick={() => preview.mutate()}
               >
-                {create.isPending ? uiText("production:submitting") : uiText("production:selectLengthShots", { length: selected.length })}
+                {pending ? uiText("cinema:prepareBatch") : uiText("cinema:reviewBatch", { count: selected.length })}
               </Button>
             </GenerationModelSelect>
             {!!runs.data?.length && (
-              <Button variant="ghost" onClick={() => setHistory(true)}>{uiText("production:viewTask")}</Button>
+              <Button variant="ghost" disabled={pending} onClick={() => setHistory(true)}>{uiText("production:viewTask")}</Button>
             )}
           </div>
         )}
-        {(create.error || retry.error || runs.error || models.error) && (
+        {(preview.error || retry.error || runs.error || models.error) && (
           <p role="alert">
             {
-              (create.error || retry.error || runs.error || models.error)
+              (preview.error || retry.error || runs.error || models.error)
                 ?.message
             }
           </p>

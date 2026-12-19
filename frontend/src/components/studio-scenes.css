@@ -1,3 +1,14 @@
+.scene-buttons,.scene-open-study { display:flex; align-items:center; gap:15px; flex:none; }
+.scene-open-study {
+  min-height:34px; padding:6px 12px; border-radius:7px; gap:7px;
+  background:hsl(var(--primary)); color:hsl(var(--primary-fg)); font-size:13px;
+}
+.scene-open-study:hover { background:hsl(var(--primary-strong)); }
+@media (max-width:600px) {
+  .scene-buttons { gap:6px; }
+  .scene-open-study { padding:5px 9px; font-size:12px; }
+}
+
 /* Three-act 35mm cinema contact sheet: unrounded silver-halide frames and editorial caption plaque. */
 .home-hero {
   --scene-gap: 6px;

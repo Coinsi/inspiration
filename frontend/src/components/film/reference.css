@@ -1,0 +1,37 @@
+.reference-room .study-screen { gap:14px; justify-content:flex-start; }
+.reference-room .study-side { gap:14px; }
+.reference-room video {
+  display:block; width:100%; min-height:120px; aspect-ratio:16/10; max-height:50dvh;
+  background:#07090c; object-fit:contain; border-radius:9px;
+}
+.ref-title { display:flex; align-items:center; gap:18px; justify-content:space-between; min-width:0; }
+.ref-title strong { font-size:15px; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.ref-title span { white-space:nowrap; font:13px/1.4 ui-monospace,monospace; }
+.ref-edit { display:flex; gap:7px; flex-wrap:wrap; align-items:center; }
+.ref-edit > :last-child { margin-left:auto; }
+.ref-note { color:hsl(var(--muted)); font-size:12px; line-height:1.7; }
+.ref-shots { display:grid; gap:5px; font-size:13px; font-variant-numeric:tabular-nums; }
+.ref-shots>div {
+  padding:2px; border:1px solid hsl(var(--border)); border-radius:8px; display:flex; gap:2px;
+  align-items:center; min-width:0;
+}
+.ref-shots>div[data-active="true"] { background:hsl(var(--accent)/.1); border-color:hsl(var(--fg)/.5); }
+.ref-shots button:first-child { flex:auto; text-align:left; display:flex; align-items:center; gap:12px; padding:6px 8px; }
+.ref-shots button+button { color:hsl(var(--muted)); font-size:12px; padding:9px 8px; border-left:1px solid hsl(var(--border)); }
+.ref-shots button:hover:enabled { color:hsl(var(--fg)); background:hsl(var(--fg)/.04); border-radius:6px; }
+.ref-shots button:disabled { opacity:.45; }
+.ref-shots b { font-weight:500; color:hsl(var(--muted)); font-family:ui-monospace,monospace; }
+.ref-shots small { font-size:11px; color:hsl(var(--muted)); display:block; }
+.ref-shots span+span { margin-left:auto; }
+@media(max-width:930px) {
+  .ref-shots span+span { display:none; }
+}
+@media(max-width:755px) {
+  .reference-room video { max-height:36dvh; }
+  .reference-room .study-screen,.reference-room .study-side { gap:10px; }
+  .ref-title strong { font-size:13px; }
+  .ref-edit { gap:4px; }
+  .ref-edit .studio-button { padding:0 8px; font-size:12px; min-height:36px; }
+  .ref-shots button:first-child { min-height:44px; padding:3px 6px; gap:8px; }
+  .ref-shots button+button { min-height:40px; }
+}

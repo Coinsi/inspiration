@@ -5,11 +5,12 @@ import threading
 import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 from sqlalchemy import and_, case, func, or_, select
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import SessionLocal, get_db
@@ -26,7 +27,7 @@ from app.models.generation import GenerationJob
 from app.models.identity import Project
 from app.models.narrative import Scene
 from app.models.shot import Shot, ShotBatch, ShotBatchItem
-from app.modules.generation import jobs, schemas, service
+from app.modules.generation import batch_quote, jobs, schemas, service
 from app.modules.generation.model_routing import retry_allowed
 
 router = APIRouter()
@@ -39,6 +40,7 @@ class BatchIn(BaseModel):
     shot_ids: list[uuid.UUID] = Field(min_length=1, max_length=100)
     provider: str = Field(min_length=1, max_length=64)
     media_type: Literal["image", "video"] = "image"
+    quote_key: str | None = Field(default=None, pattern="^[0-9a-f]{64}$")
 
 
 class RetryIn(BaseModel):
@@ -165,6 +167,13 @@ def _describe_batches(db, batches):
     return list(results.values())
 
 
+def attach(item, job):
+    item.job_id = job.id
+    item.state = "dispatch" if job.status == "pending" else "watch"
+    item.error = None
+    item.attempts = 1
+
+
 def prepare(db, ctx, batch, item):
     try:
         with db.begin_nested():
@@ -176,17 +185,24 @@ def prepare(db, ctx, batch, item):
             job = service.submit(
                 db, ctx, "shot", item.shot_id, data, defer_dispatch=True, reuse_shot=True
             )
-            item.job_id, item.state, item.error = (
-                job.id,
-                "dispatch" if job.status == "pending" else "watch",
-                None,
-            )
-            item.attempts = 1
+            attach(item, job)
     except Exception as exc:
         if not isinstance(exc, AppError):
             log.exception("Could not prepare shot batch item %s", item.id)
         item.state = "failed"
         item.error = exc.message if isinstance(exc, AppError) else "镜头输入准备失败，请检查后重试"
+
+
+@router.post("/scenes/{scene_id}/generation-batches/preview")
+def preview(
+    scene_id: uuid.UUID,
+    data: BatchIn,
+    ctx: Annotated[ProjectContext, Depends(TRIGGER)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
+):
+    db.scalar(select(Project.id).where(Project.id == ctx.project.id).with_for_update())
+    shots = batch_quote.selected_shots(db, ctx, scene_id, list(dict.fromkeys(data.shot_ids)))
+    return batch_quote.review(db, ctx, scene_id, data, shots).response
 
 
 @router.post("/scenes/{scene_id}/generation-batches", status_code=202)
@@ -218,17 +234,20 @@ def create(
         ):
             raise Conflict(msg('generation.thisSubmissionHasBeenUsedForAnotherSequence'))
         return result
-    valid = set(
-        db.scalars(
-            select(Shot.id).where(
-                Shot.id.in_(ids),
-                Shot.project_id == ctx.project.id,
-                Shot.scene_id == scene_id,
-            )
-        )
-    )
-    if valid != set(ids):
-        raise NotFound(msg('generation.theSelectedShotHasChangedPleaseRefreshTheList'))
+    reviewed = None
+    if data.quote_key:
+        shots = batch_quote.selected_shots(db, ctx, scene_id, ids)
+        reviewed = batch_quote.review(db, ctx, scene_id, data, shots)
+        if data.quote_key != reviewed.response["quote_key"]:
+            raise Conflict(msg("harness.quoteChanged"))
+    else:
+        # Older clients can submit a partial batch. Keep deleted rows in the
+        # sequence so prepare() reports each unavailable item independently.
+        valid = set(db.scalars(select(Shot.id).where(
+            Shot.id.in_(ids), Shot.project_id == ctx.project.id, Shot.scene_id == scene_id,
+        )))
+        if valid != set(ids):
+            raise NotFound(msg("generation.theSelectedShotHasChangedPleaseRefreshTheList"))
     batch = ShotBatch(
         project_id=ctx.project.id,
         scene_id=scene_id,
@@ -242,7 +261,12 @@ def create(
     db.add_all(items)
     db.flush()
     for item in items:
-        prepare(db, ctx, batch, item)
+        if reviewed:
+            # All approved jobs and reservations commit together. Retrying a
+            # partially written, re-priced batch must never cost more.
+            attach(item, batch_quote.persist(db, ctx, item, reviewed))
+        else:
+            prepare(db, ctx, batch, item)
     db.commit()
     if settings.celery_eager:
         for item in items:

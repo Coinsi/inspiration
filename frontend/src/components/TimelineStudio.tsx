@@ -26,7 +26,8 @@ import {
 } from "@/lib/timeline-edit";
 import { timelineSources } from "@/lib/timeline-sources";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { readPosition, rememberPosition } from "@/lib/timeline-return";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft, ArrowDown, ArrowUp, Download, Film, PanelRight, Plus,
   Redo2, Save, Trash2, Undo2, X, Scissors, MessagesSquare, Check, CloudUpload, MoveHorizontal, Space,
@@ -163,6 +164,7 @@ export function TimelineStudio({
             timelineId={id}
             shots={shots}
             initial={q.data}
+            ready={!q.isFetching && q.isSuccess}
             onDirty={setUnprotected}
             onBusy={setWorkingBusy}
           />
@@ -177,6 +179,7 @@ function TimelineDraft({
   timelineId,
   shots,
   initial,
+  ready,
   onDirty,
   onBusy,
 }: {
@@ -184,6 +187,7 @@ function TimelineDraft({
   timelineId: string;
   shots: Shot[];
   initial: TimelineDocument;
+  ready: boolean;
   onDirty: (v: boolean) => void;
   onBusy: (v: boolean) => void;
 }) {
@@ -196,6 +200,7 @@ function TimelineDraft({
   const toast = useToast();
   const base = `/projects/${projectId}`;
   const navigate = useNavigate();
+  const location = useLocation();
   const [params] = useSearchParams();
   const draft = useTimelineDraft(projectId, timelineId, initial);
   const { content, history, setHistory, revision, saved } = draft;
@@ -264,6 +269,27 @@ function TimelineDraft({
     setPropertiesOpen(true);
   };
   const activeClip = Math.min(clipPreview ?? 0, Math.max(0, clips.length - 1));
+  const restored = useRef(false);
+  useEffect(() => {
+    if (!ready || restored.current || revision !== initial.revision) return;
+    restored.current = true;
+    if (!saved) return;
+    const origin = location.state?.cutReturn || location.key;
+    const previous = readPosition(projectId, timelineId, origin, revision, content);
+    if (!previous) return;
+    setCompositionTime(previous.position);
+    setClipPreview(previous.clip);
+    setRange(previous.range);
+    setTrackFocus(previous.track);
+    if (previous.track === "visuals") {
+      setSelectedVisual(previous.focus);
+      setPanel("visuals");
+    } else if (previous.track !== "items") {
+      setSelectedTrackId(previous.focus);
+      setTrackTab(previous.track);
+      setPanel("tracks");
+    }
+  }, [ready, revision, initial.revision, saved, location.key, location.state, projectId, timelineId, content]);
   useEffect(() => {
     if (!propertiesOpen || !window.matchMedia("(max-width: 700px)").matches) return;
     const frame = requestAnimationFrame(() => {
@@ -557,11 +583,16 @@ function TimelineDraft({
           })
         )[0]?.id;
       const target = new URLSearchParams({ view: "chat" });
+      const entry = location.state?.cutReturn || location.key;
+      rememberPosition(projectId, timelineId, entry, {
+        revision: savedRevision, position: compositionTime, clip: activeClip, range, track: trackFocus, focus: focusId,
+      });
       if (work) target.set("work", work);
       navigate(`${base}/workbench?${target}`, {
         state: {
           cutSelection: {
             ...discussion,
+            returnKey: entry,
             timelineId,
             revision: savedRevision,
             projectId,
