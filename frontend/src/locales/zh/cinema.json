@@ -377,5 +377,17 @@
   "paperUnknown": "待定",
   "paperBrand": "分镜手册",
   "paperMore": "等 {{count}} 人",
-  "packReload": "刷新并返回预演"
+  "packReload": "刷新并返回预演",
+  "motionMock": "静帧运镜示意",
+  "motionInfo": "仅演示取景变化，不修改原图或生成视频。",
+  "guides": "构图辅助线",
+  "studyPalette": "本镜色板",
+  "paletteLine": "色彩参考　{{list}}",
+  "usePalette": "写入说明",
+  "removePalette": "移除色板",
+  "paletteHint": "只修改本镜的画面说明",
+  "paletteTooLong": "请缩短画面说明，为色板留出空间。",
+  "copyColor": "复制色值 {{code}}",
+  "colorCopied": "已复制 {{code}}",
+  "copyColorManual": "无法复制，色值为 {{code}}"
 }

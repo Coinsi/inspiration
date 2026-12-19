@@ -5,7 +5,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export function usePlayhead(total: number, native = false) {
   const [position, setPosition] = useState(0);
   const [playing, setPlaying] = useState(false);
-  const anchor = useRef({ time: 0, start: 0 });
+  const anchor = useRef<{ time: number; start: number; until?: number }>({ time: 0, start: 0 });
+  const playRange = useCallback((from: number, until: number) => {
+    anchor.current = { time: from, start: performance.now(), until };
+    setPosition(from);
+    setPlaying(true);
+  }, []);
   const seek = useCallback((seconds: number) => {
     const time = Math.max(0, Math.min(total, seconds));
     anchor.current = { time, start: performance.now() };
@@ -23,10 +28,10 @@ export function usePlayhead(total: number, native = false) {
     let timer: number;
     anchor.current.start = performance.now();
     const tick = () => {
-      const { time, start } = anchor.current;
+      const { time, start, until = total } = anchor.current;
       const next = time + (performance.now() - start) / 1000;
-      setPosition(Math.min(total, next));
-      if (next >= total) setPlaying(false);
+      setPosition(Math.min(until, next));
+      if (next >= until) setPlaying(false);
       else timer = requestAnimationFrame(tick);
     };
     timer = requestAnimationFrame(tick);
@@ -34,8 +39,8 @@ export function usePlayhead(total: number, native = false) {
   }, [playing, native, total]);
 
   useEffect(() => {
-    if (!playing) anchor.current.time = position;
+    if (!playing) anchor.current = { time: position, start: 0 };
   }, [playing, position]);
 
-  return { position, seek, playing, setPlaying, setPosition };
+  return { position, seek, playRange, playing, setPlaying, setPosition };
 }

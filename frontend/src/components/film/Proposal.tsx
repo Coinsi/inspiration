@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { ArrowLeft, Clapperboard, Printer } from "lucide-react";
 import { MediaImage } from "@/components/MediaImage";
 import { Button } from "@/components/ui/button";
@@ -7,7 +7,20 @@ import { blobUrl } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { shotChoices } from "./studyDraft";
 import type { PackageProps } from "./SceneScreening";
+import { sampleStill } from "./palette";
 import "./proposal.css";
+
+function SwatchPrint({ children }: { children: ReactNode }) {
+  const [colors, setColors] = useState<string[]>([]);
+  return <div className="proof-art" onLoadCapture={e => {
+    if (e.target instanceof HTMLImageElement) setColors(sampleStill(e.target));
+  }}>
+    <div className="proof-still">{children}</div>
+    <div className="proof-ink" aria-hidden="true">
+      {colors.map(code => <span key={code} style={{ backgroundColor: code }} />)}
+    </div>
+  </div>;
+}
 
 function stamp(value: number) {
   const ms = Math.round(value * 1000);
@@ -65,13 +78,13 @@ export default function Proposal({ project, title, cues, back }: PackageProps) {
               // Intentionally omit descriptions (they can double as prompts),
               // internal prompts, review notes, project identifiers and costs.
               return <section key={shot.id}>
-                <div className="proof-still">
+                <SwatchPrint key={media?.blob_hash}>
                   {media && <MediaImage className="proof-picture" priority
                     src={blobUrl(project, media.blob_hash, media.type === "video" ? "thumbnail" : "display")}
                     alt={shotTitle} onDimensions={() => setLoaded(current => new Set(current).add(shot.id))} />}
                   {(!media || !loaded.has(shot.id)) && <div className="proof-blank">
                     <Clapperboard size={18} />{t("cinema:paperEmpty")}</div>}
-                </div>
+                </SwatchPrint>
                 <div className="proof-copy">
                   <div><b>{String(i * 4 + j + 1).padStart(2, "0")}</b>
                     <span>{stamp(start)} – {stamp(start + seconds)}</span>

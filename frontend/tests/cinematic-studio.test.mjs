@@ -8,6 +8,8 @@ const { outputFiles } = await build({
   stdin: {
     contents: [
       'export * from "./components/film/catalog";',
+      'export * from "./components/film/camera";',
+      'export * from "./components/film/palette";',
       'export * from "./components/film/timing";',
       'export * from "./lib/script-review";',
       'export * from "./lib/timeline-return";',
@@ -21,7 +23,7 @@ const { outputFiles } = await build({
   write: false,
 });
 const {
-  checkWindow, cutFrame, highlights, fitsClip, replaceInstance, edit, undo,
+  stillPalette, cameraCrop, checkWindow, cutFrame, highlights, fitsClip, replaceInstance, edit, undo,
   films, shotAt, duration, initialDurations, split, merge, retime, boundary, frameTimes,
   suggestedDurations, reviewScript, lengthOf, rememberPosition, readPosition,
 } = await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].text).toString("base64"));
@@ -36,6 +38,9 @@ test("every study has local artwork and translated film, shot and direction labe
       if (film.video) {
         assert.ok(publicFile(film.video));
         assert.equal(film.cuts.length + 1, film.frames.length);
+        for (const [i, cut] of film.cuts.entries()) {
+          assert.equal(duration(film.frames.slice(0, i + 1)), Math.round(cut * 10) / 10);
+        }
       }
       for (const [i, f] of film.frames.entries()) {
         assert.ok(f.name && f.direction && f.size && f.move);
@@ -135,6 +140,29 @@ test("timeline return requires the same tab entry, project, revision and valid t
   } finally {
     if (restore) Object.defineProperty(globalThis, "sessionStorage", restore);
     else delete globalThis.sessionStorage;
+  }
+});
+
+test("the palette keeps a small warm accent, ignores transparency and invents no colors for a solid frame", () => {
+  const navy = [10, 19, 35, 255], gold = [248, 191, 67, 255];
+  const frame = Array(400).fill(navy).flat();
+  assert.deepEqual(stillPalette(new Uint8ClampedArray(frame)), ["#0A1323"]);
+  assert.deepEqual(stillPalette(new Uint8ClampedArray([...frame, ...gold, 22, 244, 7, 0])), ["#0A1323", "#F8BF43"]);
+  assert.deepEqual(stillPalette(new Uint8ClampedArray(64)), []);
+});
+
+test("still framing stays within source edges and follows the playhead on every seek", () => {
+  for (const key of ["push_in", "pull_out", "pan", "tilt", "crane", "handheld", "tracking"]) {
+    assert.notDeepEqual(cameraCrop(key, 0, 3), cameraCrop(key, .53, 3));
+    for (let i = 0; i <= 100; i++) {
+      const { scale, x, y } = cameraCrop(key, i / 100, 3);
+      assert.ok(scale >= 1 && scale <= 1.25);
+      assert.ok(Math.max(Math.abs(x), Math.abs(y)) <= 50 * (scale - 1));
+      assert.deepEqual(cameraCrop(key, i / 100, 3), { scale, x, y });
+    }
+  }
+  for (const key of ["unknown", "static", undefined]) {
+    assert.deepEqual(cameraCrop(key, 1, 3), { scale: 1, x: 0, y: 0 });
   }
 });
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, ExternalLink, ImagePlus, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
+import { ArrowRight, ExternalLink, Grid3X3, ImagePlus, Video, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { SelectField } from "@/components/ui/select-field";
@@ -13,6 +13,10 @@ import { useAuth } from "@/lib/auth";
 import { ApiError, type Project } from "@/lib/api";
 import { duration, shotAt, type Film, type FilmFrame } from "./catalog";
 import { forgetStudy, readPicture, recoverStudy, saveStudy, shotChoices, validFrame, writeStudy } from "./studyDraft";
+import { useReducedMotion } from "@/lib/use-reduced-motion";
+import { ShotColors } from "./ShotColors";
+import { sampleStill } from "./palette";
+import { Viewfinder } from "./Viewfinder";
 import { usePlayhead } from "./usePlayhead";
 import { CutLine } from "./CutLine";
 import { Transport } from "./Transport";
@@ -49,6 +53,11 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, on
   const request = useRef("");
   const input = useRef<HTMLInputElement>(null);
   const video = useRef<HTMLVideoElement>(null);
+  const reduced = useReducedMotion();
+  const [motionChoice, setMotion] = useState<boolean>();
+  const motion = motionChoice ?? !reduced;
+  const [palette, setPalette] = useState<{ picture: string; colors: string[] }>();
+  const [guides, setGuides] = useState(false);
   const [muted, setMuted] = useState(true);
   const [source, setSource] = useState(!!film.video && !restored && film.id !== "local");
   const [unavailable, setUnavailable] = useState(false);
@@ -56,7 +65,7 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, on
   const movie = source && film.video && !unavailable ? film.video : undefined;
   const stills = source ? film.frames : frames;
   const total = movie ? filmLength : duration(stills);
-  const { playing, position, setPlaying, seek, setPosition } = usePlayhead(total, !!movie);
+  const { playing, position, setPlaying, seek, setPosition, playRange } = usePlayhead(total, !!movie);
   const sourceTimes = [0, ...(film.cuts ?? [])];
   useEffect(() => {
     if (startShot && startShot < film.frames.length) {
@@ -65,6 +74,9 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, on
   }, [startShot, film, setPosition]);
   const active = movie ? sourceTimes.filter(n => n <= position + 1e-7).length - 1 : shotAt(stills, position);
   const frame = frames[active];
+  const viewed = stills[active];
+  const animated = !source && motion;
+  const moveLabel = shotChoices("camera_move").find(option => option.value === viewed.move)?.label;
   const differences = useMemo(() => frames.map((f, i) =>
     (Object.keys(f) as (keyof FilmFrame)[]).some(k => f[k] !== film.frames[i][k])), [frames, film]);
   const changed = (i: number) => differences[i];
@@ -112,6 +124,14 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, on
     setSource(false);
     request.current = "";
     setFrames(next);
+  }
+  function setMove(value: string) {
+    update({ move: value });
+    if (value === "static" || reduced || !motion) return;
+    // Stop just inside this shot. Let the normal play action continue
+    // from the same frame, without changing which shot the user is editing.
+    const from = duration(frames.slice(0, active));
+    playRange(from, from + frame.seconds - .01);
   }
   async function replace(file: File) {
     setPlaying(false);
@@ -182,7 +202,7 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, on
   return <Modal open width={1130} title={<span className="study-heading">{film.name}<small>{film.kind} · {film.ratio} · {film.author}</small></span>}
     bodyClassName="study-modal" onClose={() => void close()} closeDisabled={busy || reading}>
     <div className="study-grid">
-      <div className="study-screen">
+      <div className="study-screen" data-upright={film.ratio === "9:16" || film.ratio === "1:1" || undefined}>
         <div className="study-modes">
           <div role="group" aria-label={t("cinema:study")}>
             <button type="button" aria-pressed={source} onClick={() => switchView(true)} disabled={choosing || unavailable}>
@@ -190,7 +210,11 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, on
             </button>
             <button type="button" aria-pressed={!source} onClick={() => switchView(false)}>{t("cinema:editCut")}</button>
           </div>
-          <small>{movie ? t("cinema:film") : t("cinema:draftMode")} · {t("cinema:shots", { count: frames.length })}</small>
+          {source ? <small>{movie ? t("cinema:film") : t("cinema:draftMode")} · {t("cinema:shots", { count: frames.length })}</small> :
+            <button className="study-motion" type="button" aria-pressed={motion}
+              onClick={() => setMotion(!motion)} title={t("cinema:motionInfo")}>
+              <Video size={14} />{t("cinema:motionMock")}
+            </button>}
         </div>
         <div className="study-monitor">
           <button type="button" className="study-picture" onClick={toggle} aria-label={t(playing ? "cinema:pause" : "cinema:playFilm")}>
@@ -202,12 +226,19 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, on
               }} onTimeUpdate={e => { if (!e.currentTarget.seeking && !e.currentTarget.paused) setPosition(e.currentTarget.currentTime); }}
               onEnded={() => { setPosition(total); setPlaying(false); }}
               onError={() => { setPlaying(false); setUnavailable(true); setSource(false); setPosition(0); setError(t("cinema:failedFilm")); }} />
-              : <img src={stills[active].picture} alt={stills[active].name} />}
-            {!playing && <span><Play size={20} fill="currentColor" /></span>}
+              : <Viewfinder key={active} elapsed={position - duration(stills.slice(0, active))}
+                  move={animated ? viewed.move : undefined} seconds={viewed.seconds} guides={guides}>
+                  {measure => <img src={viewed.picture} alt={viewed.name}
+                    onLoad={({ currentTarget: img }) => measure(img.naturalWidth, img.naturalHeight)} />}
+                </Viewfinder>}
+            {animated && <span className="study-lens-note">{moveLabel}</span>}
+            {!playing && <span className="study-play"><Play size={20} fill="currentColor" /></span>}
           </button>
           <Transport playing={playing} total={total} position={position} toggle={toggle} seek={scrub}
             previous={active ? () => jump(active - 1) : undefined}
             next={active < frames.length - 1 ? () => jump(active + 1) : undefined}>
+            {!movie && <button type="button" aria-pressed={guides} aria-label={t("cinema:guides")}
+              title={t("cinema:guides")} onClick={() => setGuides(!guides)}><Grid3X3 size={16} /></button>}
             {movie && <button type="button" aria-label={t(muted ? "cinema:unmute" : "cinema:mute")} onClick={() => setMuted(!muted)}>
               {muted ? <VolumeX size={16} /> : <Volume2 size={16} />}
             </button>}
@@ -216,8 +247,7 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, on
         <div className="study-frames" data-many={frames.length > 3 || undefined} aria-label={t("cinema:rhythm")} role="group">
           {stills.map((f, i) => <button key={i} type="button" aria-pressed={active === i} onClick={() => jump(i)}>
             <img src={f.picture} alt="" /><span>{String(i + 1).padStart(2, "0")}</span>
-            <small>{movie ? t("cinema:second", { seconds: Number(((sourceTimes[i + 1] ?? total) - sourceTimes[i]).toFixed(1)) }) :
-              t("cinema:second", { seconds: f.seconds })}</small>
+            <small>{t("cinema:second", { seconds: f.seconds })}</small>
             <b>{f.name}</b>
           </button>)}
         </div>
@@ -248,6 +278,8 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, on
               </button>
             </div>
             <h3>{frame.name}</h3>
+            {!source && palette?.picture === frame.picture && <ShotColors key={active} colors={palette.colors}
+              direction={frame.direction} change={direction => update({ direction })} />}
             <label className="study-field">
               <span>{t("cinema:shotText")}</span>
               <textarea value={frame.direction} rows={3} maxLength={1000} onFocus={() => setPlaying(false)}
@@ -259,7 +291,7 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, on
                 return <div key={k} className="study-field">
                   <span>{label}</span>
                   <SelectField label={label} value={frame[k]} className="w-full" options={shotChoices(i ? "camera_move" : "shot_size")}
-                    onChange={value => update({ [k]: value })} />
+                    onChange={value => k === "move" ? setMove(value) : update({ size: value })} />
                 </div>;
               })}
             </div>
@@ -275,7 +307,9 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, on
               }} />
             <button type="button" className="study-replace" title={t("cinema:fileHint")} disabled={reading}
               onClick={() => { setPlaying(false); input.current?.click(); }}>
-              <img src={frame.picture} alt="" /><ImagePlus size={16} />
+              <img src={frame.picture} alt="" onLoad={e => setPalette({
+                picture: frame.picture, colors: sampleStill(e.currentTarget),
+              })} /><ImagePlus size={16} />
               {reading ? t("cinema:choosing") : t("cinema:changeArt")}
             </button>
             <p className="study-help">{changed(active) && source ? t("cinema:linkedFilm") : t("cinema:swapHint")}</p>

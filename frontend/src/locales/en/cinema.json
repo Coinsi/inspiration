@@ -377,5 +377,17 @@
   "paperUnknown": "TBD",
   "paperBrand": "STORYBOARD",
   "paperMore": "and {{count}} more",
-  "packReload": "Refresh and review"
+  "packReload": "Refresh and review",
+  "motionMock": "Simulate move",
+  "motionInfo": "Preview camera framing without changing the still or generating video.",
+  "guides": "Framing grid",
+  "studyPalette": "Still palette",
+  "paletteLine": "Color reference  {{list}}",
+  "usePalette": "Add to direction",
+  "removePalette": "Remove colors",
+  "paletteHint": "Edit the direction for this shot only",
+  "paletteTooLong": "Shorten the direction to leave room for the colors.",
+  "copyColor": "Copy {{code}}",
+  "colorCopied": "Copied {{code}}",
+  "copyColorManual": "Could not copy {{code}}"
 }

@@ -10,6 +10,7 @@ import { shotName } from "@/lib/shotLabels";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
 import { shotAt, timecode } from "./catalog";
 import { usePlayhead } from "./usePlayhead";
+import { Viewfinder } from "./Viewfinder";
 import { Transport } from "./Transport";
 import "./screening.css";
 
@@ -38,7 +39,8 @@ function useCues(shots: Playable[]) {
   }, [shots]);
 }
 
-function Picture({ project, shot, playing, muted, elapsed }: {
+function Picture({ project, shot, playing, muted, elapsed, seconds, move }: {
+  seconds: number; move?: string;
   project: string; shot: Playable; playing: boolean; muted: boolean; elapsed: number;
 }) {
   const { lang, t } = useI18n();
@@ -65,8 +67,10 @@ function Picture({ project, shot, playing, muted, elapsed }: {
   </span>;
   const title = shotName(shot, lang);
   if (media.type === "image" || failed) return <>
-    <MediaImage src={blobUrl(project, media.blob_hash, failed ? "thumbnail" : "display")}
-      alt={title} priority showLoadingLabel />
+    <Viewfinder move={failed ? undefined : move} elapsed={elapsed} seconds={seconds}>
+      {measure => <MediaImage src={blobUrl(project, media.blob_hash, failed ? "thumbnail" : "display")}
+        onDimensions={measure} alt={title} priority showLoadingLabel />}
+    </Viewfinder>
     {failed && <span className="screening-fallback">{t("cinema:tryVideo")}</span>}
   </>;
   return <video src={blobUrl(project, media.blob_hash, "playback")} ref={player}
@@ -111,6 +115,9 @@ export function SceneScreening({ projectId, title, shots, start, onClose, onRevi
   const { position, playing, seek, setPlaying } = usePlayhead(total);
   const [muted, setMuted] = useState(true);
   const [captions, setCaptions] = useState(true);
+  const reduced = useReducedMotion();
+  const [simulate, setSimulate] = useState<boolean>();
+  const motion = simulate ?? !reduced;
   const screen = useRef<HTMLDivElement>(null);
   const index = shotAt(cues, position);
   const jump = useMemo(() => (i: number) => {
@@ -135,6 +142,8 @@ export function SceneScreening({ projectId, title, shots, start, onClose, onRevi
     </Suspense>;
   }
   const { shot, start: from, seconds } = cues[index];
+  const hasMoves = cues.some(({ shot: s }) => s.selected_media?.type === "image" &&
+    s.storyboard?.camera_move && s.storyboard.camera_move !== "static");
   const action = t(playing ? "cinema:pause" : "cinema:play");
   const note = String(shot.storyboard?.dialogue || (shot.selected_media ? shot.description : "") || "");
   const hasVideo = cues.some(c => c.shot.selected_media?.type === "video");
@@ -153,7 +162,8 @@ export function SceneScreening({ projectId, title, shots, start, onClose, onRevi
       <div className="screening-player">
         <button type="button" className="screening-image" aria-label={action} title={t("cinema:pauseHint")}
           onClick={toggle} aria-keyshortcuts="Space ArrowLeft ArrowRight" autoFocus>
-          <Picture key={shot.id} project={projectId} shot={shot} playing={playing} muted={muted} elapsed={position - from} />
+          <Picture key={shot.id} project={projectId} shot={shot} playing={playing} muted={muted} elapsed={position - from}
+            seconds={seconds} move={motion ? String(shot.storyboard?.camera_move || "") : undefined} />
           {captions && note && <span className="screening-caption"><span>{note}</span></span>}
           <span className="screening-toggle" data-playing={playing}>
             {playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
@@ -178,6 +188,10 @@ export function SceneScreening({ projectId, title, shots, start, onClose, onRevi
       </div>
       <Frames project={projectId} cues={cues} index={index} jump={jump} />
       <div className="screening-actions">
+        {hasMoves && <label className="screening-motion" title={t("cinema:motionInfo")}>
+          <input type="checkbox" checked={motion} onChange={e => setSimulate(e.currentTarget.checked)} />
+          {t("cinema:motionMock")}
+        </label>}
         <p>{[t("cinema:timed"), missing ? t("cinema:silentFrames", { count: missing }) : "",
           untimed ? t("cinema:noTime", { count: untimed }) : ""].filter(Boolean).join(" · ")}</p>
         <Button size="sm" variant="outline" onClick={() => { setPlaying(false); setPanel("proposal"); }}>

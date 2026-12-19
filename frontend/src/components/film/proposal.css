@@ -33,6 +33,9 @@
   border-top:1px solid #b9c0ba; padding:2cqw 0; display:grid; grid-template-columns:46% minmax(0,1fr);
   gap:3.1cqw; align-items:center; min-height:0;
 }
+.proof-art { min-width:0; }
+.proof-ink { display:flex; height:1.35cqw; margin-top:.53cqw; gap:.4cqw; }
+.proof-ink span { flex:1; box-shadow:inset 0 0 0 .1cqw #10141424; }
 .proof-still { position:relative; aspect-ratio:16/9; overflow:hidden; }
 .proof-still .proof-picture,.proof-still img { background:#152024; object-fit:contain; }
 .proof-blank { position:absolute; inset:0; display:grid; place-content:center; justify-items:center; gap:1.5cqw; background:#eeece5; color:#485353; font-size:2cqw; }

@@ -30,13 +30,13 @@ const recipes: Recipe[] = [
     ["train1", 4, "long", "push_in"], ["train2", 6, "medium", "tracking"], ["train3", 4, "full", "static"],
   ] },
   { id: "changan", ratio: "16:9", movie: true, author: "OpenTV", shots: [
-    ["changan1", 5, "long", "tracking"], ["changan2", 5, "medium_close", "push_in"],
+    ["changan1", 5.2, "long", "tracking"], ["changan2", 5.2, "medium_close", "push_in"],
   ] },
   { id: "ferry", ratio: "16:9", author: "OpenTV", shots: [
     ["crossing", 5, "extreme_long", "tracking"], ["tape", 5, "close_up", "static"], ["turn", 5, "medium_close", "pan"],
   ] },
   { id: "neon", ratio: "9:16", movie: true, author: "OpenTV", shots: [
-    ["neon1", 5, "medium", "static"], ["neon2", 5, "medium_close", "tracking"],
+    ["neon1", 5.2, "medium", "static"], ["neon2", 5, "medium_close", "tracking"],
   ] },
   { id: "dawn", ratio: "1:1", author: "Inspiration", shots: [
     ["dawn1", 3, "long", "push_in"], ["dawn2", 4, "full", "static"], ["dawn3", 5, "extreme_long", "static"],
@@ -49,7 +49,8 @@ export function films(t: (key: string) => string = message): Film[] {
     return {
       id, author, ratio, name: text("name"), idea: text("idea"), kind: text("kind"),
       video: movie ? "/films/" + id + ".mp4" : undefined,
-      // Both demonstration films cut at frame 124, at 24 fps.
+      // Preserve original frame 124 at 24 fps for seeking. The editable
+      // timings above round cut and end positions to tenths before subtraction.
       cuts: movie ? [124 / 24] : undefined,
       frames: shots.map(([picture, seconds, size, move], i) => ({
         picture: "/films/" + picture + ".webp", name: text("abc"[i]),
