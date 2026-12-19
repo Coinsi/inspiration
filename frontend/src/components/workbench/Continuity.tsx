@@ -1,10 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { ArrowUpRight, BookOpenCheck, CircleGauge, Globe2, ListChecks, Plus, Search, Sparkles, X } from "lucide-react";
+import { ArrowUp, ArrowUpRight, BookOpenCheck, CheckCircle2, CircleAlert, CircleGauge, Globe2, ListChecks, Plus, Search, Sparkles, X } from "lucide-react";
 import { message, formatLocale } from "@/lib/localization";
 import { useI18n } from "@/lib/i18n";
 import { SelectField } from "@/components/ui/select-field";
-import type { ChatRun } from "./ConversationRun";
+import { snapshot, type ChatRun, type ChatStep } from "./ConversationRun";
+import type { MediaProgress } from "./ConversationGenerationProgress";
+import type { MediaOutput } from "./ConversationMedia";
+import { productionBriefStatus } from "./ProductionTask";
 import "./continuity.css";
 
 export type Followup = "interact"|"ask"|"guidance"|"append"|"respond";
@@ -33,7 +36,64 @@ export function LiveProgress({ run, path, close }: { run: ChatRun; path: string;
   </div>;
 }
 
-export function RunBar({ run, disabled, action, setAction, progress, expanded, asking }: {
+type Producer = {
+  id: string;
+  context: { production?: ChatRun; media_progress?: MediaProgress | null; outputs?: MediaOutput[] };
+  progress: ChatStep[];
+};
+
+/** The answer to a side question is a snapshot. The original run, including
+ * its persisted media receipts, is the source of truth for the live label. */
+function taskLabel(source: Producer) {
+  const { production: run, media_progress: media, outputs = [] } = source.context;
+  if (!run) return "";
+  const active = run.status === "running" || run.status === "queued";
+  if (active && media && ["queued", "generating", "materializing"].includes(media.phase))
+    return media.title;
+  if (run.status === "needs_plan_approval") return copy("plan");
+  if (run.status === "needs_attention" && run.questions?.length) return message("workbench:awaitingYourReply");
+  const projection = snapshot(run, source.progress);
+  const brief = projection && productionBriefStatus(projection);
+  const ready = outputs.length === 1
+    ? copy("generated", { kind: copy(outputs[0].type) })
+    : message("workbench:thereAreCompletedOutputsResultsAvailableForViewing", {completed_outputs: outputs.length});
+  if (run.status === "succeeded") return outputs.length ? ready : message("workbench:completed");
+  if (run.status === "canceled") return message("workbench:stopped");
+  if (run.status === "failed" && outputs.length) {
+    const validation = source.progress.some(step =>
+      step.status === "failed" && step.error?.code === "TECHNICAL_VALIDATION_FAILED");
+    return ready + " · " + (validation ? copy("checkFailed") : message("workbench:taskIssue.failure"));
+  }
+  if (brief && source.progress.length) return brief.label;
+  return message("workbench:" + ({failed:"taskIssue.failure", paused:"paused", queued:"submittedWaitingToStart",
+    needs_attention:"awaitingConfirmation"}[run.status] || "inProgress"));
+}
+
+export function FollowupStatus({ source, locate, inspect }: {
+  source: Producer; locate: () => void; inspect: () => void;
+}) {
+  const { t } = useI18n();
+  const { production: run, outputs = [] } = source.context;
+  if (!run || run.status === "superseded") return null;
+  const Icon = run.status === "failed" ? CircleAlert : run.status === "succeeded" ? CheckCircle2 : CircleGauge;
+  const target = run.status === "needs_plan_approval" ? "locatePlan"
+    : run.status === "needs_attention" && run.questions?.length ? "locateQuestion"
+    : outputs.length === 1 && outputs[0].type === "video" ? "locateVideo"
+    : outputs.length ? "locateResult" : "locate";
+  return <div className="continuity-result" data-status={run.status}>
+    <Icon aria-hidden size={16}/>
+    <div role="status" aria-atomic="true"><span>{t("workbench:continuity.current")}</span>{taskLabel(source)}</div>
+    {!!outputs.length && ["failed", "succeeded", "canceled"].includes(run.status) &&
+      <button type="button" className="continuity-inspect" onClick={inspect}
+        aria-label={t("workbench:generateDetails")} title={t("workbench:generateDetails")}>
+        <CircleGauge size={16} aria-hidden/>
+      </button>}
+    <button type="button" onClick={locate}>{copy(target)}<ArrowUp size={14} aria-hidden/></button>
+  </div>;
+}
+
+export function RunBar({ run, source, disabled, action, setAction, progress, expanded, asking }: {
+  source?: Producer;
   expanded: boolean; run: ChatRun | null; disabled: boolean; action: Followup;
   setAction: (mode: Followup) => void; progress: () => void; asking: boolean;
 }) {
@@ -43,7 +103,7 @@ export function RunBar({ run, disabled, action, setAction, progress, expanded, a
   return <div className="continuity-bar">
     {run && <>
       <button type="button" onClick={progress} aria-expanded={expanded} disabled={disabled} title={copy("progress")} aria-label={copy("progress")}>
-        <CircleGauge size={15}/>{copy("shortProgress")}</button>
+        <CircleGauge size={15}/>{source ? taskLabel(source) : copy("shortProgress")}</button>
       {!run.direct_request && <SelectField label={copy("steering")} disabled={disabled} value={action}
         onChange={v=>setAction(v as Followup)} options={options.map(value=>({value,label:copy(value)}))}/>}
       {asking && <small role="status">{copy("busy")}</small>}

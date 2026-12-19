@@ -394,6 +394,8 @@ def build_context_with_pins(
             item["partial"] = True
         if isinstance(message.get("ordinal"), int):
             item["ordinal"] = message["ordinal"]
+        if message["role"] == "assistant" and message.get("task_update"):
+            item["task_update"] = message["task_update"]
         if message["role"] == "assistant" and message.get("draft_images"):
             links = [i for i in message["draft_images"] if i in images][:6]
             if links:

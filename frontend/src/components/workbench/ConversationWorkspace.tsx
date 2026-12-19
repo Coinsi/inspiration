@@ -9,7 +9,7 @@ import { addressTab, useConversationTabs, type ConversationTab, type Conversatio
 import { audioKind } from "@/lib/model-presentation";
 import { beginnings } from "./conversationBeginnings";
 import { AssistantConversation } from "./AssistantConversation";
-import { visibleDeliveries } from "./conversation-deliveries";
+import { followupSource, visibleDeliveries } from "./conversation-deliveries";
 import { shareConversation, useConversationStream, type StreamState } from "./useConversationStream";
 import type { ComposerReference } from "./ComposerReferences";
 import { referenceDetailPath, referenceItemLimit, retryAttachmentReferences, type ReferenceInput } from "./referenceInput";
@@ -92,7 +92,7 @@ import { api, ApiError, isAccessError, type ProviderConfig } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { useAssistantPreferences, TurnPreferences } from "@/components/AssistantPreferences";
-import { LiveProgress, RunBar, RunEvidence, hint, type Followup } from "./Continuity";
+import { FollowupStatus, LiveProgress, RunBar, RunEvidence, hint, type Followup } from "./Continuity";
 import { GenerationApproval, validConsent } from "./GenerationApproval";
 import type { GenerationConsent } from "./ConversationRun";
 import { CreativeEditor } from "@/components/CreativeEditor";
@@ -641,6 +641,22 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     return gaps;
   }, [messages, returnPage.data, detail.data?.live_anchor]);
   const latest = messages[messages.length - 1];
+  const followup = followupSource(messages);
+  const locateSource = () => {
+    const list = messageList.current;
+    if (!followup || !list) return;
+    const article = document.getElementById(`conversation-message-${followup.id}`);
+    if (!article || !list.contains(article)) return;
+    const run = followup.context.production;
+    const selector = run?.status === "needs_plan_approval" ? ".conversation-plan-decision"
+      : run?.status === "needs_attention" && run.questions?.length ? ".production-question"
+      : followup.context.outputs?.length ? ".conversation-media-results" : ".production-brief";
+    const target = article.querySelector<HTMLElement>(selector) || article;
+    followLatest.current = false;
+    list.scrollTop += target.getBoundingClientRect().top - list.getBoundingClientRect().top - 16;
+    target.tabIndex = -1;
+    target.focus({ preventScroll: true });
+  };
   const lastUser = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) if (messages[i].role === "user") return messages[i];
   }, [messages]);
@@ -1276,7 +1292,8 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   const unfinished = busy || update.isPending || control.isPending || loadOlder.isPending ||
     (visible && detail.data?.messages.some(message => message.status === "queued" || message.status === "running")) ||
     attachments.items.some(item => ["preparing", "uploading", "processing"].includes(item.state));
-  const status = unfinished ? "busy" : isOpen && error ? "error" : null;
+  const unsent = error === send.error && error instanceof ApiError && error.code === "VERSION_CONFLICT";
+  const status = unfinished ? "busy" : isOpen && error && !unsent ? "error" : null;
   useLayoutEffect(() => { keepWorking(tab, status); }, [keepWorking, tab, status]);
   const title = tab.draft ? draft.trim().replace(/\s+/g, " ").slice(0, 48) : detail.data?.title;
   const hasDraft = Boolean(draft.trim() || draftWork || cutSelection || pending || files.length || targets.length || skills.length || attachments.items.length || media.refs.length);
@@ -2063,6 +2080,8 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
               {progressPanel?.inline && producer?.id === m.id && progressView}
             </article></MessagePrimitive.Root>;
           }}</ThreadPrimitive.Messages>
+          {followup && !submission && <FollowupStatus source={followup} locate={locateSource}
+            inspect={() => setDetailsId(followup.id)} />}
           {!unavailable && submission && <>
             <article className="conversation-message conversation-message-user" aria-label={uiText("workbench:submittingMessageLabel")}>
               <MessageAttachments projectId={projectId} items={submission.items} />
@@ -2089,9 +2108,14 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
         )}
         {!unavailable && (detail.isRefetchError || stream === "reconnecting") && <p className="conversation-connection" role="status">{uiText("workbench:reconnectingInProgressExistingContentWillBeRetained")}<button type="button" onClick={() => void refresh()}>{uiText("workbench:reconnect")}</button></p>}
         {error && (
-          <p className="conversation-error px-5" role="alert">
-            {error.message}
-          </p>
+          <div className="conversation-error px-5" role="alert">
+            {unsent
+              ? <div className="continuity-conflict">
+                  <span><strong>{uiText("workbench:continuity.unsent")}</strong> · {error.message}</span>
+                  <button type="button" aria-label={uiText("workbench:closePrompt")} onClick={() => send.reset()}><X size={16}/></button>
+                </div>
+              : error.message}
+          </div>
         )}
         {!unavailable && <ComposerPrimitive.Root asChild><div className={`conversation-compose${fileDrag ? " is-file-drag" : ""}${composerCollapsed ? " is-collapsed" : ""}`}
           onDragOver={event => {
@@ -2237,7 +2261,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             </button>
             <button type="button" aria-label={uiText("workbench:assistant.clear")} disabled={busy} onClick={() => setOverrides({})}><X size={14}/></button>
           </div>}
-          {mode==="text" && <RunBar run={activeText} disabled={busy || !!detail.data?.archived}
+          {mode==="text" && <RunBar run={activeText} source={followup && atBottom ? undefined : producer} disabled={busy || !!detail.data?.archived}
             asking={asking} action={followAction} setAction={v=>{setFollowAction(v);focusComposer();}}
             expanded={!!progressRun}
             progress={() => {

@@ -1818,7 +1818,7 @@
   "memory.disabled": "Personal memory is disabled for this production.",
   "memory.needsWork": "Link a work before saving a memory for it.",
   "conversation.reviewId": "Select a pending action to review.",
-  "conversation.optionsChanged": "The current production keeps its original settings. Finish or stop it before changing them.",
+  "conversation.optionsChanged": "The settings for this message differ from the original task. Check the current settings before sending again.",
   "sandbox.unavailable": "E2B is unavailable on this deployment. Turn off the sandbox option to continue.",
   "sandbox.disabled": "This production does not have permission to use a sandbox.",
   "sandbox.outputTooLarge": "The sandbox output exceeds the approved size limit.",

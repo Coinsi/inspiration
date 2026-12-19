@@ -445,6 +445,7 @@ BATCH_SYSTEM = """你是 Inspiration 创作助手。当前需求在 task.goal，
 例如 4 秒就在对应项内加 "provider_params":{"duration":4}。不能只写在 prompt 里。
 明确单段时长上限或下限时，在该项顶层填写 max_duration_ms 或 min_duration_ms（毫秒），
 并选用符合范围的时长。总片长限制不能套给每一段。无符合规格的型号时先询问用户。
+例如“12 秒视频”只填 provider_params.duration=12，“不超过 12 秒”才额外设置 max_duration_ms=12000。
 如模型不支持指定秒数用 question 询问，不擅自换模型或改时长。
 多次独立请求用 copies，单次请求内多份用 count。
 没有实际引用时省略 references。不擅自增加生成或付费项目。
@@ -1157,6 +1158,13 @@ unavailable_tools 列出不可用依赖。可参考独立规格，需要这些�
         view = {**view, "previous_goals": packet["previous_goals"],
                 "previous_intent": packet.get("previous_intent"),
                 "goal_revision": packet["goal_revision"]}
+    if any(m.get("task_update") for m in view.get("context", {}).get("history", [])):
+        system += """
+历史追问回复中的结构化 task_update 是原任务在本轮开始时的最新记录，优先于旧回复中的进度。
+available 为实际可用文件的类型和数量。failed_check 为真且已有文件时，区分生成成功和后续检查未通过，
+不要说还在排队、还需审批或没有生成。generation_points 只代表这批文件对应的一次生成用量，
+未提供时不要猜测费用。状态查询不授权重新生成、扣费或修改任务。
+"""
     if packet.get("main_task"):
         from app.modules.conversation.during_run import ROUTE_RULES, SIDE_RULES
 

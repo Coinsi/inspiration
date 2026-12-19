@@ -1818,7 +1818,7 @@
   "memory.disabled": "本次制作未启用个人记忆。",
   "memory.needsWork": "请先关联一个作品，再保存作品记忆。",
   "conversation.reviewId": "请选择仍在等待确认的操作。",
-  "conversation.optionsChanged": "进行中的制作会沿用启动时的设置，请完成或停止后再更改。",
+  "conversation.optionsChanged": "这条消息的设置与原任务不一致。请核对当前设置后再发送。",
   "sandbox.unavailable": "部署尚未启用 E2B 沙箱，请关闭本次沙箱选项后继续。",
   "sandbox.disabled": "本次制作未获得沙箱使用权限。",
   "sandbox.outputTooLarge": "沙箱输出超过本次允许的大小。",

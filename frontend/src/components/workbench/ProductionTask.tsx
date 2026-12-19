@@ -704,7 +704,7 @@ export function ProductionTask({
                 <Pause size={14} />{uiText("workbench:pause")}</button>
             )
           )}
-          {!ended && !clipRecheck && (
+          {!ended && run.status !== "failed" && (
             <button
               type="button"
               disabled={update.isPending}

@@ -18,6 +18,30 @@
 .continuity-bar button { gap:6px; min-height:30px; padding:4px 9px; color:hsl(var(--fg)); font-size:12px; }
 .continuity-bar button:hover { background:hsl(var(--elevated)); border-radius:9px; }
 .continuity-bar button:disabled { opacity:.6; }
+.continuity-result, .continuity-conflict {
+  display:flex; align-items:center; gap:8px; font-size:13px; line-height:1.55;
+}
+.continuity-result {
+  margin:4px 0 12px; padding:12px 0; border-top:1px solid hsl(var(--border));
+  color:hsl(var(--fg));
+}
+.continuity-result > svg { color:hsl(var(--accent)); flex:none; }
+.continuity-result[data-status=failed] > svg { color:hsl(34 74% 46%); }
+.continuity-result [role=status] { min-width:0; overflow-wrap:anywhere; font-weight:500; }
+.continuity-result [role=status] span { color:hsl(var(--muted)); margin-inline-end:10px; font-weight:400; }
+.continuity-result button, .continuity-conflict button {
+  display:inline-flex; align-items:center; justify-content:center; gap:4px; flex:none;
+  margin-inline-start:auto; min-height:36px; min-width:36px; padding:4px 9px;
+  color:hsl(var(--fg)); background:hsl(var(--elevated)/.65); border-radius:9px;
+}
+.continuity-result button:hover, .continuity-conflict button:hover { background:hsl(var(--elevated)); }
+.continuity-result button.continuity-inspect { color:hsl(var(--muted)); background:transparent; }
+.continuity-result button.continuity-inspect:hover { color:hsl(var(--fg)); background:hsl(var(--elevated)); }
+.continuity-result .continuity-inspect + button { margin-inline-start:0; }
+@media(max-width:600px) {
+  .continuity-result [role=status] span { display:block; font-size:12px; }
+  .continuity-result button, .continuity-conflict button { min-height:44px; min-width:44px; }
+}
 .composer-quick-actions { display:flex; align-items:center; flex:none; gap:2px; }
 .composer-quick-actions .conversation-tool { display:inline-flex; justify-content:center; align-items:center; gap:6px; min-width:36px; min-height:36px; padding:6px; border-radius:10px; }
 .composer-quick-actions .conversation-add-menu > button { color:hsl(var(--fg)); }

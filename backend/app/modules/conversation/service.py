@@ -297,28 +297,42 @@ def detail(db, ctx, conversation_id, before=None):
     return conversation_detail(db, get(db, ctx, conversation_id), before)
 
 
+def _followup_source(db, c, messages, more, *, watches=None):
+    """Find the producer of the last side reply. Never guess from recency."""
+    if not messages or messages[-1].role != "assistant":
+        return None
+    props = messages[-1].context or {}
+    parent = props.get("progress_for") or (props.get("production") or {}).get("side_for")
+    if not parent:
+        return None
+    for item in reversed(messages):
+        if (item.role == "assistant" and item.execution_kind == "production"
+                and str(item.execution_id) == parent
+                and item.context.get("production", {}).get("is_current") is not False):
+            return item
+    if more:
+        # One indexed lookup at most. The result can arrive after the original
+        # turn has left the page, including a file retained after a failed check.
+        m = ConversationMessage
+        row = db.execute(select(m.__table__).where(
+            m.conversation_id == c.id, m.role == "assistant",
+            m.execution_kind == "production", m.execution_id == uuid.UUID(str(parent)),
+            m.context["production"]["is_current"].astext.is_distinct_from("false"),
+            m.ordinal < messages[0].ordinal,
+        ).order_by(m.ordinal.desc()).limit(1)).mappings().first()
+        if row:
+            return _project_rows(db, c, [row], watches=watches)[0]
+    return None
+
+
 def conversation_detail(db, c, before=None, *, watches=None):
     messages, more = _page(db, c, before, watches=watches)
     result = {**summary(c), "has_older": more}
     if more and before is None:
-        # Long-running work can outlive the most recent page of side questions.
-        # Resolve at most one producer by its indexed execution ID. Never expand
-        # the history fed to the model or replace the page's real cursor.
-        last = next((m for m in reversed(messages) if m.role == "assistant"), None)
-        props = (last.context or {}) if last else {}
-        parent = props.get("progress_for") or (props.get("production") or {}).get("side_for")
-        if parent and not any(str(m.execution_id) == parent for m in messages):
-            m = ConversationMessage
-            row = db.execute(select(m.__table__).where(
-                m.conversation_id == c.id, m.role == "assistant",
-                m.execution_kind == "production", m.execution_id == uuid.UUID(str(parent)),
-                m.status.in_(ACTIVE), m.ordinal < messages[0].ordinal,
-            ).order_by(m.ordinal.desc()).limit(1)).mappings().first()
-            if row:
-                anchor, = _project_rows(db, c, [row], watches=watches)
-                if anchor.status in ACTIVE:
-                    messages.insert(0, anchor)
-                    result["live_anchor"] = anchor.id
+        anchor = _followup_source(db, c, messages, more, watches=watches)
+        if anchor and anchor.ordinal < messages[0].ordinal:
+            messages.insert(0, anchor)
+            result["live_anchor"] = anchor.id
     return {**result, "messages": [message_out(m) for m in messages]}
 
 
@@ -487,6 +501,16 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=
     rows, more = _page(db, c)
     ordinal = rows[-1].ordinal + 1 if rows else 1
     history = history_snapshot(rows)
+    if not data.media and not data.production and history["messages"]:
+        # A finished producer no longer receives a live side question. Include
+        # its outcome with the old side reply, even outside the history window.
+        # Never copy old inputs, permissions or attachment handles into this turn.
+        source = _followup_source(db, c, rows, more)
+        last = history["messages"][-1]
+        if source and source.status not in ACTIVE and last["id"] == str(rows[-1].id):
+            from app.modules.conversation.during_run import outcome
+
+            last["task_update"] = outcome(db, c, source)
     from app.modules.harness.research import previous
 
     if previous_reading := previous(rows):

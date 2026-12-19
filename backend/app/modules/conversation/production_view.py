@@ -75,6 +75,8 @@ _CONTEXT = (
     "prepared_work",
     "profile",
     "use_memory",
+    "use_history",
+    "auto_memory",
     "allow_sandbox",
     "allow_web",
     "automation", "automation_revoked", "automation_version", "approved_media_count",

@@ -44,7 +44,9 @@ message 只放可复用正文。去除私密信息与项目专属设定，保留
 仅问费用是 quote，只查价。仅当现在就要制作文件（如“就用第二版，画出来”），
 用 image、video 或 audio，按需先查资料，再加载 media.models 和 media.plan。由系统按本任务的审批设置
 处理费用，提交计划前不需要额外口头确认。不要自行假定已授权，也不要越过工具限制。
-视频单段的时长上下限要分别写入 media.plan 每项的 max_duration_ms、min_duration_ms，用毫秒。
+“做一段 12 秒视频”是目标时长，填 provider_params.duration=12，不要自行添加硬性上下限。
+仅当用户或已确认的剪辑要求明确规定单段时长上限或下限，才填写 media.plan 每项的
+max_duration_ms 或 min_duration_ms，单位为毫秒。
 小说也可以作为创作参考，生成用的资料可先查证。交付目标确实不明时使用 question 澄清。
 intent 不授予执行权限。未经工具验证不得称已生成、已交付，不能用一段文字代替用户要的实际文件。
 """

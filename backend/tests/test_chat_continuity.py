@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from app.adapters import public_web
-from app.core.errors import CapabilityUnsupported
+from app.core.errors import CapabilityUnsupported, Conflict
 from app.models.conversation import Conversation, ConversationMessage
 from app.models.generation import GenerationJob
 from app.models.harness import ProductionRun, ProductionTask
@@ -70,6 +70,38 @@ def test_query_preserves_actual_settings_and_cannot_steer(studio, monkeypatch):
         assert db.get(ProductionRun, main).status == "needs_attention"
 
 
+@pytest.mark.parametrize("options", [{"auto_memory": True}, {"use_history": False}])
+def test_followup_echoes_the_live_settings_without_changing_the_run(studio, monkeypatch, options):
+    from app.modules.conversation import service as chats
+    from app.modules.conversation.schemas import AgentOptions
+
+    author = Author(studio, monkeypatch, agent_options=options)
+    with author.sessions.begin() as db:
+        main = db.get(ProductionRun, author.run_id)
+        chat = db.get(Conversation, main.conversation_id)
+        view = chats.conversation_detail(db, chat)["messages"][-1]["context"]["production"]
+        # Match the running composer: it echoes all locked fields from the
+        # lightweight DB projection, not the user's current account defaults.
+        echo = {key: view[key] for key in AgentOptions.model_fields}
+        assert AgentOptions(**echo) == AgentOptions(**options)
+        guidance = {
+            "run_id": main.id, "expected_revision": view["revision"],
+            "expected_event_sequence": view["event_sequence"], "action": "interact",
+            "start_if_completed": True,
+        }
+        before = main.status, main.revision, main.event_sequence
+        with pytest.raises(Conflict):
+            start(db, author.ids, chat, ordinal=4, content="现在好了吗",
+                  agent_options={**echo, "allow_sandbox": True}, production=guidance)
+        _, side, _ = start(db, author.ids, chat, ordinal=4, content="现在好了吗",
+                           agent_options=echo, production=guidance)
+        assert side.context["side_for"] == str(main.id)
+        assert side.policy["effects"] == ["read"]
+        assert not side.context["auto_memory"]
+        assert side.context["use_history"] == echo["use_history"]
+        assert (main.status, main.revision, main.event_sequence) == before
+
+
 def test_live_producer_survives_more_than_one_page_of_followups(studio, monkeypatch):
     import json
 
@@ -107,6 +139,70 @@ def test_live_producer_survives_more_than_one_page_of_followups(studio, monkeypa
         db.get(ConversationMessage, author.message_id).progress = [{"step": "new"}]
     delta = json.loads(live.snapshot(credentials, pid, cid, state))
     assert [m["id"] for m in delta["messages"]] == [str(author.message_id)]
+    # A terminal update must still be discoverable after a reconnect. A failed
+    # check can leave a perfectly readable output on the original message.
+    with sessions.begin() as db:
+        main = db.get(ProductionRun, author.run_id)
+        main.status = "failed"
+        reply = db.get(ConversationMessage, author.message_id)
+        reply.status = "failed"
+        reply.context = {**reply.context, "production": {
+            **reply.context["production"], "status": "failed",
+        }, "outputs": [{"type": "video", "id": "retained"}]}
+    reloaded = json.loads(live.snapshot(credentials, pid, cid, live.StreamState(updates=True)))
+    assert reloaded["live_anchor"] == str(author.message_id)
+    assert [m["ordinal"] for m in reloaded["messages"]] == [2, 6, 8]
+    assert reloaded["messages"][0]["context"]["outputs"][0]["id"] == "retained"
+
+
+def test_next_turn_sees_retained_video_instead_of_trusting_old_progress(studio, monkeypatch):
+    from app.core.config import settings
+    from app.modules.conversation import service as chats
+    from app.modules.conversation.schemas import Send
+    from tests.test_harness_context import context
+
+    monkeypatch.setattr(settings, "production_harness_enabled", True)
+    monkeypatch.setattr(chats, "PAGE_SIZE", 2)
+    author = Author(studio, monkeypatch)
+    author.action(kind="question", message="确认方案吗？")
+    for n in (4, 6):
+        follow(author, "progress", "现在进度呢", n)
+    with author.sessions.begin() as db:
+        main = db.get(ProductionRun, author.run_id)
+        job = GenerationJob(
+            project_id=main.project_id, created_by=main.created_by, target_type="creation",
+            target_id=uuid.uuid4(), provider="mock", request_type="video", actual_cost=10,
+            status="succeeded",
+        )
+        db.add(job)
+        db.flush()
+        main.status = "failed"
+        original = db.get(ConversationMessage, author.message_id)
+        original.status = "failed"
+        original.progress = [{"status": "failed", "error": {"code": "TECHNICAL_VALIDATION_FAILED"}}]
+        original.context = {
+            **original.context,
+            "production": {**original.context["production"], "status": "failed"},
+            "outputs": [{"type": "video", "duration_ms": 12250, "job_id": str(job.id),
+                         "id": str(uuid.uuid4()), "blob_hash": "private"}],
+        }
+        db.flush()
+        result = chats.send(db, context(db, author.ids), main.conversation_id, Send(
+            mode="test", content="现在好了吗", request_key=uuid.uuid4(),
+        ))
+        author.run_id = uuid.UUID(result["messages"][-1]["context"]["production"]["run_id"])
+        assert main.status == "failed" and author.run_id != main.id
+    author.action(kind="finish", message="已有一条视频。")
+    prompt = kernel.prepare_cloud_prompt(author.packets[-1])
+    item = prompt.view["context"]["history"][-1]
+    assert item["task_update"] == {
+        "status": "failed", "available": {"video": 1}, "duration_ms": 12250,
+        "failed_check": True, "generation_points": "10",
+    }
+    assert "task_update" in prompt.system
+    assert "private" not in str(item) and item["trust"] == "quoted_history"
+    with author.sessions() as db:
+        assert len(db.scalars(select(GenerationJob)).all()) == 1
 
 
 @pytest.mark.parametrize("strategy", ["smart", "continuous"])

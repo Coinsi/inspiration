@@ -1,14 +1,31 @@
 type Turn = {
   role: string;
   context: {
+    progress_for?: string;
     outputs?: { id: string; blob_hash: string }[];
     production?: {
       run_id: string;
+      side_for?: string | null;
       is_current: boolean;
       saved_resources?: { kind: string; id: string; revision?: number }[];
     };
   };
 };
+
+/** Only a receipt or side answer explicitly connected to a producer may
+ * surface its result again. An ordinary new turn ends the association. */
+export function followupSource<T extends Turn>(messages: T[]): T | undefined {
+  const tail = messages[messages.length - 1];
+  if (tail?.role !== "assistant") return;
+  const parent = tail.context.progress_for || tail.context.production?.side_for;
+  if (!parent) return;
+  for (let index = messages.length - 2; index >= 0; index--) {
+    const item = messages[index];
+    const run = item.context.production;
+    if (item.role !== "assistant" || !run || run.side_for || run.is_current === false) continue;
+    if (run.run_id === parent) return item;
+  }
+}
 
 /** Snapshots keep the results visible when approval was requested. On the
  * assembled page, render each delivered version on the last turn that has it.
