@@ -1,0 +1,31 @@
+.studio-modal-layer:has(.assembly-body) { align-items:center; backdrop-filter:blur(7px); }
+.assembly-body { min-height:0; overflow:auto; }
+.assembly { display:flex; flex-direction:column; gap:16px; padding:18px 22px; font-size:13px; }
+.assembly-summary,.assembly-footer { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.assembly-summary>span { font:600 19px/1.5 var(--font-editorial); min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.assembly-summary>strong { font-weight:400; color:hsl(var(--muted)); white-space:nowrap; }
+.assembly ol { max-height:37dvh; overflow:auto; overscroll-behavior:contain; background:hsl(var(--bg)); border-radius:9px; padding:2px 14px; }
+.assembly li { display:grid; grid-template-columns:21px 90px minmax(0,1fr) auto; align-items:center; gap:14px; padding:10px 0; }
+.assembly li+li { border-top:1px solid hsl(var(--border)); }
+.assembly li>span:first-child,.assembly li div span,.assembly del,.assembly-notes { color:hsl(var(--muted)); font-size:12px; }
+.assembly li strong { font-weight:500; }
+.assembly li strong,.assembly li div span { display:block; text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+.assembly li>span { font:13px/1.6 ui-monospace,monospace; }
+.assembly .assembly-art { display:grid; place-items:center; background:hsl(var(--elevated)); aspect-ratio:16/9; border-radius:5px; overflow:hidden; }
+.assembly-controls { display:flex; flex-wrap:wrap; gap:14px; }
+.assembly-controls .study-field { display:flex; flex-direction:column; flex:1 1 190px; min-width:0; gap:6px; }
+.assembly-controls .study-field span { color:hsl(var(--muted)); }
+.assembly-controls .study-field input { min-width:0; height:36px; border-radius:7px; border:1px solid hsl(var(--border)); background:hsl(var(--bg)); padding:0 10px; }
+.assembly-notes { line-height:1.7; }
+.assembly-notes button { text-decoration:underline; }
+.assembly-notes p[role=alert] { color:hsl(var(--danger)); }
+.assembly-footer { padding-top:14px; border-top:1px solid hsl(var(--border)); flex-wrap:wrap; }
+@media(max-width:620px) {
+  .assembly { padding:13px; gap:12px; }
+  .assembly ol { padding:1px 9px; max-height:32dvh; }
+  .assembly li { grid-template-columns:16px 62px minmax(0,1fr) auto; gap:8px; }
+  .assembly del { display:block; }
+  .assembly-controls { gap:10px; }
+  .assembly-footer { position:sticky; bottom:0; background:hsl(var(--card)); padding:10px 0; gap:4px; }
+  .assembly-footer button { padding-inline:10px; flex:auto; min-height:40px; }
+}

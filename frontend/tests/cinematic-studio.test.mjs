@@ -11,6 +11,8 @@ const { outputFiles } = await build({
       'export * from "./components/film/timing";',
       'export * from "./lib/script-review";',
       'export * from "./lib/timeline-return";',
+      'export * from "./lib/cut-review";',
+      'export { edit, undo } from "./lib/timeline-edit";',
     ].join("\n"),
     resolveDir: fileURLToPath(new URL("../src/", import.meta.url)),
   },
@@ -19,6 +21,7 @@ const { outputFiles } = await build({
   write: false,
 });
 const {
+  checkWindow, cutFrame, highlights, fitsClip, replaceInstance, edit, undo,
   films, shotAt, duration, initialDurations, split, merge, retime, boundary, frameTimes,
   suggestedDurations, reviewScript, lengthOf, rememberPosition, readPosition,
 } = await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].text).toString("base64"));
@@ -133,4 +136,34 @@ test("timeline return requires the same tab entry, project, revision and valid t
     if (restore) Object.defineProperty(globalThis, "sessionStorage", restore);
     else delete globalThis.sessionStorage;
   }
+});
+
+test("comparison checks 24fps including the start of two-frame flashes", () => {
+  const times = checkWindow(3000, 0);
+  assert.equal(times.length, 72);
+  const flash = times.map(at => ({ at, delta: at === 1250 ? .397 : at === 1208 ? .395 : .005 }));
+  assert.deepEqual(highlights(flash), [{ at: 1208, delta: .395 }]);
+  assert.equal(cutFrame(1208, 3000, -1), 1167);
+  assert.equal(cutFrame(1208, 3000, 1), 1250);
+  assert.equal(cutFrame(0, 3000, -1), 0);
+  assert.equal(cutFrame(2999, 3000, 1), 2999);
+  const tail = checkWindow(28000, 27000);
+  assert.equal(tail.length, 240);
+  assert.ok(tail.every(at => at >= 18000 && at < 28000));
+});
+
+test("replacing a single instance preserves timing, transitions and the other use of the same shot", () => {
+  const common = { duration_ms: 3000, shot_id: "one", generation_id: "a", in_point_ms: 200 };
+  const second = { ...common, id: "two", gap_before_ms: 115, transition: { type: "wipe", duration_ms: 260 } };
+  const initial = { items: [{ ...common, id: "one" }, second, { ...common, id: "three" }], visuals: [], audio: [], subtitles: [] };
+  assert.ok(!fitsClip(second, 3199));
+  assert.ok(fitsClip(second, 3200));
+  assert.equal(replaceInstance(initial, 0, second, "b"), initial);
+  const next = replaceInstance(initial, 1, second, "b");
+  assert.deepEqual(next.items[1], { ...second, generation_id: "b" });
+  assert.equal(next.items[0], initial.items[0]);
+  assert.equal(next.items[2], initial.items[2]);
+  assert.equal(next.audio, initial.audio);
+  assert.equal(replaceInstance(next, 1, second, "c"), next);
+  assert.equal(undo(edit({ past: [], present: initial, future: [] }, next)).present, initial);
 });

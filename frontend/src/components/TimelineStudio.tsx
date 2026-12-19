@@ -10,7 +10,7 @@ import { TimelineWorks } from "./WorkEditing";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { ObjectPicker } from "@/components/ObjectPicker";
 import { shotChoices, shotName } from "@/lib/shotLabels";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   edit,
   withInstanceIds,
@@ -26,10 +26,12 @@ import {
 } from "@/lib/timeline-edit";
 import { timelineSources } from "@/lib/timeline-sources";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { replaceInstance } from "@/lib/cut-review";
+import type { ComparisonTarget } from "./film/CutComparison";
 import { readPosition, rememberPosition } from "@/lib/timeline-return";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
-  ArrowLeft, ArrowDown, ArrowUp, Download, Film, PanelRight, Plus,
+  ArrowLeft, ArrowDown, ArrowUp, Columns2, Download, Film, PanelRight, Plus,
   Redo2, Save, Trash2, Undo2, X, Scissors, MessagesSquare, Check, CloudUpload, MoveHorizontal, Space,
 } from "lucide-react";
 import {
@@ -62,6 +64,8 @@ import {
   TimelineTracks,
   TimelineSavedHistory,
 } from "@/components/TimelineTracks";
+
+const CutComparison = lazy(() => import("./film/CutComparison"));
 
 export function TimelineStudio({
   projectId,
@@ -240,6 +244,7 @@ function TimelineDraft({
   });
   const [preview, setPreview] = useState("");
   const [clipPreview, setClipPreview] = useState<number | null>(null);
+  const [comparison, setComparison] = useState<ComparisonTarget>();
   const [panel, setPanel] = useState<
     "clips" | "visuals" | "tracks" | "history"
   >("clips");
@@ -269,6 +274,16 @@ function TimelineDraft({
     setPropertiesOpen(true);
   };
   const activeClip = Math.min(clipPreview ?? 0, Math.max(0, clips.length - 1));
+  const take = clips[activeClip];
+  const currentTake = take?.generation_id || shots.find(s => s.id === take?.shot_id)?.selected_generation_id;
+  function openComparison() {
+    if (!take?.shot_id || !currentTake) return;
+    const { start, end } = clipSpans(content)[activeClip];
+    const offset = compositionTime >= start && compositionTime < end ? Math.round(compositionTime - start) : 0;
+    // A source-only preview has its own native video controls.
+    workspaceRef.current?.querySelectorAll("video,audio").forEach(media => (media as HTMLMediaElement).pause());
+    setComparison({ index: activeClip, clip: take, source: currentTake, offset, start });
+  }
   const restored = useRef(false);
   useEffect(() => {
     if (!ready || restored.current || revision !== initial.revision) return;
@@ -400,6 +415,8 @@ function TimelineDraft({
     renderJob.data?.status || "",
   );
   const total = timelineDuration(clips) / 1000;
+  const unresolved = clips.filter(c => c.shot_id && !c.generation_id &&
+    !shots.find(s => s.id === c.shot_id)?.selected_generation_id).length;
   const sourceRangeInvalid = [
     ...content.items,
     ...content.audio,
@@ -627,6 +644,7 @@ function TimelineDraft({
       className={`timeline-draft editing-workspace ${hasContent ? "has-content" : "is-empty"} ${clips.length ? "has-clips" : ""} ${propertiesOpen ? "has-properties" : ""} ${exportOpen ? "is-exporting" : ""}`}
       tabIndex={-1}
       onKeyDown={(e) => {
+        if (comparison) return;
         const target = e.target as HTMLElement;
         if (!(e.ctrlKey || e.metaKey) || e.altKey) {
           if (
@@ -1099,9 +1117,12 @@ function TimelineDraft({
           <p className="text-xs leading-5 text-muted-foreground">
             {uiText("editing:mp424FpsTransitionsOverlapClipsStillImagesHold")}
           </p>
+          {!!unresolved && <p role="status" className="text-sm text-danger">
+            {uiText("cinema:packUnfilled", { count: unresolved })}
+          </p>}
           <Button
             className="w-full"
-            disabled={!clips.length || invalid || pending || renderRunning}
+            disabled={!clips.length || invalid || pending || renderRunning || !!unresolved}
             onClick={() => render.mutate()}
           >
             {render.isPending || renderRunning
@@ -1502,7 +1523,7 @@ function TimelineDraft({
                 selected={selectedVisual}
                 mute={mute}
                 subtitleMode={subtitleMode}
-                disabled={invalid || pending}
+                disabled={invalid || pending || !!comparison}
               />
             ) : (clipPreview !== null || !result) && clips.length > 0 ? (
               <ClipPreview
@@ -1611,7 +1632,7 @@ function TimelineDraft({
             <Button
               size="sm"
               variant="outline"
-              disabled={!clips.length || invalid || pending}
+              disabled={!clips.length || invalid || pending || !!unresolved}
               onClick={() => render.mutate()}
             >
               {uiText("editing:exportCurrentEditAgain")}
@@ -1625,7 +1646,7 @@ function TimelineDraft({
           <Button
             size="sm"
             variant="outline"
-            disabled={pending || invalid || !clips.length}
+            disabled={pending || invalid || !clips.length || !!unresolved}
             onClick={() => render.mutate()}
           >
             {uiText("editing:retryExport")}
@@ -1678,6 +1699,11 @@ function TimelineDraft({
               }
             >{uiText("editing:closeTheGaps")}</button>
           )}
+          {take?.shot_id && currentTake && <Button
+            size="sm" variant="ghost" className="cut-compare-trigger" disabled={invalid || pending || draft.conflict}
+            onClick={openComparison}>
+            <Columns2 size={15} />{uiText("cinema:compareButton")}
+          </Button>}
           <Button
             className="cut-discuss"
             size="sm"
@@ -1690,6 +1716,26 @@ function TimelineDraft({
           </Button>
         </div>
       )}
+      {comparison && <Suspense fallback={<div role="status" className="film-loading">{uiText("cinema:loading")}</div>}>
+        <CutComparison project={projectId} target={comparison}
+          disabled={!!draft.conflict || invalid || pending || currentTake !== comparison.source}
+          close={() => setComparison(undefined)}
+          replace={(id, offset) => {
+            const { index, clip, start } = comparison;
+            const next = replaceInstance(content, index, clip, id);
+            if (next === content || currentTake !== comparison.source) {
+              toast.push(uiText("cinema:cutMismatch"), "error");
+              return;
+            }
+            setHistory(h => edit(h, replaceInstance(h.present, index, clip, id)));
+            setClipPreview(index);
+            setTrackFocus("items");
+            setComposition(true);
+            setCompositionTime(start + offset);
+            setComparison(undefined);
+            toast.push(uiText("cinema:cutSwapped", { n: index + 1 }), "success");
+          }} />
+      </Suspense>}
       {hasContent && (
         <TimelineOverview
           projectId={projectId}

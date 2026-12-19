@@ -2,7 +2,7 @@ import { suggestedDurations, tenth } from "./timing";
 
 // Decode a local file offscreen. Keep the visible player's playhead intact and
 // release the decoder on completion, cancellation and media errors alike.
-async function decode<T>(url: string, signal: AbortSignal, work: (at: (time: number) => Promise<HTMLVideoElement>) => Promise<T>) {
+export async function decode<T>(url: string, signal: AbortSignal, work: (at: (time: number) => Promise<HTMLVideoElement>) => Promise<T>) {
   const video = document.createElement("video");
   video.muted = true;
   video.playsInline = true;

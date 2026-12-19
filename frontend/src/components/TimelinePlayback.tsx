@@ -18,6 +18,27 @@ type MediaProps = {
   audioContext: AudioContext | null;
   status: (id: string, ready: boolean, error?: string) => void;
 };
+function Placeholder({ mediaKey, status, shot, index }: {
+  mediaKey: string; status: MediaProps["status"]; shot?: Shot; index: number;
+}) {
+  const { t } = useI18n();
+  useEffect(() => {
+    status(mediaKey, true);
+    return () => status(mediaKey, false);
+  }, [mediaKey, status]);
+  return <div className="timeline-slate" style={{
+    position: "absolute", inset: 0, display: "grid", alignContent: "center", justifyItems: "center", gap: 9,
+    color: "#f9f3e6", background: "radial-gradient(ellipse at center, #364049, #14191f)", textAlign: "center",
+    padding: "4%", overflow: "hidden",
+  }}>
+    <span className="text-xs tracking-widest" style={{ color: "#e3caa0" }}>{t("cinema:packHold")} · {String(index + 1).padStart(2, "0")}</span>
+    <strong className="line-clamp-2 text-lg" style={{ fontFamily: "var(--font-editorial)" }}>
+      {shot?.title || t("cinema:localShot", { n: index + 1 })}
+    </strong>
+    {shot?.description && <p className="line-clamp-2 text-xs">{shot.description}</p>}
+  </div>;
+}
+
 function PlaybackMedia({
   projectId,
   generationId,
@@ -351,6 +372,8 @@ export const TimelinePlayback = forwardRef<PlaybackControls, PlaybackProps>(func
                 clipPath = `inset(0 0 0 ${(1 - p) * 100}%)`;
               else if (incoming) opacity = p;
             }
+            const shot = shots.find(v => v.id === s.clip.shot_id);
+            const generation = s.clip.generation_id || shot?.selected_generation_id;
             const gain =
               transition.active.length === 2 ? (incoming ? p : 1 - p) : 1;
             return (
@@ -359,21 +382,18 @@ export const TimelinePlayback = forwardRef<PlaybackControls, PlaybackProps>(func
                 data-preview-base={s.index}
                 style={{ position: "absolute", inset: 0, opacity, clipPath }}
               >
-                <PlaybackMedia
+                {!generation && s.clip.shot_id ? (
+                  <Placeholder mediaKey={`base-${s.index}`} status={status} shot={shot} index={s.index} />
+                ) : <PlaybackMedia
                   projectId={projectId}
-                  generationId={
-                    s.clip.generation_id ||
-                    shots.find((v) => v.id === s.clip.shot_id)
-                      ?.selected_generation_id ||
-                    ""
-                  }
+                  generationId={generation || ""}
                   mediaKey={`base-${s.index}`}
                   time={s.clip.in_point_ms + now - s.start}
                   playing={playing && allReady}
                   gain={mute ? 0 : gain}
                   audioContext={context}
                   status={status}
-                />
+                />}
               </div>
             );
           })}

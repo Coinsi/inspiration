@@ -84,8 +84,35 @@ try {
   await page.locator('.screening-strip button:nth-child(2)[aria-current="true"]').waitFor();
   await checkScreen("previs");
   assert.deepEqual(writes.map(url => url.split("/").pop()), ["login", "studies"]);
+  await button("分镜提案").click();
+  await page.locator(".proof-sheet").waitFor();
+  await page.waitForFunction(() => document.querySelectorAll(".proof-picture img").length === 2 &&
+    !document.querySelector(".proof-blank"));
+  assert.ok(!(await page.locator(".proof-pages").innerText()).includes(direction));
+  await checkScreen("proposal");
+  const pdf = await page.pdf({
+    preferCSSPageSize: true, printBackground: true,
+    ...(ARTIFACT_DIR ? { path: ARTIFACT_DIR + "/proposal.pdf" } : {}),
+  });
+  assert.equal(pdf.subarray(0, 4).toString(), "%PDF");
+  await button("返回预演").click();
+  await button("送入剪辑").click();
+  await page.locator(".assembly li").first().waitFor();
+  assert.equal(await page.locator(".assembly li").count(), 2);
+  await checkScreen("assembly");
+  const handoff = page.waitForResponse(r => r.url().endsWith("/timelines/storyboard"));
+  await button("创建并打开剪辑").click();
+  const created = await handoff;
+  assert.equal(created.status(), 200, await created.text());
+  const result = await created.json();
+  assert.equal(result.revision, 1);
+  await page.waitForURL("**/cuts?timeline=" + result.id);
+  await page.locator("[data-preview-base] img").first().waitFor();
+  assert.equal(await page.locator(".editing-media-list button").count(), 2);
+  await checkScreen("first-cut");
+  assert.deepEqual(writes.map(url => url.split("/").pop()), ["login", "studies", "storyboard"]);
   assert.deepEqual(errors, []);
-  console.log("Film timing, local stills, login, project copy and mobile screening passed");
+  console.log("Film timing, local stills, login, project copy, screening, proposal and first cut passed");
 } finally {
   await browser.close();
 }

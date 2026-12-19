@@ -1,7 +1,7 @@
 """timeline 路由(对照 04 §3.8 / §3.7 基线)。"""
 
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Query, UploadFile
 from fastapi.responses import Response
@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
-from app.modules.timeline import schemas, service
+from app.modules.timeline import schemas, service, storyboard
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["timeline"])
 EDIT = require_action("timeline.edit")
@@ -67,6 +67,15 @@ def create_timeline(
     db: Session = Depends(get_db, scope="function"),
 ):
     return service.create_timeline(db, ctx, data)
+
+
+@router.post("/timelines/storyboard")
+def assemble_storyboard(
+    data: storyboard.StoryboardEdit,
+    ctx: Annotated[ProjectContext, Depends(EDIT)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
+):
+    return storyboard.assemble(db, ctx, data)
 
 
 @router.get("/timelines", response_model=list[schemas.TimelineOut])

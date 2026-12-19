@@ -1,9 +1,10 @@
-import { Captions, CaptionsOff, Clapperboard, ImageOff, Pause, Play, Volume2, VolumeX } from "lucide-react";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { FileText, Film, Captions, CaptionsOff, Clapperboard, ImageOff, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { Suspense, lazy, memo, useEffect, useMemo, useRef, useState } from "react";
 import { MediaImage } from "@/components/MediaImage";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { blobUrl, type Shot } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import { shotName } from "@/lib/shotLabels";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
@@ -12,8 +13,13 @@ import { usePlayhead } from "./usePlayhead";
 import { Transport } from "./Transport";
 import "./screening.css";
 
-type Playable = Shot & { selected_media: { blob_hash: string; type: "image" | "video" } | null };
+const Proposal = lazy(() => import("./Proposal"));
+const SceneAssembly = lazy(() => import("./SceneAssembly"));
+
+type Playable = Shot & { cast?: { name: string; removed: boolean }[]; selected_media: { blob_hash: string; type: "image" | "video" } | null };
 type Cue = { shot: Playable; seconds: number; start: number };
+
+export type PackageProps = { project: string; title: string; cues: Cue[]; back: () => void };
 
 function useCues(shots: Playable[]) {
   return useMemo(() => {
@@ -98,6 +104,9 @@ export function SceneScreening({ projectId, title, shots, start, onClose, onRevi
   projectId: string; title: string; shots: Playable[]; start?: string; onClose: () => void; onReview: (id: string) => void;
 }) {
   const { t, lang } = useI18n();
+  const { me } = useAuth();
+  const editable = me?.memberships.some(m => m.project_id === projectId && ["admin", "director"].includes(m.role));
+  const [panel, setPanel] = useState<"edit" | "proposal">();
   const { total, cues, missing, untimed } = useCues(shots);
   const { position, playing, seek, setPlaying } = usePlayhead(total);
   const [muted, setMuted] = useState(true);
@@ -119,6 +128,12 @@ export function SceneScreening({ projectId, title, shots, start, onClose, onRevi
   // Keep the sequence mounted for keyboard navigation even when the active
   // picture changes. Don't hijack native range or dialog-control keys.
   if (!cues[index]) return null;
+  if (panel) {
+    const Panel = panel === "proposal" ? Proposal : SceneAssembly;
+    return <Suspense fallback={<div className="film-loading" role="status">{t("cinema:loading")}</div>}>
+      <Panel project={projectId} title={title || t("cinema:paperNoname")} cues={cues} back={() => setPanel(undefined)} />
+    </Suspense>;
+  }
   const { shot, start: from, seconds } = cues[index];
   const action = t(playing ? "cinema:pause" : "cinema:play");
   const note = String(shot.storyboard?.dialogue || (shot.selected_media ? shot.description : "") || "");
@@ -162,8 +177,16 @@ export function SceneScreening({ projectId, title, shots, start, onClose, onRevi
         <Button size="sm" variant="outline" onClick={() => onReview(shot.id)}>{t("cinema:reviewShot")}</Button>
       </div>
       <Frames project={projectId} cues={cues} index={index} jump={jump} />
-      <p>{[t("cinema:timed"), missing ? t("cinema:silentFrames", { count: missing }) : "",
-        untimed ? t("cinema:noTime", { count: untimed }) : ""].filter(Boolean).join(" · ")}</p>
+      <div className="screening-actions">
+        <p>{[t("cinema:timed"), missing ? t("cinema:silentFrames", { count: missing }) : "",
+          untimed ? t("cinema:noTime", { count: untimed }) : ""].filter(Boolean).join(" · ")}</p>
+        <Button size="sm" variant="outline" onClick={() => { setPlaying(false); setPanel("proposal"); }}>
+          <FileText size={15} />{t("cinema:paperButton")}
+        </Button>
+        {editable && <Button size="sm" onClick={() => { setPlaying(false); setPanel("edit"); }}>
+          <Film size={15} />{t("cinema:packEdit")}
+        </Button>}
+      </div>
     </div>
   </Modal>;
 }
