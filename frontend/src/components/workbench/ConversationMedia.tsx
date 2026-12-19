@@ -23,6 +23,7 @@ import {
   Scissors,
 } from "lucide-react";
 import { blobUrl, type ProviderConfig } from "@/lib/api";
+import { inputSummary, type InputCounts } from "./input-summary";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { MediaImage } from "@/components/MediaImage";
 import { MediaAudio } from "@/components/MediaAudio";
@@ -42,6 +43,7 @@ import "./conversation-media-result.css";
 export type CreationMode = "text" | "image" | "video" | "audio";
 export type MediaOutput = {
   id: string;
+  input_counts?: InputCounts;
   job_id?: string;
   type: "image" | "video" | "audio";
   blob_hash: string;
@@ -496,6 +498,9 @@ export function ConversationMediaCard({
         />
       )}
       {!audio && title && <bdi className="conversation-result-title" title={title}>{title}</bdi>}
+      {video && output.input_counts && <div className="conversation-input-note">
+        {inputSummary(output.input_counts)}
+      </div>}
       <figcaption className="conversation-media-actions">
         {video && output.clip_timing ? (
           <span className="conversation-clip-timing" title={resultLabel}>

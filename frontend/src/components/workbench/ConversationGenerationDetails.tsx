@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api, blobUrl, type GenJob } from "@/lib/api";
 import { ACTIVE_JOBS } from "@/lib/task-center";
 import { MediaImage } from "@/components/MediaImage";
+import { inputCounts, inputSummary } from "./input-summary";
 import { MediaPrompt } from "@/components/MediaPrompt";
 import { ArrowUpRight, AudioLines, Play } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -35,6 +36,7 @@ export function ConversationGenerationDetails({ projectId, jobId, brief, outputs
     || data?.provider;
   const credit = data?.credit_reservation;
   const refs = Array.isArray(snapshot?.references) ? snapshot.references.filter(ref => typeof ref?.blob_hash === "string") : [];
+  const inputs = Array.isArray(snapshot?.references) ? inputCounts(snapshot.references) : undefined;
   const date = data?.created_at && Number.isFinite(Date.parse(data.created_at)) ?
     new Intl.DateTimeFormat(lang, { dateStyle:"medium", timeStyle:"short" }).format(new Date(data.created_at)) : "";
   return <div className="generation-record">
@@ -52,6 +54,10 @@ export function ConversationGenerationDetails({ projectId, jobId, brief, outputs
       </div>}
       <dl>
         {model && <div><dt>{uiText("workbench:result.model")}</dt><dd>{model}</dd></div>}
+        {data?.request_type === "video" && <div>
+          <dt>{uiText("workbench:inputs.method")}</dt>
+          <dd>{inputSummary(inputs) || uiText("workbench:inputs.unknown")}</dd>
+        </div>}
         {!!settings.length && <div><dt>{uiText("workbench:result.options")}</dt><dd>{settings.join(" · ")}</dd></div>}
         {credit && <div><dt>{uiText("workbench:result.usage")}</dt><dd>{({ settled: uiText("workbench:settled"), released: uiText("workbench:returned"), reserved: uiText("workbench:reserved") })[credit.status]}{uiText("workbench:pointsPoints", { points: credit.points })}</dd></div>}
         {date && <div><dt>{uiText("workbench:result.created")}</dt><dd>{date}</dd></div>}
@@ -64,7 +70,7 @@ export function ConversationGenerationDetails({ projectId, jobId, brief, outputs
         <figure key={index}>
           {ref.kind !== "audio" ? <MediaImage src={blobUrl(projectId, ref.blob_hash, "thumbnail")} alt="" /> : <AudioLines size={16}/>}
           <figcaption>{ref.role === "first_frame" ? uiText("workbench:firstFrame") : ref.role === "last_frame" ? uiText("workbench:lastFrame") : uiText("workbench:referenceValueValue2", { value: ref.kind === "audio" ? uiText("common:audio") : ref.kind === "video" ? uiText("gen.video") : uiText("workbench:image2"), value2: index + 1 })}</figcaption>
-        </figure>)}</div> : !!brief?.references?.length && <p>{uiText("workbench:referenceMaterialsLengthItems", { length: brief.references.length })}</p>}
+        </figure>)}</div> : !jobId && !!brief?.references?.length && <p>{uiText("workbench:referenceMaterialsLengthItems", { length: brief.references.length })}</p>}
     {taskHref && <Link className="generation-task-link" to={taskHref}>{uiText("workbench:viewGeneratedTask")}<ArrowUpRight size={14}/></Link>}
   </div>;
 }

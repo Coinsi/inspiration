@@ -23,7 +23,7 @@ def pins(provider, snapshot):
 
 def collect(target):
     def record(data, request, model, skills):
-        target.append(pins(data.provider, {
+        snapshot = {
             **model,
             "work_id": str(data.work_id) if data.work_id else None,
             "request_type": request.request_type,
@@ -37,7 +37,8 @@ def collect(target):
                 for r in request.references
             ],
             "reference_sources": [r.model_dump(mode="json") for r in data.references],
-        }))
+        }
+        target.append((pins(data.provider, snapshot), snapshot["references"]))
 
     return record
 
@@ -67,7 +68,7 @@ def recheck(db, ctx, run, task, plan):
         return current
     # A re-quote keeps the same checked storyboard and unmodified plan.
     previous = task.state.get("pending_plan_estimate") or {}
-    for key in ("shot_seconds", "shot_names", "assembly"):
+    for key in ("shot_seconds", "shot_names", "assembly", "input_review"):
         if previous.get(key):
             estimate[key] = previous[key]
     changes = [key for key, value in fresh.items() if value != before.get(key)]

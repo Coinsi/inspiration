@@ -16,7 +16,7 @@ const tail = Array.from({length:12}, (_,i)=>[
   answer(i*2+4,"查询时还在等待审批，尚未提交给视频模型。"),
 ]).flat();
 const output = {type:"video", id:"clip", job_id:"job", blob_hash:"video", width:1344, height:768, duration_ms:12250};
-function original(status,revision) {
+function original(status,revision,counts) {
   const failed = status === "failed";
   const hasFile = failed || status === "succeeded";
   const progress = [{id:"step",tool:"media.generate",message:"生成视频",
@@ -28,17 +28,22 @@ function original(status,revision) {
       model_provider:"text", auto_memory:true,use_history:false,use_memory:true},
       media_progress:{kind:"video",phase:hasFile? (failed?"failed":"completed"):"generating",
         title:hasFile?"已返回":"正在生成视频",message:"",started_at:now,updated_at:now,
-        completed_outputs:hasFile?1:0,job_id:"job",task_id:"step"},
-      outputs:hasFile?[output]:[]},progress};
+        completed_outputs:hasFile?1:0,job_id:"job",task_id:"step",input_counts:counts},
+      outputs:hasFile?[{...output,input_counts:counts}]:[]},progress};
 }
 try {
-  for (const [width,height,terminal] of [[1300,800,"failed"],[390,844,"failed"],[360,780,"succeeded"]]) {
+  for (const [width,height,terminal,counts,label,refs] of [
+    [1300,800,"failed",{},"纯文字生成",[]],
+    [390,844,"failed",{},"纯文字生成",[]],
+    [360,780,"succeeded",{first_frame:1},"首帧",[{kind:"image",role:"first_frame",blob_hash:"drawing"}]],
+    [375,812,"succeeded",undefined,"未记录参考素材，无法核实",undefined],
+  ]) {
     const page = await browser.newPage({viewport:{width,height}});
     page.setDefaultTimeout(10000);
     const errors = [], writes = [], jobReads = [];
     page.on("pageerror", e=>errors.push(e.message));
     const chat = {id:"chat",title:"制作视频",archived:false,updated_at:now,has_older:false,
-      messages:[user(1,"按刚才的要求生成视频"),original("running",2),...tail]};
+      messages:[user(1,"按刚才的要求生成视频"),original("running",2,counts),...tail]};
     let finish;
     const delta = new Promise(resolve=>{ finish=resolve; });
     await page.route("**/api/v1/**",async route=>{
@@ -65,7 +70,7 @@ try {
       if (path==="/jobs/job") {
         jobReads.push(path);
         return ok({id:"job",status:"succeeded",request_type:"video",created_at:now,
-          input_snapshot:{provider_params:{duration:12}},routing_state:{model_name:"MiniMax-H3"},
+        input_snapshot:{provider_params:{duration:12},references:refs},routing_state:{model_name:"MiniMax-H3"},
           credit_reservation:{status:"settled",points:"10"}});
       }
       if (path.includes("/blobs/")) return route.fulfill({contentType:"image/svg+xml",
@@ -76,11 +81,13 @@ try {
     await page.goto(url);
     const status=page.locator(".continuity-result");
     await status.getByText("正在生成视频",{exact:false}).waitFor();
+    if (counts) assert.ok((await status.innerText()).includes(label));
+    else assert.doesNotMatch(await status.innerText(), /纯文字生成/);
     const composer = page.locator(".conversation-compose textarea").last();
     await composer.fill("现在好了吗");
     if (width<400) await page.evaluate(()=>{document.documentElement.className="dark";});
     await page.screenshot({path:resolve(out,"active-"+width+".png")});
-    finish(original(terminal,3));
+    finish(original(terminal,3,counts));
     await status.getByText("视频已生成",{exact:false}).waitFor();
     assert.equal((await status.innerText()).includes("未通过检查"), terminal==="failed");
     assert.equal(await page.locator(".continuity-bar").count(),0);
@@ -94,6 +101,8 @@ try {
     await status.getByRole("button",{name:"生成详情"}).click();
     const details = page.getByRole("dialog");
     await details.getByText(/已结算\s*10\s*积分/).waitFor();
+    await details.locator("dd").filter({hasText:label}).waitFor();
+    if (refs?.length) await details.locator("figcaption").filter({hasText:"首帧"}).waitFor();
     assert.equal(jobReads.length,1);
     assert.equal(await details.getByRole("button",{name:"停止",exact:true}).count(),0);
     await page.keyboard.press("Escape");
@@ -101,6 +110,8 @@ try {
     await button.click();
     const player=page.locator("#conversation-message-a2 .conversation-media-results");
     await player.waitFor();
+    if (counts) assert.ok((await player.innerText()).includes(label));
+    else assert.doesNotMatch(await player.innerText(), /纯文字生成/);
     assert.equal(await page.locator(".conversation-media-results").count(),1);
     assert.ok(await player.evaluate(el=>{const rect=el.getBoundingClientRect(), list=document.querySelector(".conversation-messages").getBoundingClientRect();return rect.top>=list.top-1 && rect.top<list.bottom-50;}));
     assert.equal(await composer.inputValue(),"现在好了吗");

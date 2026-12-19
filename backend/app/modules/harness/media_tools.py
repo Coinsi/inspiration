@@ -121,8 +121,9 @@ def estimate_batch(db, ctx, items, *, pin=False):
     )
     estimates = [_estimate_result(args, cost) for (_, args), cost in zip(items, costs, strict=True)]
     if pin:
-        for estimate, binding in zip(estimates, captured, strict=True):
+        for estimate, (binding, inputs) in zip(estimates, captured, strict=True):
             estimate["approval"] = binding
+            estimate["media_inputs"] = inputs
     return estimates
 
 
@@ -184,18 +185,40 @@ def _execution(db, ctx, context):
     return run, task, request_key, grant
 
 
-def reservation_costs(db, run, ledger):
+def input_counts(references):
+    """A known empty list means text only. Legacy missing snapshots are unknown."""
+    if not isinstance(references, list):
+        return None
+    counts = {}
+    for ref in references:
+        if not isinstance(ref, dict) or ref.get("kind") not in {"image", "video", "audio"}:
+            return None
+        kind = ref["role"] if ref.get("role") in ("first_frame", "last_frame") else ref["kind"]
+        counts[kind] = counts.get(kind, 0) + 1
+    return counts
+
+
+def reservation_costs(db, run, ledger, *, receipts=None):
     ids = {uuid.UUID(entry["job_id"]) for entry in ledger.values()}
     if not ids:
         return {}
-    return {
-        str(key): cost
-        for key, cost in db.execute(
-            select(GenerationJob.id, GenerationJob.actual_cost).where(
-                GenerationJob.project_id == run.project_id, GenerationJob.id.in_(ids)
-            )
-        )
-    }
+    query = select(GenerationJob.id, GenerationJob.actual_cost).where(
+        GenerationJob.project_id == run.project_id, GenerationJob.id.in_(ids)
+    )
+    if receipts is not None:
+        query = query.add_columns(
+            GenerationJob.created_by, GenerationJob.request_type, GenerationJob.status,
+            GenerationJob.input_snapshot["references"].label("refs"),
+        ).order_by(GenerationJob.created_at, GenerationJob.id)
+    costs = {}
+    for row in db.execute(query):
+        costs[str(row.id)] = row.actual_cost
+        if receipts is not None and row.created_by == run.created_by:
+            receipts.append({
+                "type": row.request_type, "status": row.status,
+                "references": input_counts(row.refs),
+            })
+    return costs
 
 
 def reserve_run_budget(db, run, request_key, estimated_points, job, *, limit=None):

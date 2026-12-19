@@ -111,19 +111,26 @@ def context_references(items):
 
 def merge_run_inputs(db, ctx, run, history):
     """A steering turn can introduce files without losing the earlier fixed inputs."""
+    from app.modules.harness.chat_inputs import remember, selected_generations
     from app.modules.harness.context import resolve_references
 
+    if "chat_image_focus" not in run.context:
+        remember(run)
     current = history.get("current_attachments", [])
     resolved = resolve_references(db, ctx, context_references(current)) if current else []
     refs = [item["reference"] for item in resolved]
     seen = {(r["kind"], str(r["id"])) for r in refs}
+    selected = selected_generations(run.context) if not current else set()
     # Accepted tasks keep their own pinned contracts; historical chat media
     # should not exhaust the mandatory media budget on every steering turn.
-    refs.extend(
-        {**r, "required": r.get("required", False) if r["kind"] == "document" else False}
-        for r in run.context.get("references", [])
-        if (r["kind"], str(r["id"])) not in seen
-    )
+    for ref in run.context.get("references", []):
+        if (ref["kind"], str(ref["id"])) in seen:
+            continue
+        keep = ref["kind"] == "document" or (
+            ref["kind"] == "generation"
+            and (str(ref["id"]), ref.get("expected_blob_hash")) in selected
+        )
+        refs.append({**ref, "required": keep and ref.get("required", False)})
     omitted = [{"id": r["id"], "reason": "conversation_reference_window"} for r in refs[64:]]
     run.context = {
         **run.context,
@@ -134,3 +141,5 @@ def merge_run_inputs(db, ctx, run, history):
             *omitted,
         ][-128:],
     }
+    if current:
+        remember(run)

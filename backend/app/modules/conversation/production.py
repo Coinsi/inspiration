@@ -404,7 +404,9 @@ def start(db, ctx, conversation, message, data, history):
         # A review is bound to the files that were present at proposal time.
         # An empty approval message must not erase them before validation, and
         # its own new inputs may not retroactively authorize the proposal.
-        reviewing = guidance.action in {"approve_tool", "reject_tool", "revise_cut"}
+        reviewing = guidance.action in {
+            "approve_tool", "reject_tool", "revise_cut", "restore_image", "approve_plan"
+        }
         if not reviewing:
             merge_run_inputs(db, ctx, run, history)
         db.flush()
@@ -455,6 +457,8 @@ def start(db, ctx, conversation, message, data, history):
                     message=data.content,
                     budget_points=getattr(guidance, "budget_points", None),
                     assembly=getattr(guidance, "assembly", None),
+                    accept_input_change=getattr(guidance, "accept_input_change", False),
+                    restore_role=getattr(guidance, "restore_role", None),
                     cut=getattr(guidance, "cut", None),
                     review_id=getattr(guidance, "review_id", None),
                     limits=getattr(guidance, "limits", {}),
@@ -592,6 +596,10 @@ def start(db, ctx, conversation, message, data, history):
             }
             from app.modules.harness import research
 
+            if not side and (not data.media or contextual_media):
+                from app.modules.harness.chat_inputs import remember
+
+                remember(run)
             if not (data.media or data.skills or side):
                 from app.modules.creative.queries import skill_versions
 
@@ -702,7 +710,7 @@ def _projection_jobs(db, run, rows):
 
 def _outputs(db, run, receipt_ids, owned):
     from app.modules.generation.jobs import available_targets
-    from app.modules.harness.media_tools import output_records
+    from app.modules.harness.media_tools import input_counts, output_records
 
     jobs = [
         owned[ident]
@@ -719,6 +727,7 @@ def _outputs(db, run, receipt_ids, owned):
     for ident in ids:
         outputs = records.get(ident, [])
         if all(o["record_ready"] for o in outputs):
+            counts = input_counts(getattr(owned[ident], "input_references", None))
             result.extend(
                 {
                     "id": o["id"],
@@ -727,6 +736,7 @@ def _outputs(db, run, receipt_ids, owned):
                     "thumbnail_hash": o["thumbnail_hash"],
                     **o["metadata"],
                     "job_id": str(ident),
+                    **({"input_counts": counts} if counts is not None else {}),
                 }
                 for o in outputs
             )
@@ -735,6 +745,7 @@ def _outputs(db, run, receipt_ids, owned):
 
 def _media_progress(run, rows, outputs, task_jobs, jobs):
     from app.modules.conversation.media_progress import localized_progress, project
+    from app.modules.harness.media_tools import input_counts
 
     counts = Counter(o["job_id"] for o in outputs)
     # A coordinator can read a child's receipt again in a different order.
@@ -764,12 +775,14 @@ def _media_progress(run, rows, outputs, task_jobs, jobs):
             if owners[ident][1] != task.id:
                 continue
             job = jobs[ident]
-            candidates.append(
-                project(
-                    job.request_type, job=job, task=task, run=run,
-                    completed_outputs=counts[str(ident)], localize=False,
-                )
+            candidate = project(
+                job.request_type, job=job, task=task, run=run,
+                completed_outputs=counts[str(ident)], localize=False,
             )
+            inputs = input_counts(getattr(job, "input_references", None))
+            if candidate and inputs is not None:
+                candidate["input_counts"] = inputs
+            candidates.append(candidate)
         if not owned and task.specification.get("tool") == "media.generate":
             candidates.append(
                 project(
@@ -1237,6 +1250,13 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
                 "approved_media_count", (run.context.get("automation") or {}).get("used", 0)
             ),
             "side_for": run.context.get("side_for"),
+            **({
+                "followup_route": next(
+                    (t.result["route"] for t in rows if t.result.get("route")), "answer"
+                ),
+                "main_revision": run.context.get("main_revision"),
+                "main_event": run.context.get("main_event"),
+            } if run.context.get("can_route") and run.status == "succeeded" else {}),
             "direct_request": bool(run.context.get("direct_request")),
             **({"library_draft": roots[0]["library_draft"]}
                if run.status == "succeeded" and len(roots) == 1

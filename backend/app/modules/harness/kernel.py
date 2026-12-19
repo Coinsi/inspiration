@@ -141,6 +141,7 @@ media.export_timeline 固定该修订版导出 MP4。等待任务校验并核对
 用户要求跨对话记住信息时，
 用 memory.propose 提议保存，不得自动保存、向项目写入私人内容或声称未获确认的偏好已经生效。
 只输出一个 JSON，kind 是 tool / outline / plan / delegate / question / wait / guidance / finish。
+仅在有 main_task 且 can_route 为 true 时，另可使用 followup 转交用户原话。
 仅对话中的初始 coordinator 可以用以下方式依次保存相连的创作内容。
 """ + OUTLINE_ENTRY + """
 tool: {kind:'tool',tool:'目录名称',arguments:{},message:'说明'}。
@@ -1120,6 +1121,12 @@ def prepare_cloud_prompt(packet, media_parts=()):
             system = research.REVIEW_SYSTEM
         elif stage == "final":
             system = research.FINAL_SYSTEM
+    if packet.get("prior_answers"):
+        view = {**view, "prior_answers": packet["prior_answers"]}
+        system += """
+prior_answers 是本任务此前收到的用户原话，按时间排列。answer 是最近一次答复。
+后续修改只影响相应部分，保留仍有效的版本选择、原图、角色和制作要求。答复本身不授予付费权限。
+"""
     if view.get("chat_media"):
         from app.modules.harness.chat_media import INSTRUCTIONS as CHAT_MEDIA_INSTRUCTIONS
 
@@ -1163,7 +1170,9 @@ unavailable_tools 列出不可用依赖。可参考独立规格，需要这些�
 历史追问回复中的结构化 task_update 是原任务在本轮开始时的最新记录，优先于旧回复中的进度。
 available 为实际可用文件的类型和数量。failed_check 为真且已有文件时，区分生成成功和后续检查未通过，
 不要说还在排队、还需审批或没有生成。generation_points 只代表这批文件对应的一次生成用量，
-未提供时不要猜测费用。状态查询不授权重新生成、扣费或修改任务。
+未提供时不要猜测费用。input_counts 记录该次生成实际提交的素材数量，first_frame 和 last_frame
+分别代表首尾帧，image 是普通参考图。空对象表示纯文字，字段缺失时不能猜测是否用了参考。
+方案、对话里可见的图与实际传入的图要分开回答。状态查询不授权重新生成、扣费或修改任务。
 """
     if packet.get("main_task"):
         from app.modules.conversation.during_run import ROUTE_RULES, SIDE_RULES
@@ -1171,7 +1180,8 @@ available 为实际可用文件的类型和数量。failed_check 为真且已有
         system += SIDE_RULES
         if packet.get("can_route"):
             system += ROUTE_RULES
-        view = {**view, "main_task": packet["main_task"]}
+        view = {**view, "main_task": packet["main_task"],
+                "can_route": packet.get("can_route", False)}
     if packet.get("allow_web"):
         from app.modules.harness.web_tools import INSTRUCTIONS as WEB_INSTRUCTIONS
 

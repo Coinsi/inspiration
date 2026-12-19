@@ -57,7 +57,8 @@ class ProductionControl(BaseModel):
     model_config = ConfigDict(extra="forbid")
     run_id: uuid.UUID
     action: Literal[
-        "steer", "reply", "approve_plan", "guidance", "confirm_guidance", "respond",
+        "steer", "reply", "approve_plan", "restore_image", "guidance", "confirm_guidance",
+        "respond",
         "ask", "interact", "progress", "append", "revoke_automation",
         "revise_cut",
         "approve_tool", "reject_tool", "update_limits", "resume_receipt",
@@ -71,12 +72,19 @@ class ProductionControl(BaseModel):
     budget_points: int | None = Field(default=None, ge=0, le=1000000)
     guidance_id: uuid.UUID | None = None
     assembly: AssemblySettings | None = Field(default=None, exclude_if=lambda v: v is None)
+    accept_input_change: bool = Field(default=False, strict=True, exclude_if=lambda v: not v)
+    restore_role: Literal["reference", "first_frame", "last_frame"] | None = Field(
+        default=None, exclude_if=lambda v: v is None,
+    )
     cut: CutRevision | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @model_validator(mode="after")
     def operation(self):
         from app.modules.harness.schemas import Control as RunControl
 
+        if ((self.action == "restore_image") != (self.restore_role is not None)
+                or (self.accept_input_change and self.action != "approve_plan")):
+            raise ValueError(render_labels(msg("harness.invalidProposal")))
         if (self.action == "revise_cut") != (self.cut is not None):
             raise ValueError(display("harness.assemblyRevisionOnly"))
         if self.assembly is not None and self.action != "approve_plan":
@@ -88,12 +96,13 @@ class ProductionControl(BaseModel):
             raise ValueError(render_labels(msg("conversation.reviewId")))
         if self.action in {
             "revise_cut", "approve_tool", "reject_tool", "resume_receipt", "update_limits",
+            "restore_image",
         }:
             RunControl(
                 request_key=uuid.UUID(int=0), expected_revision=self.expected_revision,
                 action=self.action, task_ids=self.task_ids,
                 review_id=self.review_id, limits=self.limits,
-                cut=self.cut, budget_points=self.budget_points,
+                cut=self.cut, budget_points=self.budget_points, restore_role=self.restore_role,
             )
         elif (self.review_id and self.action != "approve_plan") or self.limits:
             raise ValueError(render_labels(msg("conversation.reviewId")))

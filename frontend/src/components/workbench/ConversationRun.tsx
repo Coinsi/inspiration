@@ -3,7 +3,9 @@ import { BookMarked, Check, ChevronRight, ClipboardCheck, CodeXml, FileText, Lis
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SelectField } from "@/components/ui/select-field";
-import type { ProviderConfig } from "@/lib/api";
+import { blobUrl, type ProviderConfig } from "@/lib/api";
+import { MediaImage } from "@/components/MediaImage";
+import { inputCounts, inputSummary, type ImageRole, type MediaInput } from "./input-summary";
 import { generationSettings, modelDisplayName } from "@/lib/model-presentation";
 import { message as t } from "@/lib/localization";
 import { useMaskReview, type InpaintQuote } from "./InpaintReview";
@@ -65,7 +67,7 @@ export type Review = {
   proposal?: Record<string, unknown> | null;
   edit?: { expected?: string; before?: Record<string, unknown>; after?: Record<string, unknown> } | null;
 };
-export type Decision = "revise_cut" | "approve_tool" | "reject_tool" | "approve_plan";
+export type Decision = "revise_cut" | "approve_tool" | "reject_tool" | "approve_plan" | "restore_image";
 export type GenerationConsent = {
   mode: "smart" | "continuous"; media: ("image"|"video"|"audio")[];
   budget_points: number; max_outputs: number; used?: number;
@@ -90,6 +92,9 @@ export type EditSettings = {
 
 export type ChatRun = Partial<AgentOptions> & {
   side_for?: string | null;
+  followup_route?: "answer" | "reply" | "append" | "adjust" | "stale";
+  main_revision?: number;
+  main_event?: number;
   questions?: {task_id:string; message:string; requires_confirmation?:boolean; image_choices?:string[]}[];
   direct_request?: boolean;
   automation?: GenerationConsent | null;
@@ -135,11 +140,18 @@ export type ChatRun = Partial<AgentOptions> & {
     status: "estimated"; count: number; points: string; minimum_budget: number;
     existing_points: string;
     changes?: ("model" | "price" | "inputs" | "refresh")[];
+    image_restored?: boolean;
     previous_points?: string | null;
     shot_seconds?: (number | null)[];
     shot_names?: string[];
+    input_review?: {
+      text_only: boolean;
+      count: number;
+      omitted: string[];
+      restore?: { role: ImageRole; blob_hash: string; video: boolean };
+    };
     assembly?: EditSettings;
-    items: { key: string; points: string; canvas?: CanvasNodeQuote; inpaint?: InpaintQuote; target?: TargetQuote }[];
+    items: { key: string; points: string; media_inputs?: MediaInput[]; canvas?: CanvasNodeQuote; inpaint?: InpaintQuote; target?: TargetQuote }[];
   } | { status: "unavailable"; count: number } | null;
 };
 
@@ -414,10 +426,25 @@ function EditOptions({ value, disabled, onChange }: {
   </fieldset>;
 }
 
-export function PlanDecision({ projectId, run, providers, disabled, onDecide, hidden }: {
+function PlanSources({projectId, inputs}: {projectId: string; inputs?: MediaInput[]}) {
+  const label = inputSummary(inputCounts(inputs));
+  if (!label) return null;
+  const images = inputs?.filter(item => item.kind === "image").slice(0, 4);
+  return <div className="plan-sources">
+    {images?.map((image, index) =>
+      <MediaImage key={index} className="plan-input-image" deferUntilVisible src={blobUrl(projectId, image.blob_hash, "thumbnail")}
+        alt={image.role === "first_frame" ? t("workbench:firstFrame")
+          : image.role === "last_frame" ? t("workbench:lastFrame") : ""}/>)}
+    <span>{label}</span>
+  </div>;
+}
+
+export function PlanDecision({ projectId, run, providers, disabled, onDecide, onRestore, hidden }: {
   projectId: string; hidden?: boolean;
   run: Pick<ChatRun, "run_id" | "status" | "plan" | "plan_estimate" | "automation" | "automation_revoked"> & { limits?: { budget_points?: number } };
-  providers?: ProviderConfig[]; disabled: boolean; onDecide: (budget: number, maskId?: string, assembly?: EditSettings) => void;
+  providers?: ProviderConfig[]; disabled: boolean;
+  onDecide: (budget: number, maskId?: string, assembly?: EditSettings, inputChange?: boolean) => void;
+  onRestore: (role: ImageRole) => void;
 }) {
   const consent = !run.automation_revoked && run.automation?.mode === "smart" ? run.automation : null;
   // A change to the shield updates an untouched default. Never discard edits
@@ -442,14 +469,16 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, hi
   const timingKey = deviations ? JSON.stringify([run.run_id, settings]) : undefined;
   const suggested = estimate?.minimum_budget;
   const changes = estimate?.changes;
+  const inputReview = estimate?.input_review;
+  const restore = inputReview?.restore;
   const updated = !!changes?.length;
   const valid = !!value.trim() && Number.isInteger(budget) && budget >= 0 && budget <= 1000000;
   const blocked = generate.length > 0 && budget === 0;
   return <div className="conversation-plan-decision">
     {review.preview}
-    {consent && budget === consent.budget_points && !updated && (suggested ?? Infinity) <= budget &&
+    {consent && !inputReview && budget === consent.budget_points && !updated && (suggested ?? Infinity) <= budget &&
       <p className="plan-quote-notice">{t("workbench:continuity.remaining",{n:budget})}</p>}
-    {updated && <div className="plan-quote-notice" role="alert">
+    {updated && !(estimate?.image_restored && changes.length === 1) && <div className="plan-quote-notice" role="alert">
       <strong>{t("workbench:runQuoteUpdated")}</strong>
       {changes.includes("price") && estimate?.previous_points &&
         <div>{t("workbench:runQuotePrice", { before: estimate.previous_points, after: estimate.points })}</div>}
@@ -462,7 +491,27 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, hi
       <strong>{t("workbench:planTimingDiff", { n: deviations })}</strong>
       <div>{t("workbench:planTimingCheck")}</div>
     </div>}
-    {generate.length > 0 && <details open={!!mask || ((updated || !!targeted || !!estimate?.shot_names || !!estimate?.shot_seconds) && generate.length <= 4)}>
+    {inputReview && <div className="plan-quote-notice plan-source-review" role="alert">
+      {restore && <MediaImage className="plan-input-image" src={blobUrl(projectId, restore.blob_hash, "thumbnail")} alt={t("workbench:inputs.original")} />}
+      <div>
+        <strong>{t(inputReview.text_only ? "workbench:inputs.omitted" : "workbench:inputs.changed")}</strong>
+        {restore && <div className="plan-restore">
+          {restore.video && restore.role === "reference" &&
+            <Button type="button" variant="outline" size="sm" disabled={disabled}
+              onClick={() => onRestore("first_frame")}>{t("workbench:inputs.asFirst")}</Button>}
+          <Button type="button" variant="outline" size="sm" disabled={disabled}
+            onClick={() => onRestore(restore.role)}>
+            {t(restore.role === "last_frame" ? "workbench:inputs.asLast" : restore.role === "first_frame"
+              ? "workbench:inputs.asFirst" : "workbench:inputs.asRef")}
+          </Button>
+          <span>{t("workbench:inputs.reprice")}</span>
+        </div>}
+      </div>
+    </div>}
+    {generate.length === 1 && !inputReview?.text_only && generate[0].arguments?.request_type === "video" &&
+      <PlanSources projectId={projectId} inputs={quotes.get(generate[0].key)?.media_inputs}/>}
+    {generate.length > 0 && <details open={!!mask || ((updated || (!!inputReview && generate.length > 1) ||
+        !!targeted || !!estimate?.shot_names || !!estimate?.shot_seconds) && generate.length <= 4)}>
       <summary>{targeted
         ? t("workbench:runTargetReview", { n: generate.length })
         : t("workbench:runViewGeneration", { n: generate.length })}</summary>
@@ -485,6 +534,8 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, hi
             {t("workbench:planShotTiming", { value: details.shot })}
           </strong>}
           {quote && <span> · <bdi className="plan-price">{t("workbench:runEstimateItem", { points: quote.points })}</bdi></span>}
+          {generate.length > 1 && step.arguments?.request_type === "video" && quote?.media_inputs &&
+            <span> · {inputSummary(inputCounts(quote.media_inputs))}</span>}
           {quote?.canvas && <CanvasSources node={quote.canvas} />}
           {quote?.target && (quote.target.sheet || quote.target.inputs.length > 0 || quote.target.skills.length > 0) &&
             <TargetSources target={quote.target} />}
@@ -509,10 +560,12 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, hi
         onClick={() => setValue(String(suggested))}>
         {t("workbench:runEstimateBudget", { n: suggested })}
       </Button>}
-    <Button type="button" size="sm" disabled={disabled || !valid || blocked || !review.ready || (!!assembly && !assembly.name.trim()) ||
+    <Button type="button" size="sm" variant={inputReview ? "outline" : "default"}
+      disabled={disabled || !valid || blocked || !review.ready || (!!assembly && !assembly.name.trim()) ||
       (!!timingKey && acceptedTiming !== timingKey) || (suggested != null && budget < suggested)}
-      onClick={() => onDecide(budget, review.reviewId, assembly && { ...assembly, name: assembly.name.trim() })}>
-      {updated ? t("workbench:runQuoteApprove") : t("workbench:runPlanApprove")}
+      onClick={() => onDecide(budget, review.reviewId, assembly && { ...assembly, name: assembly.name.trim() }, !!inputReview)}>
+      {inputReview ? t(inputReview.text_only ? "workbench:inputs.textApprove" : "workbench:inputs.changeApprove")
+        : updated ? t("workbench:runQuoteApprove") : t("workbench:runPlanApprove")}
     </Button>
     <span role="status">{!valid ? t("workbench:enterAWholeNumberBetween0And1000")
       : suggested != null && suggested > 1000000 ? t("workbench:runEstimateLimit")

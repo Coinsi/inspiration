@@ -29,6 +29,7 @@ import { GenerationModelSelect } from "../GenerationModelSelect";
 import type { CutRange } from "./timeline-decision";
 import { refreshProjectChange } from "./project-decision";
 import { PlanDecision, RunReview, type ChatRun, type EditSettings, type Review as ChatReview } from "./ConversationRun";
+import type { ImageRole } from "./input-summary";
 import { differences, ReviewChanges } from "./ReviewChanges";
 import { ahead, inspectorInterval, shareInspector } from "./production-inspector";
 import { ResourceSettings } from "./ResourceSettings";
@@ -129,6 +130,7 @@ export type ProductionControl = {
     | "recheck_media"
     | "steer"
     | "approve_plan"
+    | "restore_image"
     | "revise_cut"
     | "approve_tool"
     | "reject_tool"
@@ -137,6 +139,8 @@ export type ProductionControl = {
   task_ids: string[];
   message: string;
   budget_points?: number;
+  accept_input_change?: boolean;
+  restore_role?: ImageRole;
   assembly?: EditSettings;
   cut?: CutRange[];
   limits?: Record<string, number>;
@@ -809,9 +813,13 @@ export function ProductionTask({
           {run.plan_estimate && run.policy.budget_points != null
             ? <PlanDecision key={run.revision} projectId={projectId}
                 run={{ ...run, run_id: run.id, limits: run.policy }} providers={providers.data}
-                disabled={update.isPending} onDecide={(limit, maskId, assembly) => dispatch({
+                disabled={update.isPending} onRestore={role => dispatch({
+                  request_key: crypto.randomUUID(), expected_revision: run.revision,
+                  action: "restore_image", task_ids: [], message: "", restore_role: role,
+                })} onDecide={(limit, maskId, assembly, inputChange) => dispatch({
                   request_key: crypto.randomUUID(), expected_revision: run.revision,
                   action: "approve_plan", task_ids: [], message: "", budget_points: limit,
+                  ...(inputChange ? { accept_input_change: true } : {}),
                   ...(maskId ? { review_id: maskId } : {}),
                   ...(assembly ? { assembly } : {}),
                 })} />

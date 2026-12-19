@@ -326,6 +326,8 @@ def _followup_source(db, c, messages, more, *, watches=None):
 
 
 def conversation_detail(db, c, before=None, *, watches=None):
+    from app.modules.conversation.production_view import legacy_video_inputs
+
     messages, more = _page(db, c, before, watches=watches)
     result = {**summary(c), "has_older": more}
     if more and before is None:
@@ -333,6 +335,7 @@ def conversation_detail(db, c, before=None, *, watches=None):
         if anchor and anchor.ordinal < messages[0].ordinal:
             messages.insert(0, anchor)
             result["live_anchor"] = anchor.id
+    legacy_video_inputs(db, c, messages)
     return {**result, "messages": [message_out(m) for m in messages]}
 
 
@@ -507,6 +510,10 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=
         # Never copy old inputs, permissions or attachment handles into this turn.
         source = _followup_source(db, c, rows, more)
         last = history["messages"][-1]
+        if (not source and rows[-1].role == "assistant"
+                and any(o.get("type") == "video"
+                        for o in (rows[-1].context or {}).get("outputs", []))):
+            source = rows[-1]
         if source and source.status not in ACTIVE and last["id"] == str(rows[-1].id):
             from app.modules.conversation.during_run import outcome
 

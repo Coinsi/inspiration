@@ -3,10 +3,12 @@ import { useI18n } from "@/lib/i18n";
 
 import { AudioLines, Check, CircleAlert, CirclePause, Clock3, Film, Image, Loader2 } from "lucide-react";
 import type { ChatStep } from "./ConversationRun";
+import { inputSummary, type InputCounts } from "./input-summary";
 import "./conversation-generation-progress.css";
 
 /** A projection of persisted generation state, never a simulated progress estimate. */
 export type MediaProgress = {
+  input_counts?: InputCounts;
   kind: "image" | "video" | "audio";
   phase: "queued" | "generating" | "materializing" | "completed" | "failed" | "stopped";
   stage?: MediaProgress["phase"] | "preparing_brief" | "pending_dispatch" | "provider_queued" |
@@ -148,6 +150,7 @@ export function ConversationGenerationProgress({ progress, steps = [], onDetails
         {progress.phase === "queued" ? <Clock3 size={15} /> : <Loader2 size={15} className="conversation-generation-spin" />}
         <strong>{progress.stage === "preparing_brief" ? uiText("core:preparingBrief") : checks ? uiText("workbench:fileChecks", checks) : stage}</strong>
       </div>
+      {progress.kind === "video" && progress.input_counts && <small>{inputSummary(progress.input_counts)}</small>}
       {progress.message && progress.message !== stage && <small>{progress.message}</small>}
       {progress.completed_outputs > 0 && <small>{uiText("workbench:thereAreCompletedOutputsResultsAvailableForViewing", { completed_outputs: progress.completed_outputs })}</small>}
     </figcaption>

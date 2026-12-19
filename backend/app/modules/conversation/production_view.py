@@ -6,6 +6,7 @@ wide JSONB state is unpacked once. Ordered locators still go through the normal
 job ownership, material availability and output checks in production.py.
 """
 
+import uuid
 from types import SimpleNamespace
 
 from sqlalchemy import case, func, select, true
@@ -81,6 +82,7 @@ _CONTEXT = (
     "allow_web",
     "automation", "automation_revoked", "automation_version", "approved_media_count",
     "side_for",
+    "can_route", "main_revision", "main_event",
     "quote_only",
 )
 
@@ -208,6 +210,7 @@ def jobs(db, owner, ids):
             Job.target_type,
             Job.target_id,
             Job.request_type,
+            Job.input_snapshot["references"].label("input_references"),
             Job.status,
             Job.created_at,
             Job.updated_at,
@@ -226,6 +229,41 @@ def jobs(db, owner, ids):
         )
     )
     return {row.id: row for row in rows}
+
+
+def legacy_video_inputs(db, conversation, messages):
+    """Fill older projected replies in one page-scoped read. Never rewrite history."""
+    from app.modules.harness.media_tools import input_counts
+
+    pending = {}
+    for message in reversed(messages):
+        if message.role != "assistant":
+            continue
+        for output in (message.context or {}).get("outputs", []):
+            if output.get("type") != "video" or "input_counts" in output:
+                continue
+            raw = output.get("job_id") or (
+                message.execution_id if message.execution_kind == "generation" else None
+            )
+            if not raw:
+                continue
+            try:
+                job_id = uuid.UUID(str(raw))
+            except ValueError:
+                continue
+            if job_id in pending or len(pending) < 64:
+                pending.setdefault(job_id, []).append(output)
+    if pending:
+        for ident, refs in db.execute(
+            select(Job.id, Job.input_snapshot["references"]).where(
+                Job.project_id == conversation.project_id,
+                Job.created_by == conversation.created_by,
+                Job.request_type == "video", Job.status == "succeeded", Job.id.in_(pending),
+            )
+        ):
+            if (counts := input_counts(refs)) is not None:
+                for output in pending[ident]:
+                    output["input_counts"] = counts
 
 
 def run_query(conversation, ids):

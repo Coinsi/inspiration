@@ -49,6 +49,9 @@
 .conversation-media-result .conversation-clip-timing { min-width:0; max-width:none; flex-wrap:nowrap; overflow:hidden; }
 .conversation-media-result .conversation-clip-timing > span { overflow:hidden; text-overflow:ellipsis; }
 .conversation-media-result[data-audio] { max-width:600px; }
+.conversation-media-result .conversation-input-note {
+  margin-top: 7px; color: hsl(var(--muted)); font-size: 12px; line-height: 1.5;
+}
 @container media-card (max-width:420px) {
   .conversation-media-result .conversation-media-actions { gap:2px; }
   .conversation-media-result .conversation-media-actions :is(button,a) { gap:4px; padding-inline:6px; }

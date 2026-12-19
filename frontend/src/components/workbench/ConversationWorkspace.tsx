@@ -35,6 +35,7 @@ import {
   type MediaReferenceSelection,
 } from "./ConversationMedia";
 import { ConversationGenerationDetails } from "./ConversationGenerationDetails";
+import type { ImageRole } from "./input-summary";
 import { ConversationGenerationProgress, type MediaProgress } from "./ConversationGenerationProgress";
 import type { GeneratedMaterial } from "@/pages/GeneratedLibrary";
 import { SearchField } from "@/components/ui/search-field";
@@ -93,7 +94,7 @@ import { useAuth } from "@/lib/auth";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { useAssistantPreferences, TurnPreferences } from "@/components/AssistantPreferences";
 import { FollowupStatus, LiveProgress, RunBar, RunEvidence, hint, type Followup } from "./Continuity";
-import { GenerationApproval, validConsent } from "./GenerationApproval";
+import { GenerationApproval, pendingReview, validConsent } from "./GenerationApproval";
 import type { GenerationConsent } from "./ConversationRun";
 import { CreativeEditor } from "@/components/CreativeEditor";
 import { creativeDetail, creativeText, recordEditionUse, type Draft as CreativeDraft } from "@/lib/creative";
@@ -698,6 +699,8 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     return Array.from(images.values()).reverse();
   }, [latestRun, producer, messages]);
   const continuing = latestRun ?? null;
+  const directQuestion = continuing?.direct_request && continuing.status === "needs_attention" &&
+    continuing.questions?.length === 1 && !continuing.questions[0].requires_confirmation;
   const asking = messages.some(m => m.context.production?.side_for === continuing?.run_id &&
     !!continuing && ["running","queued"].includes(m.status));
   useEffect(()=>setFollowAction("interact"),[continuing?.run_id]);
@@ -927,7 +930,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       // The previous reply can commit between this frame and the transaction.
       // Only plain text sent during an active run may become an independent
       // turn. Carry the exact settings displayed in the composer, never a grant.
-      const route = continuing?.direct_request ? "ask" : followAction;
+      const route = continuing?.direct_request && !directQuestion ? "ask" : followAction;
       const follow = activeText && activeText.engine === "cloud_llm" &&
         ["running", "queued"].includes(activeText.status) && ["respond","interact"].includes(route) ? activeText : null;
       const body = {
@@ -1133,7 +1136,8 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       const body = {
         expected_revision: run.revision, expected_version: run.automation_version ?? 0,
         automation: value,
-        ...(includePending && run.status === "needs_plan_approval" ? { pending_event_sequence: run.event_sequence } : {}),
+        ...(includePending && run.status === "needs_plan_approval" && !pendingReview(run)
+          ? { pending_event_sequence: run.event_sequence } : {}),
       };
       const command = prepareControl(scopeKey, run.run_id + ".approval", JSON.stringify(body));
       const result = await api.put<Pick<ChatRun, "run_id" | "revision" | "status" | "event_sequence" |
@@ -1162,12 +1166,15 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   });
   const decisionLock = useRef(false);
   type DecisionData = {
-    run: ChatRun; action: Decision; review?: Review; budget?: number; maskId?: string;
+    run: ChatRun; action: Decision | "reply" | "guidance"; review?: Review; budget?: number; maskId?: string;
     assembly?: EditSettings; cut?: CutRange[];
+    inputChange?: boolean; restore?: ImageRole;
+    forward?: { user: Message; questionId?: string };
   };
   const decision = useMutation({
-    mutationFn: async ({ run, action, review, budget, maskId, assembly, cut }: DecisionData) => {
-      const token = review?.review_id || "plan-" + budget + (maskId ? "-" + maskId : "");
+    mutationFn: async ({ run, action, review, budget, maskId, assembly, cut, restore, inputChange, forward }: DecisionData) => {
+      const token = forward?.user.id || review?.review_id || (restore ? "restore-" + restore
+        : "plan-" + budget + (maskId ? "-" + maskId : "") + (inputChange ? "-changed" : ""));
       // Keep the title out of storage keys. Replaying the same edit after
       // a lost response must not use the key of a different configuration.
       const edit = cut ?? (assembly && [
@@ -1176,14 +1183,20 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       const editId = edit && await digest(new Blob([JSON.stringify(edit)]));
       const key = [run.run_id, token, run.revision, ...(editId ? [editId] : [])].join(".");
       const command = prepareControl(scopeKey, key, action);
-      const content = cut ? uiText("workbench:adjustSent") : review
+      const content = forward ? forward.user.content
+        : restore ? uiText("workbench:inputs.restore." + restore)
+        : inputChange ? uiText("workbench:inputs.approved", { n: budget })
+        : cut ? uiText("workbench:adjustSent") : review
         ? uiText(action === "approve_tool" ? "workbench:runConfirm" : "workbench:runDecline", { name: actionLabel(review.tool) })
         : uiText("workbench:runApproveBudget", { n: budget });
       const result = await api.post<Detail>(base + "/" + selected + "/messages", {
         content, request_key: command.body.request_key, production: {
           run_id: run.run_id, expected_revision: run.revision, action,
-          ...(review ? { task_ids: [review.task_id], review_id: review.review_id } : { budget_points: budget }),
+          ...(review ? { task_ids: [review.task_id], review_id: review.review_id }
+            : forward?.questionId ? {task_ids: [forward.questionId]} : { budget_points: budget }),
           ...(maskId ? { review_id: maskId } : {}),
+          ...(inputChange ? { accept_input_change: true } : {}),
+          ...(restore ? { restore_role: restore } : {}),
           ...(assembly ? { assembly } : {}),
           ...(cut ? { cut } : {}),
         },
@@ -1289,6 +1302,20 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   // receipts refresh, but serialize submissions until the new revision lands.
   const draftLocked = send.isPending || retryTurn.isPending || editRetry.isPending;
   const busy = draftLocked || decision.isPending || approval.isPending;
+  const side = latest?.context.production;
+  // Replay only the original user turn, never the model response or composer
+  // draft. A reply targets one unchanged question and cannot approve a plan.
+  const forward = followup === producer && continuing && (!continuing.direct_request || directQuestion) &&
+    side?.followup_route === "answer" && side.side_for === continuing.run_id &&
+    side.main_revision === continuing.revision && !continuing.guidance &&
+    !detail.data?.archived && latest?.status === "completed" && lastUser?.content.trim() &&
+    lastUser.ordinal + 1 === latest.ordinal && lastUser.content.length <= 8000 &&
+    !continuing.questions?.some(q => q.requires_confirmation) &&
+    (!continuing.questions?.length || side.main_event === continuing.event_sequence)
+    ? () => {
+      const questionId = continuing.questions?.length === 1 ? continuing.questions[0].task_id : undefined;
+      decide({ run: continuing, action: questionId ? "reply" : "guidance", forward: {user: lastUser, questionId} });
+    } : undefined;
   const unfinished = busy || update.isPending || control.isPending || loadOlder.isPending ||
     (visible && detail.data?.messages.some(message => message.status === "queued" || message.status === "running")) ||
     attachments.items.some(item => ["preparing", "uploading", "processing"].includes(item.state));
@@ -2010,7 +2037,8 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                   <FileChips output files={run?.saved_resources} open={item => setLibrary({ mode: "files", item })} />
                   {canDecide && run && <>
                     <PlanDecision key={run.run_id + "." + run.revision} hidden={detailsOpen} projectId={projectId} run={run} providers={providers.data} disabled={disableDecision}
-                      onDecide={(budget, maskId, assembly) => decide({ run, action: "approve_plan", budget, maskId, assembly })} />
+                      onRestore={restore => decide({ run, action: "restore_image", restore })}
+                      onDecide={(budget, maskId, assembly, inputChange) => decide({ run, action: "approve_plan", budget, maskId, assembly, inputChange })} />
                     {!detailsOpen && run.reviews?.map(review => review.review_id &&
                       <RunReview projectId={projectId} key={review.review_id} review={review} disabled={disableDecision}
                         revisionError={decision.isError && decision.variables.action === "revise_cut" &&
@@ -2043,7 +2071,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                       onDetailsChange={open => setDetailsId(open ? m.id : null)}
                       detailTitle={detailsLabel} detailIntro={detailsContent}
                       onReply={() => {
-                        if (run?.run_id === continuing?.run_id && run?.questions?.length === 1 && !run.direct_request)
+                        if (run?.run_id === continuing?.run_id && run?.questions?.length === 1 && (!run.direct_request || directQuestion))
                           setFollowAction("respond");
                         setMode("text");
                         focusComposer();
@@ -2081,6 +2109,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             </article></MessagePrimitive.Root>;
           }}</ThreadPrimitive.Messages>
           {followup && !submission && <FollowupStatus source={followup} locate={locateSource}
+            readOnly={side?.followup_route === "answer"} forward={forward} disabled={busy || control.isPending}
             inspect={() => setDetailsId(followup.id)} />}
           {!unavailable && submission && <>
             <article className="conversation-message conversation-message-user" aria-label={uiText("workbench:submittingMessageLabel")}>
@@ -2289,7 +2318,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                     : mode === "audio" ? audioPlaceholder
                     : mode === "video"
                       ? (uiText("workbench:describeTheShotMovementAndMoodOfYourVideo"))
-                      : activeText ? hint(activeText.direct_request ? "ask" : followAction) : textComposerHint(activeText, latest?.progress ?? [])
+                      : activeText ? hint(activeText.direct_request && !directQuestion ? "ask" : followAction) : textComposerHint(activeText, latest?.progress ?? [])
             }
             {...commands.attrs}
             value={submission ? "" : draft}

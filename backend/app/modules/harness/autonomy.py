@@ -50,11 +50,15 @@ def _eligible(run, pending, plan):
         return False
     state = pending.state
     estimate = state.get("pending_plan_estimate") or {}
+    from app.modules.harness.chat_inputs import review
+
     if (
         not state.get("pending_media_plan")
         or not state.get("pending_quote_pins")
         or estimate.get("status") != "estimated"
         or estimate.get("changes")
+        or estimate.get("input_review")
+        or review(run, pending, plan)
         or estimate.get("minimum_budget", 1000001) > consent["budget_points"]
         or state.get("review")
         or not (scope := _scope(plan))

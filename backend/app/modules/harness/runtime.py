@@ -323,6 +323,8 @@ def prepare(db, ticket, *, reserve_text=False):
         ],
         "steps": checkpoint.effective_steps(task.state.get("steps", []))[-10:],
         "answer": task.state.get("answer"),
+        **({"prior_answers": task.state["prior_answers"]}
+           if task.state.get("prior_answers") else {}),
         "decision_feedback": task.state.get("decision_feedback"),
         "review_decision": task.state.get("review_decision"),
         "saved_resources": task.state.get("saved_resources", [])[-24:],
@@ -498,6 +500,9 @@ def prepare(db, ticket, *, reserve_text=False):
             and not task.parent_id and not run.context.get("side_for")
             and not packet.get("research") and not packet.get("recent_videos")):
         if candidates := chat_media.bindings(run, bundle):
+            from app.modules.harness.chat_inputs import annotate
+
+            annotate(run, candidates)
             packet["chat_media"] = candidates
             previews = chat_media.previews(run, task, packet, modalities)
     proof = {
@@ -656,10 +661,23 @@ def _request_plan(
                 state["pending_plan_estimate"]["assembly"] = edit
         elif state.get("pending_media_plan"):
             raise DecisionCorrection(msg("harness.quoteUnavailable"))
-        from app.modules.harness import turn_intent
+        from app.modules.harness import chat_inputs, turn_intent
 
         if problem := turn_intent.bind_plan(run, task, state, plan):
             raise DecisionCorrection(msg(problem), {"goals": state.get("goals")})
+        if quotes and not compiled_quotes and (
+            review := chat_inputs.review(
+                run, task, plan, standalone=bool(state.get("pending_media_plan"))
+            )
+        ):
+            # One bounded self-correction per proposal boundary. A second
+            # omission is shown to the user, never silently auto-approved.
+            if (task.state.get("input_check_revision") != run.revision
+                    and task.state.get("decision_retries", 0) < run.policy.get("max_retries", 2)):
+                raise DecisionCorrection(msg("harness.checkChatImages"), {
+                    "input_check_revision": run.revision, "goals": state.get("goals"),
+                })
+            state["pending_plan_estimate"]["input_review"] = review
     if run.status != "needs_plan_approval":
         run.plan = state["pending_plan"]
         run.context = {**run.context, "pending_plan_task_id": str(task.id)}
@@ -753,6 +771,12 @@ def apply_action(db, ticket, action):
             raise DecisionCorrection(msg("during.readOnly"))
         return during_run.route(db, ctx, ticket, locked, action)
     if run.context.get("side_for"):
+        if (run.context.get("can_route") and isinstance(action, schemas.FinishAction)
+                and action.intent != "answer" and not state.get("decision_retries")
+                and run.policy.get("max_retries", 2) > 0
+                and (run.context["main_snapshot"].get("image_context")
+                     or run.context["main_snapshot"].get("plan_inputs"))):
+            raise DecisionCorrection(msg("during.checkRoute"))
         if isinstance(action, schemas.QuestionAction):
             action = schemas.FinishAction(kind="finish", message=action.message)
         if not (isinstance(action, schemas.FinishAction) or (
@@ -868,6 +892,13 @@ def apply_action(db, ticket, action):
         attempt.operation = {**attempt.operation, "phase": "outline", "tools": action.tools}
         service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)
     elif isinstance(action, schemas.ToolAction):
+        if action.reuse_image_as:
+            from app.modules.harness.chat_inputs import bind_one
+
+            resolved = bind_one(run, task, attempt, action)
+            if not resolved:
+                raise DecisionCorrection(msg("harness.checkChatImages"))
+            action = resolved
         context = tool_context(run, ticket, task)
         allowed_tools = research.review_tools(task)
         if preflight := _schema_preflight(
@@ -1690,6 +1721,9 @@ def _execute_attempt(ticket, sessions=None):
                     count = state.get("decision_retries", 0)
                     retry = count < run.policy.get("max_retries", 2)
                     state["decision_feedback"] = str(message)
+                    if (isinstance(exc, DecisionCorrection)
+                            and exc.detail.get("input_check_revision")):
+                        state["input_check_revision"] = exc.detail["input_check_revision"]
                     if isinstance(exc, DecisionCorrection) and exc.detail.get("requested_medium"):
                         state.setdefault("turn_intent", exc.detail["requested_medium"])
                     if isinstance(exc, DecisionCorrection) and exc.detail.get("required_proof") in {

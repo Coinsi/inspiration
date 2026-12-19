@@ -10,6 +10,13 @@ type Mode = GenerationConsent["mode"] | "manual";
 const modes = ["manual", "smart", "continuous"] as const;
 const media = ["image", "video", "audio"] as const;
 
+export function pendingReview(run: ChatRun) {
+  const estimate = run.plan_estimate;
+  if (estimate?.status !== "estimated") return;
+  if (estimate.input_review) return "inputHint";
+  if (estimate.changes?.length) return "revisedHint";
+}
+
 export function validConsent(value: GenerationConsent | null): value is GenerationConsent {
   return !!value && ["smart", "continuous"].includes(value.mode) && Array.isArray(value.media)
     && !!value.media.length && value.media.every(m => media.includes(m))
@@ -143,7 +150,8 @@ export function GenerationApproval({ run, consent, saved, disabled, onChange }: 
             onClick={() => apply(mode, true)}>
             <span>
               <strong>{copy(mode)}</strong>
-              <small>{copy(mode === "continuous" && run?.status === "needs_plan_approval" ? "pendingHint" : mode + "Hint")}</small>
+              <small>{copy(mode === "continuous" && run?.status === "needs_plan_approval"
+                ? pendingReview(run) ?? "pendingHint" : mode + "Hint")}</small>
             </span>
             {choice === mode && <Check size={17} aria-hidden/>}
           </button>)}

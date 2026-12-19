@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.core.localization import display
+from app.core.localization import display, msg, render_labels
 from app.modules.harness.assembly_settings import CutRevision
 from app.modules.harness.assembly_settings import Settings as AssemblySettings
 from app.modules.harness.guidance import Decision as GuidanceDecision
@@ -158,6 +158,7 @@ class Control(Strict):
         "retry",
         "steer",
         "approve_plan",
+        "restore_image",
         "reply",
         "revise_cut",
         "approve_tool",
@@ -171,11 +172,21 @@ class Control(Strict):
     budget_points: int | None = Field(default=None, ge=0, le=1000000)
     review_id: uuid.UUID | None = None
     assembly: AssemblySettings | None = Field(default=None, exclude_if=lambda v: v is None)
+    accept_input_change: bool = Field(default=False, strict=True, exclude_if=lambda v: not v)
+    restore_role: Literal["reference", "first_frame", "last_frame"] | None = Field(
+        default=None, exclude_if=lambda v: v is None,
+    )
     cut: CutRevision | None = Field(default=None, exclude_if=lambda v: v is None)
     limits: dict[str, int] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def content(self):
+        if (self.action == "restore_image") != (self.restore_role is not None) or (
+            self.accept_input_change and self.action != "approve_plan"
+        ) or (self.restore_role and (
+            self.budget_points is not None or self.review_id or self.task_ids
+        )):
+            raise ValueError(render_labels(msg("harness.invalidProposal")))
         if (self.action == "revise_cut") != (self.cut is not None):
             raise ValueError(display("harness.assemblyRevisionOnly"))
         if self.assembly is not None and self.action != "approve_plan":
@@ -227,6 +238,11 @@ class ToolAction(TurnAction):
     kind: Literal["tool"]
     tool: str = Field(min_length=1, max_length=120)
     arguments: dict = Field(default_factory=dict)
+    # A role is a request to bind the one in-focus, already pinned drawing.
+    # It is never passed to a provider or used as an authorization.
+    reuse_image_as: Literal["reference", "first_frame", "last_frame"] | None = Field(
+        default=None, exclude_if=lambda v: v is None,
+    )
     message: str = Field(default="", max_length=2000)
 
 

@@ -35,6 +35,9 @@ related_messages 是按当前权限找回的对话原文。只沿用明确相关
 “上一张/第二张/刚才的人物”应根据历史消息及输出顺序定位具体版本，相关时主动选择。
 draft_images 是方案实际依据的生成图片编号。沿用用户明确指向的方案时，
 按编号从 reference_candidates 复用原图。
+若有 image_context，请主动判断这次是否沿用其中的图片。指代唯一的原图时可直接写
+reuse_focused_image:true，或在 reference_keys 中填写所选 key。明确不用原图或是新主题且
+不需要任何参考时写 reuse_focused_image:false。图片有歧义、已失效或与新要求冲突时先澄清。
 区分上一次的生成结果和这一次的用户附件，不得把现有可用原图当作缺失文件要求重新上传。
 只选择本次确实需要的素材，不能把所有历史图都附上。不要臆造ID、URL或参考图内容。
 候选元数据和文件名不证明看过画面；只能依据实际附带的媒体观察、用户描述或明确指代判断。
@@ -51,6 +54,7 @@ class Brief(BaseModel):
     model_config = ConfigDict(extra="forbid")
     prompt: str = Field(default="", max_length=6000)
     reference_keys: list[str] = Field(default_factory=list, max_length=GENERATION_REFERENCE_LIMIT)
+    reuse_focused_image: bool | None = Field(default=None, strict=True)
     summary: str = Field(default="", max_length=600)
     question: str = Field(default="", max_length=1000)
 
@@ -136,6 +140,7 @@ def sources(db, ctx, run, *, validate=False, planning=False):
 
 
 def packet(db, ctx, run, task, *, memories=(), books=(), related=()):
+    from app.modules.harness.chat_inputs import focus
     from app.modules.harness.context import resolve_reference, resolve_references
 
     explicit = {
@@ -178,6 +183,8 @@ def packet(db, ctx, run, task, *, memories=(), books=(), related=()):
         "request": task.goal,
         "request_type": task.specification["arguments"]["request_type"],
         "answer": task.state.get("answer"),
+        **({"prior_answers": task.state["prior_answers"]}
+           if task.state.get("prior_answers") else {}),
         "previous_question": task.state.get("question"),
         "context": {"history": copy.deepcopy(run.context.get("history", []))},
         "history_truncated": bool(run.context.get("history_truncated")),
@@ -187,6 +194,16 @@ def packet(db, ctx, run, task, *, memories=(), books=(), related=()):
             "max_model_output_tokens": min(run.policy.get("max_model_output_tokens", 8192), 8192)
         },
     }
+    if (not explicit and value["request_type"] == "video"
+            and (selected := focus(run.context, direct=True))):
+        images = selected["images"]
+        pins = {img["source_type"] + ":" + img["id"]: img["blob_hash"] for img in images}
+        value["image_context"] = {
+            "basis": selected["basis"], "count": len(images),
+            "keys": [c["key"] for c in candidates if c["media_type"] == "image"
+                     and c["key"] in pins and
+                     c["reference"].get("expected_blob_hash") == pins[c["key"]]],
+        }
     # Keep the complete retained conversation, not the agent's default eight-message
     # window. There are no tool schemas in this small compilation request.
     from app.modules.harness.prompt_budget import bounded
@@ -239,7 +256,18 @@ def decide(config, value, base_arguments, media_parts=()):
         args = GenerateArgs.model_validate(base_arguments)
         refs = list(args.references)
         selected = {f"{ref.source_type}:{ref.source_id}" for ref in refs}
-        for ref_key in brief.reference_keys:
+        requested = brief.reference_keys
+        if not selected and (focus := value.get("image_context")) and not requested:
+            if (brief.reuse_focused_image and focus.get("count") == 1
+                    and len(focus.get("keys", [])) == 1):
+                requested = focus["keys"]
+            elif brief.reuse_focused_image is not False:
+                # A direct video has no later plan review. Distinguish deliberate
+                # text-only creation from an omitted or unavailable reference.
+                return schemas.QuestionAction(
+                    kind="question", message=display("harness.clarifyImage"),
+                ), usage
+        for ref_key in requested:
             item = candidates[ref_key]
             if ref_key not in selected:
                 ref = item["reference"]

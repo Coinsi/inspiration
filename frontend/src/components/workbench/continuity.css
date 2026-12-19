@@ -28,6 +28,13 @@
 .continuity-result > svg { color:hsl(var(--accent)); flex:none; }
 .continuity-result[data-status=failed] > svg { color:hsl(34 74% 46%); }
 .continuity-result [role=status] { min-width:0; overflow-wrap:anywhere; font-weight:500; }
+.continuity-answer, .continuity-answer button {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+}
+.continuity-answer, .continuity-result small { color:hsl(var(--muted)); font-size:13px; font-weight:400; }
+.continuity-answer button { min-height:36px; gap:4px; color:hsl(var(--fg)); font-weight:500; }
+.continuity-answer button:hover { text-decoration:underline; text-underline-offset:4px; }
+.continuity-answer button:disabled { opacity:.55; }
 .continuity-result [role=status] span { color:hsl(var(--muted)); margin-inline-end:10px; font-weight:400; }
 .continuity-result button, .continuity-conflict button {
   display:inline-flex; align-items:center; justify-content:center; gap:4px; flex:none;

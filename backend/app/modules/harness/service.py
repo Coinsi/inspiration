@@ -626,6 +626,15 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             run.error = {"code": stop[0], **error_fields(stop[1])} if stop else {}
         elif not was_paused:
             run.error = {}
+    elif data.action == "restore_image":
+        from app.modules.harness.chat_inputs import restore
+
+        pending = next((t for t in rows if t.status == "waiting_plan"
+                        and str(t.id) == run.context.get("pending_plan_task_id")), None)
+        if not pending or run.status != "needs_plan_approval" or not run.plan:
+            raise Conflict(msg("harness.noProposalsWaitingForConfirmation"))
+        restore(db, ctx, run, pending, schemas.Plan.model_validate(pending.state["pending_plan"]),
+                data.restore_role)
     elif data.action == "approve_plan":
         if run.status != "needs_plan_approval" or not run.plan:
             raise Conflict(msg('harness.noProposalsWaitingForConfirmation'))
@@ -674,6 +683,28 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 outline.check_quote(db, ctx, pending.state, plan)
             if media_plan.signature(plan) != pending.state["pending_media_plan"]:
                 raise Conflict(msg("harness.invalidProposal"))
+        if (run.conversation_id and pending and pending.state.get("pending_quote_pins")
+                and not any(pending.state.get(key) for key in compiled_plans.PENDING.values())):
+            from app.modules.harness import chat_inputs
+
+            review = chat_inputs.review(
+                run, pending, plan, standalone=bool(pending.state.get("pending_media_plan"))
+            )
+            estimate = pending.state.get("pending_plan_estimate") or {}
+            if review and review != estimate.get("input_review"):
+                # Older pending quotes have never shown the user this choice.
+                # The first click only refreshes their view, never grants work.
+                pending.state = {**pending.state, "pending_plan_estimate": {
+                    **estimate, "input_review": review,
+                }}
+                run.revision += 1
+                event(db, run, "user.approve_plan", {
+                    "request": data.model_dump(mode="json"), "result": "inputs_changed",
+                }, actor_id=ctx.user.id, request_key=data.request_key)
+                db.flush()
+                return
+            if bool(review or estimate.get("input_review")) != data.accept_input_change:
+                raise Conflict(msg("harness.reviewChatImages"))
         quotes = None
         if (
             run.conversation_id and pending and not data.review_id
@@ -796,7 +827,14 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
         if not targets:
             raise Conflict(msg('harness.noStepsToWaitForResponse'))
         for task in targets:
-            task.state = {**task.state, "answer": data.message}
+            state = dict(task.state)
+            # A later clarification supplements rather than erases earlier
+            # user choices. Keep only authenticated answers to this task.
+            if run.conversation_id and state.get("answer"):
+                state["prior_answers"] = [
+                    *state.get("prior_answers", []), state["answer"][:1000],
+                ][-6:]
+            task.state = {**state, "answer": data.message}
             if deciding(run, task):
                 # The user just clarified the deliverable. Never unlock an
                 # approved plan, a fixed file requirement or a quote-only cap.

@@ -18,13 +18,22 @@ from app.storage import cas
 
 INSTRUCTIONS = """
 chat_media 是本对话已核验的可复用素材，按消息顺序排列，index 从 1 开始，current 是本轮明确引用。
+focus 标明当前制作相关的图片。selection 是用户明确选的图，draft 是紧邻方案绑定的图，
+recent 是相邻的成图候选。用户说“按刚才的要求做”“直接用之前的图”或确认方案时，
+结合原话和已确认的版本沿用对应 input，不要因为追问、改文案或换人物名称就丢失图片。
+用户只改文字时不要擅自切换为纯文生视频。若原图与新要求冲突，说明冲突并询问，不要私自替换。
 根据用户最新指代、消息顺序、尺寸和紧邻方案的 draft_images 对应具体版本，区分竖版、横版和同批多图。
 当用户先要方案、后来要求制作时，沿用明确指向的素材和已采纳方案。换主题、否决或要求另做时不要带入旧图。
 写提示词或方案的 finish 可用 draft_images 返回该方案实际依据的 generation_id 数组。它不授权生成。
 生成时把选中的 input 对象放入 media.plan 对应 items[].references（也适用于 media.quote）。
 例如使用生成结果作首帧时，给 input 补上 role，传入
 [{"generation_id":"实际编号","role":"first_frame"}]。
+单条视频只需要唯一一张有 focus 的生成图时，优先在 media.plan 或 media.quote 动作顶层写
+"reuse_image_as":"first_frame"（也可选 reference 或 last_frame），系统会将原图绑定进 references。
+只对明确沿用该图的请求使用此方式。多图、其他版本和多条目仍逐项填写实际 references。
 普通参考用 reference。保留明确的首帧、尾帧，先核对模型能力、尺寸与参考数量，不混用互斥角色。
+模型要求沿用首帧比例时省略 provider_params.aspect_ratio。只有在 references 中实际列出才会传图，
+仅在 prompt 中描述参考图不会传递图片。只问进度、费用或用图情况时只读实际记录，不能重新制作。
 同一对话中有效的生成结果可直接引用，无须重新上传或转存。不同原图不可凭空替换，不能把全部候选自动附上。
 只有实际附带的图片预览或 media.inspect 提供视觉证据。
 需要细读时从 context.references 取同 ID 的 reference。
@@ -41,6 +50,8 @@ def _key(ref):
 
 def planning_inputs(run, task):
     """A reply may introduce a generated image, never widen a tool's grants."""
+    from app.modules.harness.chat_inputs import selected_generations
+
     fixed = task.specification.get("references") or []
     pins = run.context.get("references", [])
     if not (
@@ -63,6 +74,8 @@ def planning_inputs(run, task):
         if item.get("source_type") == "generation" and item.get("kind") == "image"
         and item.get("id") and item.get("blob_hash")
     }
+    if not run.context.get("current_attachments"):
+        selections = selected_generations(run.context)
     added = [
         ref for ref in pins if ref["kind"] == "generation" and ref.get("required")
         and _key(ref) not in bound and not ref.get("region")
@@ -121,6 +134,10 @@ def bindings(run, bundle):
             for field, kind in (("attachments", "attachment"), ("references", "generation")):
                 for i, raw in enumerate(message.get(field, []), 1):
                     collect(raw, "selection", kind, i, message)
+    prior = run.context.get("chat_image_focus") or {}
+    for i, raw in enumerate(prior.get("images", []), 1):
+        if (raw["source_type"], raw["id"]) not in selected:
+            collect(raw, prior["basis"], raw["source_type"], i)
     for i, raw in enumerate(run.context.get("current_attachments", []), 1):
         collect(raw, "current", "attachment", i)
     return list(selected.values())

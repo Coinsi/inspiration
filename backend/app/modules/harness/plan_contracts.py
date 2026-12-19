@@ -508,12 +508,13 @@ def proposal_estimate(
         "items": [
             {
                 "key": task.key, "points": format(amount, "f"),
+                **({"media_inputs": quote["media_inputs"]} if "media_inputs" in quote else {}),
                 **({
                     field: compiled_quotes[task.key][field] for field in KINDS.values()
                     if field in compiled_quotes[task.key]
                 } if compiled_quotes else {}),
             }
-            for task, amount in zip(steps, costs, strict=True)
+            for task, amount, quote in zip(steps, costs, quotes, strict=True)
         ],
     }
 

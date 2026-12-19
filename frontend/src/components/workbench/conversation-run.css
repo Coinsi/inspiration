@@ -89,6 +89,23 @@
 }
 .conversation-decision footer { margin-top: 6px; }
 .conversation-plan-decision { margin-block: 10px; gap: 12px; }
+.plan-sources, .plan-source-review, .plan-restore {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.plan-sources { flex-basis: 100%; flex-wrap: wrap; font-size: 13px; }
+.plan-input-image { width: 54px; height: 42px; border-radius: 7px; flex: none; }
+.plan-input-image img { object-fit: contain; }
+.plan-source-review .plan-input-image { width: 76px; height: 60px; }
+.plan-source-review > div:last-child { min-width: 0; }
+.plan-restore { flex-wrap: wrap; margin-top: 6px; gap: 6px; }
+.plan-restore > span { color: hsl(var(--muted)); font-size: 12px; }
+@media (max-width: 540px) {
+  .plan-source-review { align-items: flex-start; }
+  .plan-source-review .plan-input-image { width: 48px; height: 48px; }
+}
 .plan-quote-notice {
   flex-basis: 100%;
   padding: 10px 12px;

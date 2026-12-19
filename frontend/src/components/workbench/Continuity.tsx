@@ -8,6 +8,7 @@ import { snapshot, type ChatRun, type ChatStep } from "./ConversationRun";
 import type { MediaProgress } from "./ConversationGenerationProgress";
 import type { MediaOutput } from "./ConversationMedia";
 import { productionBriefStatus } from "./ProductionTask";
+import { inputCounts, inputSummary } from "./input-summary";
 import "./continuity.css";
 
 export type Followup = "interact"|"ask"|"guidance"|"append"|"respond";
@@ -50,7 +51,10 @@ function taskLabel(source: Producer) {
   const active = run.status === "running" || run.status === "queued";
   if (active && media && ["queued", "generating", "materializing"].includes(media.phase))
     return media.title;
-  if (run.status === "needs_plan_approval") return copy("plan");
+  if (run.status === "needs_plan_approval") {
+    return copy(run.plan_estimate?.status === "estimated" && run.plan_estimate.input_review
+      ? "reviewImages" : "plan");
+  }
   if (run.status === "needs_attention" && run.questions?.length) return message("workbench:awaitingYourReply");
   const projection = snapshot(run, source.progress);
   const brief = projection && productionBriefStatus(projection);
@@ -69,8 +73,22 @@ function taskLabel(source: Producer) {
     needs_attention:"awaitingConfirmation"}[run.status] || "inProgress"));
 }
 
-export function FollowupStatus({ source, locate, inspect }: {
+function videoInputs(source: Producer) {
+  const {production: run, media_progress: media, outputs = []} = source.context;
+  if (run?.status === "needs_plan_approval") {
+    const estimate = run.plan_estimate;
+    if (estimate?.status === "estimated" && estimate.items.length === 1 &&
+        run.plan?.tasks?.find(task => task.key === estimate.items[0].key)?.arguments?.request_type === "video")
+      return inputSummary(inputCounts(estimate.items[0].media_inputs));
+    return "";
+  }
+  if (media?.kind === "video" && !media.batch && media.input_counts) return inputSummary(media.input_counts);
+  return outputs.length === 1 && outputs[0].type === "video" ? inputSummary(outputs[0].input_counts) : "";
+}
+
+export function FollowupStatus({ source, locate, inspect, readOnly, forward, disabled }: {
   source: Producer; locate: () => void; inspect: () => void;
+  readOnly?: boolean; forward?: () => void; disabled?: boolean;
 }) {
   const { t } = useI18n();
   const { production: run, outputs = [] } = source.context;
@@ -80,16 +98,26 @@ export function FollowupStatus({ source, locate, inspect }: {
     : run.status === "needs_attention" && run.questions?.length ? "locateQuestion"
     : outputs.length === 1 && outputs[0].type === "video" ? "locateVideo"
     : outputs.length ? "locateResult" : "locate";
-  return <div className="continuity-result" data-status={run.status}>
+  const inputs = videoInputs(source);
+  return <>
+    {readOnly && <div className="continuity-answer">
+      {copy("answerOnly")}
+      {forward && <button type="button" disabled={disabled} onClick={forward}>
+        {copy("forward")}<ArrowUpRight size={14} aria-hidden/>
+      </button>}
+    </div>}
+    <div className="continuity-result" data-status={run.status}>
     <Icon aria-hidden size={16}/>
-    <div role="status" aria-atomic="true"><span>{t("workbench:continuity.current")}</span>{taskLabel(source)}</div>
+    <div role="status" aria-atomic="true"><span>{t("workbench:continuity.current")}</span>{taskLabel(source)}
+      {inputs && <small> · {inputs}</small>}
+    </div>
     {!!outputs.length && ["failed", "succeeded", "canceled"].includes(run.status) &&
       <button type="button" className="continuity-inspect" onClick={inspect}
         aria-label={t("workbench:generateDetails")} title={t("workbench:generateDetails")}>
         <CircleGauge size={16} aria-hidden/>
       </button>}
     <button type="button" onClick={locate}>{copy(target)}<ArrowUp size={14} aria-hidden/></button>
-  </div>;
+  </div></>;
 }
 
 export function RunBar({ run, source, disabled, action, setAction, progress, expanded, asking }: {
@@ -97,14 +125,15 @@ export function RunBar({ run, source, disabled, action, setAction, progress, exp
   expanded: boolean; run: ChatRun | null; disabled: boolean; action: Followup;
   setAction: (mode: Followup) => void; progress: () => void; asking: boolean;
 }) {
-  const options:Followup[] = ["interact","ask","guidance","append"];
-  if (run?.questions?.length === 1) options.push("respond");
   if (!run) return null;
+  const options:Followup[] = run.direct_request ? ["interact","ask"] : ["interact","ask","guidance","append"];
+  const canReply = run.questions?.length === 1 && !run.questions[0].requires_confirmation;
+  if (canReply) options.push("respond");
   return <div className="continuity-bar">
     {run && <>
       <button type="button" onClick={progress} aria-expanded={expanded} disabled={disabled} title={copy("progress")} aria-label={copy("progress")}>
         <CircleGauge size={15}/>{source ? taskLabel(source) : copy("shortProgress")}</button>
-      {!run.direct_request && <SelectField label={copy("steering")} disabled={disabled} value={action}
+      {(!run.direct_request || canReply) && <SelectField label={copy("steering")} disabled={disabled} value={action}
         onChange={v=>setAction(v as Followup)} options={options.map(value=>({value,label:copy(value)}))}/>}
       {asking && <small role="status">{copy("busy")}</small>}
     </>}
