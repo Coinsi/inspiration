@@ -29,7 +29,7 @@ import { MediaAudio } from "@/components/MediaAudio";
 import { VideoTools } from "@/components/VideoTools";
 import { CharacterTools } from "@/components/CharacterTools";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Check,
   Star,
@@ -66,6 +66,8 @@ const PROVIDER_LABEL: Record<string, string> = {
   gpt_image: "GPT Image",
 };
 
+const FrameHint = lazy(() => import("./film/FrameHint"));
+
 function GenerationPanelContent({
   projectId,
   targetType,
@@ -79,6 +81,7 @@ function GenerationPanelContent({
   contextLabel,
   initialMediaType = "image",
   initialProvider = "",
+  incomingFrame,
   onSelectionChange,
   useStoryboardPrompt,
   onChooseReferences,
@@ -95,6 +98,7 @@ function GenerationPanelContent({
   contextLabel?: string;
   initialMediaType?: "image" | "video";
   initialProvider?: string;
+  incomingFrame?: string;
   onSelectionChange?: (media: string, model: string) => void;
   useStoryboardPrompt?: boolean;
   onChooseReferences?: (section: "assets" | "media") => void;
@@ -207,6 +211,8 @@ function GenerationPanelContent({
     enabled: !!shot,
   });
   const [sourceId, setSourceId] = useState("");
+  const [cutStarter, setCutStarter] = useState("");
+  const selectSource = (id: string) => { setCutStarter(""); setSourceId(id); };
   const [lastId, setLastId] = useState("");
   const [editing, setEditing] = useState<Generation | null>(null);
   const [videoTools, setVideoTools] = useState<Generation | null>(null);
@@ -248,12 +254,15 @@ function GenerationPanelContent({
   const useAsFrame = type === "video" && !!caps?.features.includes("first_frame");
   const supportsReference = !!caps && caps.modalities.includes(type) && caps.max_reference_images !== 0
     && (useAsFrame || caps.features.some(feature => feature === "img2img" || feature === "reference"));
-  const sourceBlocked = !!sourceId && !supportsReference;
+  // A match frame explicitly chosen as a first frame must not silently
+  // become a generic reference when the operator changes video models.
+  const needsFrame = !!cutStarter && cutStarter === sourceId && !useAsFrame;
+  const sourceBlocked = !!sourceId && (!supportsReference || needsFrame);
   const supportsLastFrame = type === "video" && !!caps?.features.includes("last_frame") && caps.max_reference_images !== 0;
   const lastFrameBlocked = type === "video" && !!lastId && !supportsLastFrame;
   const referenceBlocked = sourceBlocked || lastFrameBlocked;
   const firstFrame = useAsFrame && supportsReference ? sourceId || undefined : undefined;
-  const explicitSource = supportsReference && !useAsFrame ? sourceId || undefined : undefined;
+  const explicitSource = supportsReference && !useAsFrame && !needsFrame ? sourceId || undefined : undefined;
   const lastFrame = supportsLastFrame ? lastId || undefined : undefined;
   const ratioFromFrame = ratioFollowsImage(caps, [
     ...(firstFrame ? [{ role: "first_frame" }] : []),
@@ -408,6 +417,10 @@ function GenerationPanelContent({
   );
   const showHistory = !shot || historyOpen;
   const reference = gens?.find((g) => g.id === sourceId);
+  const frameCandidate = shot && type === "video" && (!sourceId || sourceId === firstFrame || needsFrame) ? gens?.find(g =>
+    g.id === (sourceId || incomingFrame) && g.target_type === "shot" && g.target_id === targetId &&
+    g.output_type === "image" && g.input_refs?.options?.operation === "cut_frame",
+  ) : undefined;
   const labels = useMemo(() => generationLabels(gens || [], locale), [gens, locale]);
   const sourceLabel = (id: string) => labels.get(id) || (uiText("models:otherSource"));
   const referenceOptions = useMemo(() => [
@@ -533,6 +546,7 @@ function GenerationPanelContent({
                     ]}
                     onChange={(value) => {
                       selectProvider("", value);
+                      if (cutStarter && value !== "video") selectSource("");
                       setType(value);
                     }}
                   />
@@ -623,6 +637,13 @@ function GenerationPanelContent({
             </div>
 
             <div className="generation-prompt-fields">
+              {frameCandidate && <div ref={referencePreview} tabIndex={-1} className="scroll-mt-4"
+                role="group" aria-label={uiText("cinema:frameTitle")}><Suspense fallback={null}>
+                <FrameHint project={projectId} frame={frameCandidate} supported={useAsFrame && supportsReference}
+                  selected={sourceId === frameCandidate.id}
+                  remove={() => { selectSource(""); promptInput.current?.focus(); }}
+                  use={() => { setSourceId(frameCandidate.id); setCutStarter(frameCandidate.id); }} />
+              </Suspense></div>}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="generation-field-title">
                   {type === "video" ? (uiText("models:videoPrompt")) : (uiText("models:imagePrompt"))}
@@ -659,7 +680,7 @@ function GenerationPanelContent({
                   }}
                 />
               </Modal>
-              {sourceId && (
+              {sourceId && !frameCandidate && (
                 <div className="generation-reference-preview scroll-mt-4" ref={referencePreview} tabIndex={-1}
                   role="group" aria-label={uiText("models:selectedReference")}>
                   {reference?.output_blob_hash && <div className="h-14 w-16 shrink-0 overflow-hidden rounded-md">
@@ -682,7 +703,7 @@ function GenerationPanelContent({
                   </div>
                   <button type="button" className="shrink-0 p-2 text-xs text-muted-foreground"
                     aria-label={uiText("models:removeThisReference")} onClick={() => {
-                      setSourceId("");
+                      selectSource("");
                       promptInput.current?.focus();
                     }}>{uiText("models:remove")}</button>
                 </div>
@@ -753,7 +774,7 @@ function GenerationPanelContent({
                   <SelectField
                     label={uiText("models:referenceForThisGeneration")}
                     value={sourceId}
-                    onChange={setSourceId}
+                    onChange={selectSource}
                     options={referenceOptions}
                   />
                 </label>
@@ -831,7 +852,7 @@ function GenerationPanelContent({
                   {type === "video" && (!shot || settingsOpen || sourceId || lastId) && (
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       {([
-                        ["first_frame", uiText("models:firstFrameGenerationpanel"), firstFrame ?? "", setSourceId],
+                        ["first_frame", uiText("models:firstFrameGenerationpanel"), firstFrame ?? "", selectSource],
                         ["last_frame", uiText("models:lastFrame"), lastId, setLastId],
                       ] as const).map(([feature, label, value, setter]) => (
                         <label key={feature} className="grid justify-items-start gap-1.5 text-xs">
@@ -1189,10 +1210,10 @@ function GenerationPanelContent({
                           aria-pressed={sourceId === g.id}
                           onClick={() => {
                             if (sourceId === g.id) {
-                              setSourceId("");
+                              selectSource("");
                               return;
                             }
-                            setSourceId(g.id);
+                            selectSource(g.id);
                             requestAnimationFrame(() => {
                               referencePreview.current?.focus({ preventScroll: true });
                               referencePreview.current?.scrollIntoView({ block: "nearest" });

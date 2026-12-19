@@ -29,6 +29,16 @@ try {
   await page.goto(APP_URL);
   await page.locator("[data-film=dawn]").first().click();
   await button("我的分镜").click();
+  const still = page.locator(".study-print img");
+  await still.waitFor();
+  await button("构图辅助线").click();
+  assert.equal(await page.locator(".study-gate[data-guides]").count(), 1);
+  const directionBox = page.locator(".study-side textarea");
+  const originalText = await directionBox.inputValue();
+  await button("写入说明").click();
+  assert.match(await directionBox.inputValue(), /#[A-Z0-9]{6}/);
+  await button("移除色板").click();
+  assert.equal(await directionBox.inputValue(), originalText);
   const slider = page.locator(".study-boundaries input").first();
   await slider.focus();
   await page.keyboard.press("ArrowRight");
@@ -89,6 +99,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll(".proof-picture img").length === 2 &&
     !document.querySelector(".proof-blank"));
   assert.ok(!(await page.locator(".proof-pages").innerText()).includes(direction));
+  assert.equal(await page.locator(".proof-ink:has(span)").count(), 2);
   await checkScreen("proposal");
   const pdf = await page.pdf({
     preferCSSPageSize: true, printBackground: true,

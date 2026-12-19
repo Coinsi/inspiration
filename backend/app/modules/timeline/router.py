@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
-from app.modules.timeline import schemas, service, storyboard
+from app.modules.generation.schemas import JobOut
+from app.modules.timeline import cut_frame, schemas, service, storyboard
 
 router = APIRouter(prefix="/projects/{project_id}", tags=["timeline"])
 EDIT = require_action("timeline.edit")
@@ -67,6 +68,16 @@ def create_timeline(
     db: Session = Depends(get_db, scope="function"),
 ):
     return service.create_timeline(db, ctx, data)
+
+
+@router.post("/timelines/{timeline_id}/cut-frame", response_model=JobOut)
+def extract_cut_frame(
+    timeline_id: uuid.UUID,
+    data: cut_frame.FrameRequest,
+    ctx: Annotated[ProjectContext, Depends(EDIT)],
+    db: Annotated[Session, Depends(get_db, scope="function")],
+):
+    return cut_frame.submit(db, ctx, timeline_id, data)
 
 
 @router.post("/timelines/storyboard")

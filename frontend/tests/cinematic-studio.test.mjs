@@ -14,6 +14,7 @@ const { outputFiles } = await build({
       'export * from "./lib/script-review";',
       'export * from "./lib/timeline-return";',
       'export * from "./lib/cut-review";',
+      'export * from "./lib/cut-frame";',
       'export { edit, undo } from "./lib/timeline-edit";',
     ].join("\n"),
     resolveDir: fileURLToPath(new URL("../src/", import.meta.url)),
@@ -23,7 +24,7 @@ const { outputFiles } = await build({
   write: false,
 });
 const {
-  stillPalette, cameraCrop, checkWindow, cutFrame, highlights, fitsClip, replaceInstance, edit, undo,
+  checkCutFrame, cutTime, stillPalette, cameraCrop, checkWindow, cutFrame, highlights, fitsClip, replaceInstance, edit, undo,
   films, shotAt, duration, initialDurations, split, merge, retime, boundary, frameTimes,
   suggestedDurations, reviewScript, lengthOf, rememberPosition, readPosition,
 } = await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].text).toString("base64"));
@@ -163,6 +164,26 @@ test("still framing stays within source edges and follows the playhead on every 
   }
   for (const key of ["unknown", "static", undefined]) {
     assert.deepEqual(cameraCrop(key, 1, 3), { scale: 1, x: 0, y: 0 });
+  }
+});
+
+test("a saved match frame tracks its own cut and its direct neighbor, independent of incidental revisions", () => {
+  const options = { operation: "cut_frame", item_id: "first", target_item_id: "next", start_ms: 800, end_ms: 4000 };
+  const frame = { target_id: "B", input_refs: { options, source_generation_id: "source" } };
+  const a = { id: "first", generation_id: "source", shot_id: "A", in_point_ms: 800, duration_ms: 3200 };
+  const b = { id: "next", generation_id: "dest", shot_id: "B" };
+  const c = { ...a, id: "reprise" };
+  const doc = { revision: 12, items: [a, b, c] };
+  assert.equal(cutTime(3960), "00:03.960");
+  assert.equal(cutTime(60403), "01:00.403");
+  assert.ok(checkCutFrame(frame, doc, "different"));
+  assert.ok(checkCutFrame(frame, { ...doc, revision: 17, subtitles: [{}] }));
+  assert.ok(checkCutFrame(frame, { items: [{ ...a, generation_id: null }, b] }, "source"));
+  assert.ok(checkCutFrame(frame, { items: [{ ...a, duration_ms: 0, out_point_ms: 4000 }, b] }));
+  for (const items of [[c, b], [a, c, b], [{ ...a, duration_ms: 3100 }, b],
+    [{ ...a, generation_id: null }, b], [{ ...a, generation_id: "other" }, b],
+    [a, { ...b, shot_id: "C" }], [b, a]]) {
+    assert.equal(checkCutFrame(frame, { items }, "other"), false);
   }
 });
 

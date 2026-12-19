@@ -601,7 +601,10 @@ export interface Generation {
     routing?: { model_name?: string };
     provider_params?: { aspect_ratio?: string; resolution?: string; duration?: number };
     engineering_change_id?: string;
-    options?: { timeline_revision?: number; height?: number; aspect_ratio?: string; mute?: boolean; subtitle_mode?: string };
+    options?: {
+      timeline_revision?: number; height?: number; aspect_ratio?: string; mute?: boolean; subtitle_mode?: string;
+      operation?: string; timeline_id?: string; item_id?: string; target_item_id?: string; start_ms?: number; end_ms?: number;
+    };
     engineering_work_id?: string;
     original_prompt?: string;
     skills?: { id: string; name: string; revision: number }[];

@@ -155,6 +155,11 @@ def process_files(data, options, canceled=lambda: False):
         if not info["has_video"]:
             raise ValueError("素材中没有可读取的视频画面")
         validate_options(options, info)
+        if options["operation"] == "cut_frame":
+            from app.modules.generation.cut_frames import extract
+
+            yield [extract(src, root / "cut.png", options["start_ms"], options["end_ms"], canceled)]
+            return
         if options["operation"] == "frames":
             outputs = []
             for index, time_ms in enumerate(options["times_ms"]):

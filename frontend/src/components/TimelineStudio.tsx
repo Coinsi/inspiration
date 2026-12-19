@@ -27,11 +27,12 @@ import {
 import { timelineSources } from "@/lib/timeline-sources";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { replaceInstance } from "@/lib/cut-review";
+import type { FrameTarget } from "./film/CutFrame";
 import type { ComparisonTarget } from "./film/CutComparison";
 import { readPosition, rememberPosition } from "@/lib/timeline-return";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
-  ArrowLeft, ArrowDown, ArrowUp, Columns2, Download, Film, PanelRight, Plus,
+  ArrowLeft, ArrowDown, ArrowUp, Columns2, Download, Film, PanelRight, Plus, ScanLine,
   Redo2, Save, Trash2, Undo2, X, Scissors, MessagesSquare, Check, CloudUpload, MoveHorizontal, Space,
 } from "lucide-react";
 import {
@@ -65,6 +66,7 @@ import {
   TimelineSavedHistory,
 } from "@/components/TimelineTracks";
 
+const CutFrame = lazy(() => import("./film/CutFrame"));
 const CutComparison = lazy(() => import("./film/CutComparison"));
 
 export function TimelineStudio({
@@ -244,6 +246,7 @@ function TimelineDraft({
   });
   const [preview, setPreview] = useState("");
   const [clipPreview, setClipPreview] = useState<number | null>(null);
+  const [still, setStill] = useState<FrameTarget>();
   const [comparison, setComparison] = useState<ComparisonTarget>();
   const [panel, setPanel] = useState<
     "clips" | "visuals" | "tracks" | "history"
@@ -644,7 +647,7 @@ function TimelineDraft({
       className={`timeline-draft editing-workspace ${hasContent ? "has-content" : "is-empty"} ${clips.length ? "has-clips" : ""} ${propertiesOpen ? "has-properties" : ""} ${exportOpen ? "is-exporting" : ""}`}
       tabIndex={-1}
       onKeyDown={(e) => {
-        if (comparison) return;
+        if (comparison || still) return;
         const target = e.target as HTMLElement;
         if (!(e.ctrlKey || e.metaKey) || e.altKey) {
           if (
@@ -1699,6 +1702,15 @@ function TimelineDraft({
               }
             >{uiText("editing:closeTheGaps")}</button>
           )}
+          {take?.id && take.shot_id && currentTake && sourceBounds[currentTake]?.image === false &&
+            <Button size="sm" variant="ghost" disabled={!saved || invalid || pending || draft.conflict}
+              title={uiText(saved ? "cinema:frameHelp" : "cinema:frameUnsaved")}
+              onClick={() => {
+                workspaceRef.current?.querySelectorAll("video,audio").forEach(el => (el as HTMLMediaElement).pause());
+                setStill({ take, following: clips[activeClip + 1], source: currentTake, index: activeClip, revision });
+              }}>
+              <ScanLine size={15} />{uiText("cinema:frameTitle")}
+            </Button>}
           {take?.shot_id && currentTake && <Button
             size="sm" variant="ghost" className="cut-compare-trigger" disabled={invalid || pending || draft.conflict}
             onClick={openComparison}>
@@ -1716,6 +1728,20 @@ function TimelineDraft({
           </Button>
         </div>
       )}
+      {still && <Suspense fallback={<div role="status" className="film-loading">{uiText("cinema:loading")}</div>}>
+        <CutFrame project={projectId} timeline={timelineId} shots={shots} target={still}
+          disabled={!saved || !!draft.conflict || invalid || pending || revision !== still.revision || currentTake !== still.source}
+          close={() => setStill(undefined)}
+          go={(shot, id) => {
+            const entry = location.state?.cutReturn || location.key;
+            rememberPosition(projectId, timelineId, entry, {
+              revision, position: compositionTime, clip: activeClip, range, track: trackFocus, focus: focusId,
+            });
+            const query = new URLSearchParams({ shot, tab: "gen", media: "video", cutFrame: id,
+              return: location.pathname + location.search });
+            navigate(base + "/shots?" + query, { state: { cutReturn: entry } });
+          }} />
+      </Suspense>}
       {comparison && <Suspense fallback={<div role="status" className="film-loading">{uiText("cinema:loading")}</div>}>
         <CutComparison project={projectId} target={comparison}
           disabled={!!draft.conflict || invalid || pending || currentTake !== comparison.source}

@@ -11,6 +11,7 @@ import {
   useParams,
   useSearchParams,
   useNavigate,
+  useLocation,
   Navigate,
 } from "react-router-dom";
 import GenerationPanel from "@/components/GenerationPanel";
@@ -62,6 +63,7 @@ function ShotsWorkspace() {
   const { projectId } = useParams();
   const base = `/projects/${projectId}`;
   const [search, setSearch] = useSearchParams();
+  const location = useLocation();
   const requestedShot = search.get("shot");
   const requestedTab = search.get("tab");
   const storyboardPrompt = search.get("from") === "storyboard" && ["image", "video"].includes(search.get("media") ?? "");
@@ -75,7 +77,8 @@ function ShotsWorkspace() {
   const underlyingTab = referencesOpen ? search.get("workspace") || "overview" : requestedTab;
   const mtab = underlyingTab === "review" || underlyingTab === "overview" ? underlyingTab : "gen";
   const returnTo = projectReturnPath(search.get("return"), base);
-  const returnLabel = returnTo?.pathname.startsWith(base + "/assets/")
+  const returnLabel = returnTo?.pathname === base + "/cuts" ? uiText("cinema:frameBack") :
+    returnTo?.pathname.startsWith(base + "/assets/")
     ? uiText("production:backToAssetDetails")
     : returnTo?.pathname === base + "/materials" || returnTo?.pathname.startsWith(base + "/library")
       ? uiText("production:backToMaterials")
@@ -84,7 +87,7 @@ function ShotsWorkspace() {
   const openShot = (s: Shot) => {
     const next = new URLSearchParams(search);
     next.set("shot", s.id);
-    if (s.id !== requestedShot) { next.delete("media"); next.delete("model"); }
+    if (s.id !== requestedShot) { next.delete("media"); next.delete("model"); next.delete("cutFrame"); }
     setSearch(next, { replace: true });
   };
   function changeTab(tab: string) {
@@ -156,7 +159,9 @@ function ShotsWorkspace() {
   }, [open?.id]);
   function closeWorkspace() {
     if (returnTo) {
-      navigate(returnTo.pathname + returnTo.search + returnTo.hash);
+      navigate(returnTo.pathname + returnTo.search + returnTo.hash, {
+        state: returnTo.pathname === base + "/cuts" ? { cutReturn: location.state?.cutReturn } : undefined,
+      });
       return;
     }
     navigate(open ? `${base}/storyboard?scene=${open.scene_id}` : `${base}/storyboard`);
@@ -414,6 +419,7 @@ function ShotsWorkspace() {
                 targetType="shot"
                 targetId={open.id}
                 shot={open}
+                incomingFrame={search.get("cutFrame") ?? undefined}
                 initialMediaType={search.get("media") === "video" ? "video" : "image"}
                 initialProvider={storyboardPrompt ? search.get("model") ?? undefined : undefined}
                 useStoryboardPrompt={storyboardPrompt}
