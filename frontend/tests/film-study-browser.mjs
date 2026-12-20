@@ -42,6 +42,29 @@ try {
   assert.ok(Math.abs(openedAt - 7.46) < 0.002);
   await page.locator(".study-capture").click();
   await page.locator(".study-revert").waitFor();
+  // Continuous playback should use the video decoder, even with a small
+  // start-up delay. Repeated seeks can look correct at the final timestamp.
+  await page.waitForFunction(() => {
+    const video = document.querySelector(".study-picture video");
+    return video?.readyState >= 3 && !video.seeking;
+  });
+  const reference = page.locator(".study-picture video");
+  await reference.evaluate(video => {
+    window.seekCount = 0;
+    video.addEventListener("seeking", () => window.seekCount++);
+  });
+  const transport = page.locator(".study-monitor .film-transport button").nth(1);
+  await transport.click();
+  await page.waitForFunction(() => document.querySelector(".study-picture video").currentTime > 8.6);
+  assert.ok(await page.evaluate(() => window.seekCount < 6), "reference keeps re-seeking");
+  await transport.click();
+  await page.waitForFunction(() => {
+    const video = document.querySelector(".study-picture video");
+    const at = Number(document.querySelector(".study-monitor .film-scrub").value);
+    const cut = 5.208334;
+    const expected = cut + (at - 5.2) * (video.duration - cut) / 5.2;
+    return video.paused && !video.seeking && Math.abs(expected - video.currentTime) < .01;
+  });
   await button("台词 / 旁白").click();
   await page.locator(".study-side textarea").fill("只留在本地的台词。");
   await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {

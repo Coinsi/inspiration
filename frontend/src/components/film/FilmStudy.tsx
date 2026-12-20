@@ -135,9 +135,14 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, st
     return () => { live = false; };
   }, [playing, movie, setPlaying, t]);
 
+  function locateVideo(at: number) {
+    // A deliberate scrub should take effect even inside the playback tolerance.
+    if (video.current) video.current.currentTime = comparing
+      ? matchMoment(edited, original, at).time : at;
+  }
   function scrub(at: number) {
     seek(at);
-    if (movie && video.current) video.current.currentTime = at;
+    locateVideo(at);
   }
   function jump(index: number) {
     setPlaying(false);
@@ -195,6 +200,7 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, st
     // Stop just inside this shot. Let the normal play action continue
     // from the same frame, without changing which shot the user is editing.
     const from = duration(frames.slice(0, active));
+    if (comparing) locateVideo(from);
     playRange(from, from + frame.seconds - .01);
   }
   async function replace(file: File) {
@@ -314,7 +320,7 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, st
                 </span>}
               {comparing && <>
                 <span data-plate="original">
-                  {originalVideo ? <MatchedVideo src={originalVideo} moment={match} playing={playing} poster={film.frames[active].picture}
+                  {originalVideo ? <MatchedVideo element={video} src={originalVideo} moment={match} playing={playing} poster={film.frames[active].picture}
                     loaded={setFilmLength} failed={lostVideo} /> :
                     <img alt={film.frames[active].name} src={film.frames[active].picture} />}
                 </span>

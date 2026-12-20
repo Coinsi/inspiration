@@ -9,6 +9,20 @@ export function stepReference(grid: SourceGrid | undefined, position: number, le
   return next >= 0 && next < grid.count ? tickTime(grid, next) : position;
 }
 
+export const minFollowRate = 1 / 8;
+export const maxFollowRate = 8;
+
+// Audio-backed video can start a few dozen milliseconds after the UI clock.
+// Catch up gradually. Separate entry/exit thresholds avoid changing speed
+// on every frame when the clocks hover at the edge of the tolerance.
+export function followRate(rate: number, drift: number, current: number) {
+  const lag = drift / rate;
+  const late = lag > (current > rate * 1.01 ? .008 : .032);
+  const early = lag < (current < rate * .99 ? -.008 : -.032);
+  const correction = late ? 1.08 : early ? .92 : 1;
+  return Math.max(minFollowRate, Math.min(maxFollowRate, rate * correction));
+}
+
 // Boundaries include the out point. Keep frame-accurate original cuts independent
 // of the tenths used for editable shot lengths.
 export function editClock(frames: { seconds: number }[]) {

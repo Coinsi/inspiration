@@ -27,7 +27,7 @@ const { outputFiles } = await build({
 });
 const {
   captionParts, timeCaptions, captionAt, shotCaptions,
-  editClock, referenceClock, matchMoment, stepReference,
+  editClock, referenceClock, matchMoment, stepReference, followRate,
   clampFrame, namedMove, framingAt, readFrames, fromBoard, directionFor, cropBox, presets, keyframes, splitClip,
   checkCutFrame, cutTime, stillPalette, cameraCrop, checkWindow, cutFrame, highlights, fitsClip, replaceInstance, edit, undo,
   films, shotAt, duration, sampleLink, sampleEntry, initialDurations, split, merge, retime, boundary, frameTimes,
@@ -110,6 +110,21 @@ test("source stepping matches the actual presentation timestamps at both sample 
   assert.equal(stepReference(undefined, 0, 10.3, 1), .05);
   assert.equal(stepReference(undefined, .03, 10.3, -1), 0);
   assert.equal(stepReference(undefined, 10.28, 10.3, 1), 10.3);
+});
+
+test("a muted reference corrects its start delay without oscillating or exceeding native rates", () => {
+  for (const speed of [.65, 1, 2.2]) {
+    assert.equal(followRate(speed, .018 * speed, speed), speed);
+    const faster = followRate(speed, .06 * speed, speed);
+    const slower = followRate(speed, -.06 * speed, speed);
+    assert.ok(faster > speed && slower < speed);
+    assert.equal(followRate(speed, .018 * speed, faster), faster);
+    assert.equal(followRate(speed, -.018 * speed, slower), slower);
+    assert.equal(followRate(speed, .005 * speed, faster), speed);
+    assert.equal(followRate(speed, -.005 * speed, slower), speed);
+  }
+  assert.equal(followRate(.125, -.05, .125), .125);
+  assert.equal(followRate(8, .5, 8), 8);
 });
 
 test("comparing a retimed cut follows shot progress in both directions and keeps native boundaries", () => {
