@@ -40,6 +40,21 @@ try {
   await page.locator(".study-capture:not(:disabled)").waitFor();
   const openedAt = await page.locator(".study-picture video").evaluate(video => video.currentTime);
   assert.ok(Math.abs(openedAt - 7.46) < 0.002);
+  // Simulate an initial decoder seek completing at the start of the movie.
+  await page.locator(".study-picture video").evaluate(video => {
+    window.originalPlayer = video;
+    video.currentTime = .01;
+  });
+  const atRequestedFrame = () => page.waitForFunction(() => {
+    const video = document.querySelector(".study-picture video");
+    return video === window.originalPlayer && !video.seeking &&
+      Math.abs(video.currentTime - 7.46) < .002 && document.querySelector(".study-capture:not(:disabled)");
+  });
+  await atRequestedFrame();
+  await button("对照").click();
+  await page.locator(".study-divider").waitFor();
+  await button("原片").click();
+  await atRequestedFrame();
   await page.locator(".study-capture").click();
   await page.locator(".study-revert").waitFor();
   // Continuous playback should use the video decoder, even with a small

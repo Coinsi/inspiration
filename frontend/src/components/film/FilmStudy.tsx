@@ -13,8 +13,8 @@ import { captionAt, downloadSrt, shotCaptions } from "@/lib/shot-captions";
 import { useAuth } from "@/lib/auth";
 import { ApiError, type Project } from "@/lib/api";
 import { duration, sampleLink, type Film, type FilmFrame } from "./catalog";
-import { editClock, matchMoment, referenceClock, stepReference } from "./matchTiming";
-import { Divider, MatchedVideo } from "./StudyMatch";
+import { editClock, matchMoment, referenceClock, seekTolerance, stepReference } from "./matchTiming";
+import { Divider, ReferenceVideo } from "./StudyMatch";
 import { captureStill } from "./videoFrames";
 import { forgetStudy, readPicture, recoverStudy, saveStudy, shotChoices, validFrame, writeStudy } from "./studyDraft";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
@@ -141,6 +141,7 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, st
       ? matchMoment(edited, original, at).time : at;
   }
   function scrub(at: number) {
+    if (movie) setCapture(false);
     seek(at);
     locateVideo(at);
   }
@@ -157,7 +158,7 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, st
     if (next === mode) return;
     setPlaying(false);
     setCapture(false);
-    const time = movie && video.current && !video.current.seeking ? video.current.currentTime : position;
+    const time = movie && playing && video.current && !video.current.seeking ? video.current.currentTime : position;
     setPosition(matchMoment(clock, next === "original" ? original : edited, time).time);
     setMode(next);
   }
@@ -170,11 +171,12 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, st
   }
   function takeFrame() {
     const el = video.current;
-    if (reading || !movie || !el) return;
+    if (reading || !movie || !el || !canCapture) return;
     try {
+      const actual = matchMoment(original, edited, el.currentTime);
+      if (!el.paused || actual.index !== active || Math.abs(el.currentTime - position) > seekTolerance) throw new Error();
       const picture = captureStill(el);
-      if (!el.paused) throw new Error();
-      const next = matchMoment(original, edited, el.currentTime);
+      const next = matchMoment(original, edited, position);
       setPrevious(last => ({ ...last, [next.index]: frames[next.index].picture }));
       setCapture(false);
       update({ picture }, next.index);
@@ -302,33 +304,24 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, st
                 e.preventDefault();
                 scrub(e.key === "ArrowLeft" ? prevFrame : nextFrame);
               }}>
-              {movie ? <video key={movie} ref={video} muted={muted} playsInline preload="auto" poster={film.frames[active].picture}
-                src={movie} onLoadedMetadata={e => {
-                  const el = e.currentTarget;
-                  if (Number.isFinite(el.duration)) setFilmLength(el.duration);
-                  if (position) el.currentTime = position;
-                }} onLoadedData={e => setCapture(!e.currentTarget.seeking)}
-                onSeeking={() => setCapture(false)} onSeeked={() => setCapture(true)}
-                onTimeUpdate={e => { if (!e.currentTarget.seeking && !e.currentTarget.paused) setPosition(e.currentTarget.currentTime); }}
-                onEnded={() => { setPosition(total); setPlaying(false); }} onError={lostVideo} /> :
-                <span data-plate="edit">
-                  <Viewfinder key={active} elapsed={position - clock[active]}
-                    move={animated ? (viewed.still_motion ?? viewed.move) : undefined} seconds={viewed.seconds} guides={guides}>
-                    {measure => <img src={viewed.picture} alt={viewed.name}
-                      onLoad={({ currentTarget: img }) => measure(img.naturalWidth, img.naturalHeight)} />}
-                  </Viewfinder>
-                </span>}
-              {comparing && <>
-                <span data-plate="original">
-                  {originalVideo ? <MatchedVideo element={video} src={originalVideo} moment={match} playing={playing} poster={film.frames[active].picture}
-                    loaded={setFilmLength} failed={lostVideo} /> :
-                    <img alt={film.frames[active].name} src={film.frames[active].picture} />}
-                </span>
-                <span className="study-clocks" aria-hidden="true">
-                  <span>{t(originalVideo ? "cinema:matchMovie" : "cinema:matchStill")} <b>{match.time.toFixed(2)}s</b></span>
-                  <span>{t("cinema:matchEdit")} <b>{position.toFixed(2)}s</b></span>
-                </span>
-              </>}
+              {!movie && <span data-plate="edit">
+                <Viewfinder key={active} elapsed={position - clock[active]}
+                  move={animated ? (viewed.still_motion ?? viewed.move) : undefined} seconds={viewed.seconds} guides={guides}>
+                  {measure => <img src={viewed.picture} alt={viewed.name}
+                    onLoad={({ currentTarget: img }) => measure(img.naturalWidth, img.naturalHeight)} />}
+                </Viewfinder>
+              </span>}
+              {(movie || comparing) && <span data-plate={comparing ? "original" : "source"}>
+                {originalVideo ? <ReferenceVideo key={originalVideo} element={video} src={originalVideo}
+                  moment={comparing ? match : undefined} position={position} playing={playing} muted={muted}
+                  poster={film.frames[active].picture} loaded={setFilmLength} failed={lostVideo}
+                  capture={setCapture} progress={setPosition} ended={() => { setPosition(total); setPlaying(false); }} /> :
+                  <img alt={film.frames[active].name} src={film.frames[active].picture} />}
+              </span>}
+              {comparing && <span className="study-clocks" aria-hidden="true">
+                <span>{t(originalVideo ? "cinema:matchMovie" : "cinema:matchStill")} <b>{match.time.toFixed(2)}s</b></span>
+                <span>{t("cinema:matchEdit")} <b>{position.toFixed(2)}s</b></span>
+              </span>}
               {caption && <span className="study-subtitle"><span>{caption}</span></span>}
               {animated && !comparing && <span className="study-lens-note">{moveLabel}</span>}
               {!playing && !comparing && (!movie || position === 0 || position >= total) && <span className="study-play"><Play size={20} fill="currentColor" /></span>}

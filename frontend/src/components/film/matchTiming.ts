@@ -9,6 +9,8 @@ export function stepReference(grid: SourceGrid | undefined, position: number, le
   return next >= 0 && next < grid.count ? tickTime(grid, next) : position;
 }
 
+// Tolerate one frame of decoder clock rounding around a paused seek.
+export const seekTolerance = 1 / 24;
 export const minFollowRate = 1 / 8;
 export const maxFollowRate = 8;
 
