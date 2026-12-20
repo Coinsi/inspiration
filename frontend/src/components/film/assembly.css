@@ -19,6 +19,25 @@
 .assembly-motion label { display:flex; gap:8px; align-items:center; cursor:pointer; }
 .assembly-motion input { width:16px; height:16px; }
 .assembly-motion p { margin:4px 0 0 24px; color:hsl(var(--muted)); line-height:1.5; font-size:12px; }
+.assembly-preview {
+  background:hsl(var(--bg)); margin:10px 0 0 24px; padding:2px 12px;
+  border-radius:7px; max-height:21dvh; overflow:auto; overscroll-behavior:contain;
+}
+.assembly-preview>div {
+  display:grid; gap:5px 12px; align-items:baseline;
+  grid-template-columns:auto auto minmax(0,1fr); padding:8px 0;
+}
+.assembly-preview>div+div { border-top:1px solid hsl(var(--border)); }
+.assembly-preview b { color:hsl(var(--accent)); font-size:12px; font-weight:500; }
+.assembly-preview small { font:11px/1.4 ui-monospace,monospace; color:hsl(var(--muted)); }
+.assembly-preview span { white-space:pre-line; overflow-wrap:anywhere; }
+.assembly-motion .assembly-fast { color:hsl(var(--accent)); }
+.assembly-motion p[role=alert] { color:hsl(var(--danger)); }
+@media(max-width:570px) {
+  .assembly-preview { margin-left:0; }
+  .assembly-preview>div { grid-template-columns:auto minmax(0,1fr); }
+  .assembly-preview span { grid-column:1 / -1; }
+}
 .assembly-notes { line-height:1.7; }
 .assembly-notes button { text-decoration:underline; }
 .assembly-notes p[role=alert] { color:hsl(var(--danger)); }

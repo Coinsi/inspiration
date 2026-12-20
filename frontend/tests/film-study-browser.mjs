@@ -27,6 +27,31 @@ try {
   };
 
   await page.goto(APP_URL);
+  const hero = page.locator(".portal-hero .portal-backdrop video");
+  await hero.evaluate(video => { video.pause(); video.currentTime = 7.46; });
+  await page.waitForFunction(() => !document.querySelector(".portal-hero video").seeking);
+  await page.locator(".premiere-detail").click();
+  await page.locator(".study-capture:not(:disabled)").waitFor();
+  const openedAt = await page.locator(".study-picture video").evaluate(video => video.currentTime);
+  assert.ok(Math.abs(openedAt - 7.46) < 0.002);
+  await page.locator(".study-capture").click();
+  await page.locator(".study-revert").waitFor();
+  await button("台词 / 旁白").click();
+  await page.locator(".study-side textarea").fill("只留在本地的台词。");
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+    configurable: true, value: { writeText: async link => { window.sampleLink = link; } },
+  }));
+  await page.locator(".study-source button").click();
+  await page.waitForFunction(() => window.sampleLink);
+  const link = await page.evaluate(() => window.sampleLink);
+  assert.equal(link, new URL("/?study=changan&shot=2&view=compare", APP_URL).href);
+  await page.goto(link);
+  await page.locator(".study-stage[data-layout=wipe]").waitFor();
+  assert.equal(await page.locator(".study-revert").count(), 0);
+  await button("台词 / 旁白").click();
+  assert.equal(await page.locator(".study-side textarea").inputValue(), "");
+  await page.keyboard.press("Escape");
+  await page.waitForURL(new URL("/", APP_URL).href);
   await page.locator("[data-film=dawn]").first().click();
   await button("我的分镜").click();
   const still = page.locator(".study-print img");
@@ -75,6 +100,15 @@ try {
   await checkScreen("framing");
   await button("应用运镜").click();
   await page.locator(".motion-workbench").waitFor({ state: "detached" });
+  await button("台词 / 旁白").click();
+  await page.locator(".study-side textarea").fill("听。\n有风。");
+  await page.locator(".study-phrases button").last().click();
+  assert.equal(await page.locator(".study-subtitle span").innerText(), "有风。");
+  await button("对照").click();
+  await page.locator(".study-divider").focus();
+  await page.keyboard.press("Shift+ArrowRight");
+  assert.equal(await page.locator(".study-divider").getAttribute("aria-valuenow"), "60");
+  await button("我的分镜").click();
   assert.deepEqual(writes, []);
   await button("登录并带入项目").click();
   await page.locator("input[type=email]").fill("demo@example.com");
@@ -125,7 +159,11 @@ try {
   await button("送入剪辑").click();
   await page.locator(".assembly li").first().waitFor();
   assert.equal(await page.locator(".assembly li").count(), 2);
-  assert.equal(await page.locator(".assembly-motion input").isChecked(), true);
+  assert.equal(await page.locator(".assembly-motion:not(.assembly-dialogue) input").isChecked(), true);
+  const captions = page.locator(".assembly-dialogue input");
+  assert.equal(await captions.isChecked(), false);
+  await captions.check();
+  assert.deepEqual(await page.locator(".assembly-preview span").allTextContents(), ["听。", "有风。"]);
   await checkScreen("assembly");
   const handoff = page.waitForResponse(r => r.url().endsWith("/timelines/storyboard"));
   await button("创建并打开剪辑").click();
@@ -135,12 +173,15 @@ try {
   assert.equal(result.revision, 1);
   const request = created.request().postDataJSON();
   assert.equal(request.include_motion, true);
+  assert.equal(request.include_dialogue, true);
+  assert.deepEqual(request.shots[0].caption_parts, ["听。\n", "有风。"]);
   assert.equal(request.shots[0].still_motion.preset, "custom");
   assert.ok(request.shots[0].still_motion.end.x > 0);
   await page.waitForURL("**/cuts?timeline=" + result.id);
   await page.locator("[data-preview-base] img").first().waitFor();
   assert.equal(await page.locator(".editing-media-list button").count(), 2);
   await page.locator(".cut-motion-trigger").waitFor();
+  await page.locator(".timeline-live-captions").getByText("听。").first().waitFor();
   await checkScreen("first-cut");
   assert.deepEqual(writes.map(url => url.split("/").pop()), ["login", "studies", "storyboard"]);
   assert.deepEqual(errors, []);

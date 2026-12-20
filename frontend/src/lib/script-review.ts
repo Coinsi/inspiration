@@ -7,8 +7,14 @@ export type Finding = {
   type: ReviewKind; key: number; evidence?: number; value?: number;
   suggestion?: { before?: ScriptBlock; replace?: ScriptBlock; after?: ScriptBlock };
 };
+export type Passage = { block: DraftBlock; text: string; speaker?: string };
+export type ReadingLine = Passage & {
+  speaker: string; scene: Pick<SceneBeat, "key" | "number" | "heading">;
+  before?: Passage; after?: Passage;
+};
 export type SceneBeat = {
   key: number; heading?: string; number: number; size: number; spoken: number; lines: number;
+  passages: Passage[];
   speakers: Map<string, { key: number; lines: number }>; notes: Finding[]; blocks: DraftBlock[];
 };
 export function lengthOf(text: string) {
@@ -44,6 +50,9 @@ function checkScene(scene: SceneBeat) {
   for (const [i, b] of body.entries()) {
     const text = b.text.trim();
     const size = lengthOf(text);
+    if (b.block_type !== "character" && b.block_type !== "dialogue") {
+      scene.passages.push({ block: b, text });
+    }
     if (b.block_type === "character") {
       cue = b;
       let next = i + 1;
@@ -65,6 +74,7 @@ function checkScene(scene: SceneBeat) {
         notes.push({ type: "speaker", key: b.key, suggestion: { before: { block_type: "character", text: "" } } });
       }
       const name = cue?.text.trim() || (inline ? inline[1].trim() : "");
+      scene.passages.push({ block: b, text: inline ? inline[2] : text, speaker: name || undefined });
       if (name) {
         const person = scene.speakers.get(name) ?? { key: cue?.key ?? b.key, lines: 0 };
         person.lines++;
@@ -104,10 +114,41 @@ export function reviewScript(blocks: DraftBlock[]) {
     if (heading || !beats.length) {
       if (heading) number++;
       beats.push({ key: b.key, number, heading: heading ? b.text.trim() : undefined, blocks: [],
-        notes: [], size: 0, spoken: 0, lines: 0, speakers: new Map() });
+        notes: [], size: 0, spoken: 0, lines: 0, speakers: new Map(), passages: [] });
     }
     beats[beats.length - 1].blocks.push(b);
   }
   for (const scene of beats) checkScene(scene);
   return beats;
+}
+
+// Exact cue names only. Do not infer who's speaking from an action block,
+// merge similar names or carry context across a scene boundary.
+export function dialogueBySpeaker(beats: SceneBeat[]) {
+  const cast = new Map<string, ReadingLine[]>();
+  for (const { key, heading, number, passages } of beats) {
+    const scene = { key, heading, number };
+    passages.forEach((line, i) => {
+      if (!line.speaker) return;
+      const lines = cast.get(line.speaker) ?? [];
+      lines.push({ ...line, speaker: line.speaker, scene, before: passages[i - 1], after: passages[i + 1] });
+      cast.set(line.speaker, lines);
+    });
+  }
+  return cast;
+}
+
+// Replace only the utterance. Keep an inline speaker prefix, spacing and
+// the source block's stable identity, even when the line repeats the name.
+export function revisedLine(line: ReadingLine, words: string) {
+  const { text } = line.block;
+  const at = text.lastIndexOf(line.text);
+  if (at < 0 || !words.trim() || words.trim() === line.text) return text;
+  return text.slice(0, at) + words.trim() + text.slice(at + line.text.length);
+}
+
+export function matchingLines(lines: ReadingLine[], query: string) {
+  const term = query.trim().toLowerCase();
+  return term ? lines.filter(line =>
+    line.text.toLowerCase().includes(term) || line.scene.heading?.toLowerCase().includes(term)) : lines;
 }

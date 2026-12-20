@@ -2,9 +2,10 @@ import { useMemo, useState } from "react";
 import { ArrowUpRight, Check, LocateFixed, MessageSquareText, RotateCcw, X } from "lucide-react";
 import { useI18n } from "@/lib/i18n";
 import type { ScriptBlock } from "@/lib/api";
-import { reviewScript, type DraftBlock, type Finding } from "@/lib/script-review";
+import { dialogueBySpeaker, reviewScript, type DraftBlock, type Finding } from "@/lib/script-review";
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
+import { DialogueRead } from "./DialogueRead";
 import "./script-review.css";
 
 interface Options {
@@ -77,10 +78,13 @@ export function ScriptReview({ blocks, title, active, locked, close, jump, discu
   const beats = useMemo(() => reviewScript(blocks), [blocks]);
   const [selected, setSelected] = useState(() => active ?? beats.find(b => b.notes.length)?.key);
   const [filter, setFilter] = useState("");
+  const [reading, setReading] = useState(false);
+  const [voice, setVoice] = useState("");
   const [undo, setUndo] = useState<{ original: DraftBlock[]; next: DraftBlock[] }>();
   const [ignored, setIgnored] = useState<string[]>([]);
   const byKey = new Map(blocks.map(b => [b.key, b]));
-  const characters = new Set(beats.flatMap(b => [...b.speakers.keys()]));
+  const cast = useMemo(() => dialogueBySpeaker(beats), [beats]);
+  const characters = new Set(cast.keys());
   const name = characters.has(filter) ? filter : "";
   const visible = name ? beats.filter(b => b.speakers.has(name)) : beats;
   const current = visible.find(b => b.key === selected) ?? visible[0];
@@ -89,23 +93,41 @@ export function ScriptReview({ blocks, title, active, locked, close, jump, discu
   const notes = current?.notes.filter(n => !ignored.includes(keyOf(n))) ?? [];
   const heading = (scene: typeof current) => scene.heading || t(scene.number ? "cinema:emptyHeading" : "cinema:missingHeading");
 
-  function apply(note: Finding, patch: Patch) {
-    const block = byKey.get(note.key);
+  function apply(key: number, patch: Patch) {
+    const block = byKey.get(key);
     if (!block || locked) return;
     const pieces = [
       ...(patch.before ? [create(patch.before)] : []),
       patch.replace ? { ...block, text: patch.replace.text } : block,
       ...(patch.after ? [create(patch.after)] : []),
     ];
-    const next = blocks.flatMap(b => b.key === note.key ? pieces : [b]);
+    const next = blocks.flatMap(b => b.key === key ? pieces : [b]);
     if (patch.before?.block_type === "scene_heading") setSelected(pieces[0].key);
     setUndo({ original: blocks, next });
     change(next);
   }
+  const status = undo && blocks === undo.next ? <div role="status">
+    {t("cinema:adopted")}
+    <Button size="sm" variant="ghost" disabled={locked} onClick={() => { change(undo.original); setUndo(undefined); }}>
+      <RotateCcw size={13} />{t("cinema:undoNote")}
+    </Button>
+  </div> : null;
+  const actor = cast.has(voice) ? voice : name || current?.speakers.keys().next().value || [...characters][0];
+  const menu = !!cast.size && <div className="review-mode" role="group" aria-label={t("cinema:doctor")}>
+    <button type="button" aria-pressed={!reading} onClick={() => setReading(false)}>{t("cinema:reviewNotes")}</button>
+    <button type="button" aria-pressed={reading} onClick={() => {
+      if (name) setVoice(name);
+      setReading(true);
+    }}>{t("cinema:readRole")}</button>
+  </div>;
   const panel = current && current.blocks.find(b => b.text.trim() && b.id);
   return <Modal open onClose={close} title={t("cinema:doctor") + " · " + title} width={1040} bodyClassName="script-review-scroll">
     {!current ? <p className="p-8">{t("cinema:waitingForText")}</p> : <div className="script-review">
+      {reading && actor ? <DialogueRead key={actor} actor={actor} cast={cast} menu={menu} status={status}
+        select={setVoice} locked={locked} jump={jump} discuss={discuss}
+        revise={(key, text) => apply(key, { replace: { block_type: "dialogue", text } })} /> : <>
       <aside>
+        {menu}
         <h3>{t("cinema:sceneRoute")}</h3>
         <div className="script-beat-key" title={t("cinema:sceneRouteHint")}>
           <span>{t("cinema:cueActions")}</span><span>{t("cinema:cueWords")}</span>
@@ -140,11 +162,7 @@ export function ScriptReview({ blocks, title, active, locked, close, jump, discu
       </aside>
       <div className="script-report" key={current.key}>
         <div className="script-report-status">
-          {undo && blocks === undo.next ? <div role="status">{t("cinema:adopted")}
-            <Button size="sm" variant="ghost" disabled={locked} onClick={() => { change(undo.original); setUndo(undefined); }}>
-              <RotateCcw size={13} />{t("cinema:undoNote")}
-            </Button>
-          </div> : <p>{t("cinema:localRules")}</p>}
+          {status ?? <p>{t("cinema:localRules")}</p>}
           <details><summary>{t("cinema:inspectRules")}</summary><p>{t("cinema:rulesInfo")}</p></details>
         </div>
         <div className="script-report-head">
@@ -165,7 +183,7 @@ export function ScriptReview({ blocks, title, active, locked, close, jump, discu
           </button>)}
         </div>}
         {notes.map(note => <Suggestion key={keyOf(note)} note={note} block={byKey.get(note.key)!} locked={locked}
-          ignore={() => setIgnored(old => [...old, keyOf(note)])} apply={patch => apply(note, patch)}
+          ignore={() => setIgnored(old => [...old, keyOf(note)])} apply={patch => apply(note.key, patch)}
           jump={key => jump(byKey.get(key)!)} discuss={text => discuss(text, byKey.get(note.key)!)} />)}
         {!notes.length && <div className="script-note-clear">
           <Check size={22} /><strong>{t("cinema:allClear")}</strong><span>{t("cinema:clearHint")}</span>
@@ -174,6 +192,7 @@ export function ScriptReview({ blocks, title, active, locked, close, jump, discu
           {t("cinema:dismissed", { count: ignored.length })}
         </Button>}
       </div>
+      </>}
     </div>}
   </Modal>;
 }

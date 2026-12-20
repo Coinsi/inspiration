@@ -29,6 +29,7 @@ class Frame(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     title: str = Field(min_length=1, max_length=120)
     direction: str = Field(min_length=1, max_length=1000)
+    dialogue: str = Field(default="", max_length=1000)
     seconds: float = Field(ge=1, le=30, allow_inf_nan=False)
     size: Literal[
         "extreme_long", "long", "full", "medium", "medium_close", "close_up", "extreme_close_up"
@@ -102,6 +103,7 @@ def create_study(
             schemas.ShotBrief(
                 title=shot.title,
                 description=shot.direction,
+                dialogue=shot.dialogue,
                 still_prompt=shot.direction,
                 motion_prompt=shot.direction,
                 duration_sec=shot.seconds,

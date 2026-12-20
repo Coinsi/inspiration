@@ -1,14 +1,14 @@
 import { useI18n } from "@/lib/i18n";
 import { formatLocale, message as uiText } from "@/lib/localization";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, ArrowRight, Box, Clapperboard, FileText, Images, Pause, Play, Plus, Users } from "lucide-react";
 import { api } from "@/lib/api";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
 import { useInViewport } from "@/lib/use-in-viewport";
 import { FilmReel, Screening } from "@/components/film/FilmReel";
-import { films, type Film } from "@/components/film/catalog";
+import { films, sampleEntry, type SampleEntry } from "@/components/film/catalog";
 import { SiteMedia } from "./SiteMedia";
 import { PublicHeader, PublicFooter } from "./PublicNavigation";
 import type { SiteBanner, SiteContent, SiteSection, SiteShortcut, SiteBlock } from "./types";
@@ -65,7 +65,10 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
 }) {
   const { t: uiText, lang } = useI18n();
   const reduced = useReducedMotion();
-  const [study, setStudy] = useState<Film>();
+  const [params, setParams] = useSearchParams();
+  const [study, setStudy] = useState<SampleEntry | undefined>(() =>
+    preview ? undefined : sampleEntry(params, films(uiText)));
+  const [heroShot, setHeroShot] = useState(0);
   const [reference, setReference] = useState(false);
   const feature = films(uiText).find(f => f.id === "changan")!;
   const filmProgress = useRef<HTMLSpanElement>(null);
@@ -93,6 +96,20 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
     const next = `/projects?launch=${encodeURIComponent(route)}`;
     return authenticated ? next : `/login?next=${encodeURIComponent(next)}`;
   };
+  function openFeatured() {
+    if (preview) return onInspect?.("hero");
+    const video = hero.current?.querySelector<HTMLVideoElement>(".portal-backdrop video");
+    const at = video && video.readyState >= 2 && !video.seeking ? video.currentTime : 0;
+    video?.pause();
+    setStudy({ film: feature, startAt: at });
+  }
+  function closeStudy() {
+    setStudy(undefined);
+    if (!params.has("study")) return;
+    const next = new URLSearchParams(params);
+    for (const key of ["study", "shot", "view"]) next.delete(key);
+    setParams(next, { replace: true, preventScrollReset: true });
+  }
   function go(index: number) {
     const rail = track.current;
     if (!rail || !banners.length) return;
@@ -152,6 +169,7 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
           <div className="portal-backdrop" aria-hidden="true" onTimeUpdateCapture={e => {
             const media = e.target;
             if (filmProgress.current && media instanceof HTMLVideoElement && media.duration) {
+              setHeroShot((feature.cuts ?? []).filter(cut => cut <= media.currentTime).length);
               filmProgress.current.style.transform = "scaleX(" + (media.currentTime / media.duration) + ")";
             }
           }}>
@@ -174,12 +192,16 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
             </div>
           </div>
           {originalHero && <button type="button" className="premiere-detail"
-            onClick={() => preview ? onInspect?.("hero") : setStudy(feature)}>
+            onClick={openFeatured} title={uiText("cinema:enterMoment")}>
+            <span className="premiere-stills" aria-hidden="true">
+              {feature.frames.map((frame, i) => <img key={i} alt="" src={frame.picture} decoding="async"
+                data-live={i === heroShot || undefined} />)}
+            </span>
             <span className="premiere-meta">
-              <span>{uiText("cinema:leadStory")}</span><strong>{feature.name}</strong>
+              <span>{uiText("cinema:leadStory")}<i key={heroShot}> · {String(heroShot + 1).padStart(2, "0")}</i></span><strong>{feature.name}</strong>
             </span>
             <span className="premiere-open"><Play size={13} fill="currentColor" />{uiText("cinema:openStudy")}</span>
-            {!reduced && <span className="premiere-runtime"><span ref={filmProgress} /></span>}
+            {!reduced && <span className="premiere-runtime"><span ref={filmProgress} /><i /></span>}
           </button>}
           {heroIsVideo && !reduced && <button type="button" className="portal-motion-control" aria-label={heroPaused ? uiText("website:playBackgroundVideo") : uiText("website:pauseBackgroundVideo")} onClick={() => setHeroPaused(v => !v)}>{heroPaused ? <Play size={16} /> : <Pause size={16} />}</button>}
         </div>
@@ -194,9 +216,9 @@ export function PortalHome({ content: c, mediaTypes, preview = false, authentica
       </section>
       <div className="portal-width">
         <FilmReel placement="home" onReference={setReference} omit={originalHero ? feature.id : undefined} inactive={!!study || preview}
-          onSelect={film => preview ? onInspect?.("hero") : setStudy(film)} />
+          onSelect={film => preview ? onInspect?.("hero") : setStudy({ film })} />
       </div>
-      {study && <Screening film={study} onClose={() => setStudy(undefined)} />}
+      {study && <Screening {...study} onClose={closeStudy} />}
       {(c.blocks || portalBlocks).map(block=><Fragment key={block}>
       {block==="banners" && !!banners.length && <section className="portal-promos portal-width" data-site-section="banners" role="region" aria-roledescription={uiText("website:carousel")} aria-label={uiText("website:activityRecommendations")}
         onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)} onFocusCapture={() => setFocused(true)} onBlurCapture={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocused(false); }}>

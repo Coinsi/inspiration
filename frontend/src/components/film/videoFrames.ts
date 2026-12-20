@@ -42,22 +42,26 @@ export async function decode<T>(url: string, signal: AbortSignal, work: (at: (ti
   }
 }
 
+export function captureStill(video: HTMLVideoElement) {
+  if (video.seeking || video.readyState < video.HAVE_CURRENT_DATA || !video.videoWidth || !video.videoHeight) {
+    throw new Error("Missing video frame");
+  }
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d", { alpha: false });
+  if (!ctx) throw new Error();
+  const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+  canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+  canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+  ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  const data = canvas.toDataURL("image/jpeg", 0.88);
+  if (!data.startsWith("data:image/jpeg;base64,") || data.length > 4_000_000) throw new Error();
+  return data;
+}
+
 export function extractStills(url: string, times: number[], signal: AbortSignal) {
   return decode(url, signal, async at => {
-    const canvas = document.createElement("canvas");
-    const ctx = canvas.getContext("2d", { alpha: false });
-    if (!ctx) throw new Error();
     const pictures: string[] = [];
-    for (const time of times) {
-      const video = await at(time);
-      const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
-      canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-      canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const data = canvas.toDataURL("image/jpeg", 0.88);
-      if (!data.startsWith("data:image/jpeg;base64,") || data.length > 4_000_000) throw new Error();
-      pictures.push(data);
-    }
+    for (const time of times) pictures.push(captureStill(await at(time)));
     return pictures;
   });
 }

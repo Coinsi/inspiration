@@ -1,3 +1,4 @@
+import { downloadSrt } from "@/lib/shot-captions";
 import { formatLocale } from "@/lib/localization";
 import { Input } from "@/components/ui/input";
 import { TimelineTimeInput } from "./TimelineTimeInput";
@@ -60,27 +61,6 @@ function Seconds({
       />
     </label>
   );
-}
-
-function downloadSrt(cues: SubtitleCue[]) {
-  const stamp = (v: number) =>
-    `${String(Math.floor(v / 3600000)).padStart(2, "0")}:${String(Math.floor(v / 60000) % 60).padStart(2, "0")}:${String(Math.floor(v / 1000) % 60).padStart(2, "0")},${String(v % 1000).padStart(3, "0")}`;
-  const text =
-    [...cues]
-      .sort((a, b) => a.start_ms - b.start_ms || a.end_ms - b.end_ms)
-      .map(
-        (c, n) =>
-          `${n + 1}\n${stamp(c.start_ms)} --> ${stamp(c.end_ms)}\n${c.text}`,
-      )
-      .join("\n\n") + "\n";
-  const url = URL.createObjectURL(
-    new Blob([text], { type: "application/x-subrip;charset=utf-8" }),
-  );
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "subtitles.srt";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export function TimelineTracks({

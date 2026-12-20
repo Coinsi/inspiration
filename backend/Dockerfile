@@ -8,6 +8,14 @@ WORKDIR /app
 COPY pyproject.toml ./
 RUN pip install --no-cache-dir -e .
 
+# Slim has no fonts. Prefer simplified Chinese for shared CJK glyphs in burned captions.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fontconfig fonts-noto-cjk \
+    && rm -rf /var/lib/apt/lists/*
+ENV FC_LANG=zh-cn
+COPY scripts/check_caption_fonts.py scripts/
+RUN python scripts/check_caption_fonts.py
+
 # 源码
 COPY . .
 

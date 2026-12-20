@@ -7,6 +7,7 @@ import { blobUrl, type Shot } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import { shotName } from "@/lib/shotLabels";
+import { captionAt, shotCaptions } from "@/lib/shot-captions";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
 import { shotAt, timecode } from "./catalog";
 import { usePlayhead } from "./usePlayhead";
@@ -113,6 +114,9 @@ export function SceneScreening({ projectId, title, shots, start, onClose, onRevi
   const editable = me?.memberships.some(m => m.project_id === projectId && ["admin", "director"].includes(m.role));
   const [panel, setPanel] = useState<"edit" | "proposal">();
   const { total, cues, missing, untimed } = useCues(shots);
+  const dialogue = useMemo(() => shotCaptions(cues.map(({ shot, seconds }) => ({
+    text: shot.storyboard?.dialogue, duration: Math.round(seconds * 1000),
+  }))), [cues]);
   const { position, playing, seek, setPlaying } = usePlayhead(total);
   const [muted, setMuted] = useState(true);
   const [captions, setCaptions] = useState(true);
@@ -146,7 +150,8 @@ export function SceneScreening({ projectId, title, shots, start, onClose, onRevi
   const hasMoves = cues.some(({ shot: s }) => s.selected_media?.type === "image" &&
     fromBoard(s.storyboard));
   const action = t(playing ? "cinema:pause" : "cinema:play");
-  const note = String(shot.storyboard?.dialogue || (shot.selected_media ? shot.description : "") || "");
+  const line = captionAt(dialogue[index].cues, Math.min(Math.floor(position * 1000 + 1e-5), Math.round(total * 1000) - 1));
+  const note = line || (shot.selected_media ? shot.description : "") || "";
   const hasVideo = cues.some(c => c.shot.selected_media?.type === "video");
   return <Modal open title={title || t("cinema:rehearse")} width={1110} onClose={onClose} bodyClassName="screening-scroll">
     <div className="screening" ref={screen} onKeyDown={event => {

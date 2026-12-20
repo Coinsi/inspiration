@@ -11,7 +11,9 @@ const { outputFiles } = await build({
       'export * from "./components/film/camera";',
       'export * from "./components/film/palette";',
       'export * from "./components/film/timing";',
+      'export * from "./components/film/matchTiming";',
       'export * from "./lib/script-review";',
+      'export * from "./lib/shot-captions";',
       'export * from "./lib/timeline-return";',
       'export * from "./lib/cut-review";',
       'export * from "./lib/cut-frame";',
@@ -24,10 +26,12 @@ const { outputFiles } = await build({
   write: false,
 });
 const {
+  captionParts, timeCaptions, captionAt, shotCaptions,
+  editClock, referenceClock, matchMoment, stepReference,
   clampFrame, namedMove, framingAt, readFrames, fromBoard, directionFor, cropBox, presets, keyframes, splitClip,
   checkCutFrame, cutTime, stillPalette, cameraCrop, checkWindow, cutFrame, highlights, fitsClip, replaceInstance, edit, undo,
-  films, shotAt, duration, initialDurations, split, merge, retime, boundary, frameTimes,
-  suggestedDurations, reviewScript, lengthOf, rememberPosition, readPosition,
+  films, shotAt, duration, sampleLink, sampleEntry, initialDurations, split, merge, retime, boundary, frameTimes,
+  suggestedDurations, reviewScript, dialogueBySpeaker, matchingLines, revisedLine, lengthOf, rememberPosition, readPosition,
 } = await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].text).toString("base64"));
 
 test("every study has local artwork and translated film, shot and direction labels", () => {
@@ -52,6 +56,84 @@ test("every study has local artwork and translated film, shot and direction labe
       assert.equal(shotAt(film.frames, duration(film.frames)), film.frames.length - 1);
     }
   }
+});
+
+test("public shot links contain no draft material and can only enter catalog films", () => {
+  const samples = films(key => key);
+  const entry = query => sampleEntry(new URLSearchParams(query), samples);
+  assert.equal(sampleLink("local", 0, true), undefined);
+  assert.equal(sampleLink("dawn", 6, false), undefined);
+  assert.equal(sampleLink("changan", 1, true), "/?study=changan&shot=2&view=compare");
+  assert.equal(entry("study=local&shot=1"), undefined);
+  assert.equal(entry("study=https://example.com"), undefined);
+  const selected = entry("study=changan&shot=2&view=motion&draft=bad&picture=file");
+  assert.equal(selected.startShot, 1);
+  assert.equal(selected.view, "motion");
+  assert.deepEqual(Object.keys(selected), ["film", "startShot", "view"]);
+  assert.equal(entry("study=dawn&shot=-2&view=create").view, undefined);
+  assert.equal(entry("study=dawn&shot=99").startShot, 0);
+  assert.equal(entry("study=neon&shot=1&view=compare").view, "compare");
+});
+
+test("captions preserve the reviewed text, shot bounds, gap offset and a shorter video clock", () => {
+  const text = "现在。\r\nGo🚆 \nNow";
+  const { parts, cues } = shotCaptions([{ text: null, duration: 900 }, { text, duration: 1675 }], 1900)[1];
+  assert.equal(parts.join(""), text);
+  assert.deepEqual(cues.map(c => [c.start_ms, c.end_ms, c.text]), [
+    [2800, 3358, "现在。"], [3358, 3916, "Go🚆"], [3916, 4475, "Now"],
+  ]);
+  assert.equal(captionAt(cues, 2799), undefined);
+  assert.equal(captionAt(cues, 3358), "Go🚆");
+  assert.equal(captionAt(cues, 4475), undefined);
+  assert.deepEqual(captionParts(123, 100), []);
+  for (const phrase of ["段落。\n\n   \n\n最后。", "我在长安看那年冬天的第一场雪。".repeat(12),
+    "I was on the last train that night. ".repeat(6).trim(), "🚆 🚌".repeat(100)]) {
+    const list = captionParts(phrase, 8500);
+    assert.equal(list.join(""), phrase);
+    assert.ok(list.length > 1 && list.every(item => item.trim()));
+    const one = captionParts(phrase, 150);
+    assert.equal(one.length, 1);
+    assert.equal(timeCaptions(one, 150)[0].end_ms, 150);
+  }
+});
+
+test("source stepping matches the actual presentation timestamps at both sample cuts", () => {
+  for (const film of films(k => k).filter(f => f.video)) {
+    const [at] = film.cuts;
+    assert.equal(at, 5.208334);
+    const before = stepReference(film.grid, at, 10.3, -1);
+    assert.equal(before, 5.166667);
+    assert.equal(stepReference(film.grid, before, 10.3, 1), at);
+    assert.equal(stepReference(film.grid, 0, 10.3, -1), 0);
+    assert.equal(stepReference(film.grid, 10.5, 10.5, 1), 10.5);
+  }
+  assert.equal(stepReference(undefined, 0, 10.3, 1), .05);
+  assert.equal(stepReference(undefined, .03, 10.3, -1), 0);
+  assert.equal(stepReference(undefined, 10.28, 10.3, 1), 10.3);
+});
+
+test("comparing a retimed cut follows shot progress in both directions and keeps native boundaries", () => {
+  const originals = [{ seconds: 5.2 }, { seconds: 5.2 }];
+  const cut = 124 / 24, length = 248 / 24;
+  const source = referenceClock(originals, [cut], length);
+  const draft = editClock([{ seconds: 8 }, { seconds: 1 }]);
+  assert.equal(matchMoment(draft, source, 4).time, cut / 2);
+  assert.equal(matchMoment(source, draft, cut).time, 8);
+  assert.equal(matchMoment(source, draft, cut - 1 / 24).index, 0);
+  assert.deepEqual(matchMoment(draft, source, 8), { time: cut, index: 1, rate: cut });
+  assert.equal(matchMoment(draft, source, 100).time, length);
+  assert.equal(matchMoment(source, draft, -1).time, 0);
+  for (let i = 0; i <= 9 * 24; i++) {
+    const p = i / 24;
+    const original = matchMoment(draft, source, p);
+    const back = matchMoment(source, draft, original.time);
+    assert.equal(original.index, back.index);
+    assert.ok(Math.abs(p - back.time) < 1e-7);
+  }
+  assert.deepEqual(referenceClock(originals, [cut], NaN), [0, 5.2, 10.4]);
+  assert.deepEqual(referenceClock(originals, [cut], 3), [0, 5.2, 10.4]);
+  assert.deepEqual(referenceClock(originals, undefined), editClock(originals));
+  assert.equal(matchMoment([0, 5], [0, 2], 3).time.toFixed(3), "1.200");
 });
 
 test("moving one cut changes only its neighbors and respects shot length limits", () => {
@@ -109,6 +191,32 @@ test("script review suggests a split without rewriting the draft or leaking cues
   assert.ok(note(3, "blank") && note(3, "empty"));
   assert.equal(source[0].text, "林桥：等最后一班车。");
   assert.equal(lengthOf("听  🚆  ！"), 3);
+});
+
+test("dialogue reading keeps the same speaker in order without guessing or crossing scene boundaries", () => {
+  const blocks = makeDraft([
+    ["scene_heading", "书店"], ["action", "林乔翻开一本书。"],
+    ["dialogue", "  林桥： 林桥。  "], ["character", "林乔"], ["dialogue", "你还记得？"],
+    ["scene_heading", "BRIDGE"], ["dialogue", "我不知道。"], ["character", "林桥"],
+    ["parenthetical", "轻声"], ["dialogue", "  我也是。  "], ["dialogue", "Good night."],
+    ["scene_heading", "末班车"], ["action", "许川目送她离开。"],
+  ]);
+  const cast = dialogueBySpeaker(reviewScript(blocks));
+  assert.deepEqual([...cast.keys()], ["林桥", "林乔"]);
+  const lines = cast.get("林桥");
+  assert.deepEqual(lines.map(l => l.block.key), [3, 10, 11]);
+  assert.equal(lines[0].before.text, "林乔翻开一本书。");
+  assert.equal(lines[0].after.speaker, "林乔");
+  assert.equal(cast.get("林乔")[0].after, undefined);
+  assert.equal(lines[1].before.block.block_type, "parenthetical");
+  assert.equal(lines[2].after, undefined);
+  assert.equal(matchingLines(lines, " bridge ").length, 2);
+  assert.equal(matchingLines(lines, "Night")[0].block.key, 11);
+  assert.equal(matchingLines(lines, "我不知道").length, 0);
+  assert.equal(revisedLine(lines[0], "你叫林桥。"), "  林桥： 你叫林桥。  ");
+  assert.equal(revisedLine(lines[1], "我还记得。"), "  我还记得。  ");
+  assert.equal(revisedLine(lines[0], "  "), blocks[2].text);
+  assert.equal(blocks[2].text, "  林桥： 林桥。  ");
 });
 
 test("a dense action splits only at a sentence boundary, keeping the words", () => {

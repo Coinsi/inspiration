@@ -4,7 +4,7 @@ import { Modal } from "./ui/modal";
 import { TimelineTimeInput } from "./TimelineTimeInput";
 import { useAutoSaveTimeline, useTimelineDraft } from "@/lib/use-timeline-draft";
 import { timelineBoundQuery, useTimelineBounds } from "@/lib/use-timeline-bounds";
-import { canClosePictureGap, clipSpans, closePictureGap, cutAt, dragTimeline, frameMs, removePicture, timelineEditIssue, timelineIssue, type TrimMode } from "@/lib/timeline-interaction";
+import { canClosePictureGap, clipSpans, transitionAt, closePictureGap, cutAt, dragTimeline, frameMs, removePicture, timelineEditIssue, timelineIssue, type TrimMode } from "@/lib/timeline-interaction";
 import { TimelineAddMedia } from "./TimelineAddMedia";
 import { TimelineWorks } from "./WorkEditing";
 import { StudioSelect } from "@/components/ui/studio-select";
@@ -278,11 +278,25 @@ function TimelineDraft({
     setPanel(next);
     setPropertiesOpen(true);
   };
+  const followingMonitor = useRef(false);
   const activeClip = Math.min(clipPreview ?? 0, Math.max(0, clips.length - 1));
   const take = clips[activeClip];
   const currentTake = take?.generation_id || shots.find(s => s.id === take?.shot_id)?.selected_generation_id;
   const stillCount = clips.filter(c => c.still_motion).length;
   const { media: currentMedia } = useClipMedia(projectId, take, shots.find(s => s.id === take?.shot_id));
+  function moveMonitor(at: number) {
+    setCompositionTime(at);
+    // Follow an unambiguous picture, without changing track focus, losing an
+    // in-progress field edit or choosing one side of a transition for the user.
+    if (trimPreview || comparison || motionEdit || still ||
+        (propertiesRef.current?.contains(document.activeElement) &&
+         document.activeElement?.matches("input,textarea,[contenteditable=true]"))) return;
+    const { active } = transitionAt(content, at);
+    if (active.length === 1 && active[0].index !== activeClip) {
+      followingMonitor.current = true;
+      setClipPreview(active[0].index);
+    }
+  }
   function pauseMonitor() {
     playback.current?.pause();
     workspaceRef.current?.querySelectorAll("video,audio").forEach(el => (el as HTMLMediaElement).pause());
@@ -317,6 +331,10 @@ function TimelineDraft({
     }
   }, [ready, revision, initial.revision, saved, location.key, location.state, projectId, timelineId, content]);
   useEffect(() => {
+    if (followingMonitor.current) {
+      followingMonitor.current = false;
+      return;
+    }
     if (!propertiesOpen || !window.matchMedia("(max-width: 700px)").matches) return;
     const frame = requestAnimationFrame(() => {
       propertiesRef.current?.scrollIntoView({
@@ -682,12 +700,12 @@ function TimelineDraft({
           ) {
             e.preventDefault();
             setComposition(true);
-            setCompositionTime((t) =>
+            moveMonitor(
               Math.max(
                 0,
                 Math.min(
                   total * 1000 - 1,
-                  Math.round(t + (e.key === "ArrowRight" ? 1 : -1) * frameMs),
+                  Math.round(compositionTime + (e.key === "ArrowRight" ? 1 : -1) * frameMs),
                 ),
               ),
             );
@@ -1535,7 +1553,7 @@ function TimelineDraft({
                 content={trimPreview ?? content}
                 aspect={aspect}
                 time={compositionTime}
-                onTime={setCompositionTime}
+                onTime={moveMonitor}
                 selected={selectedVisual}
                 mute={mute}
                 subtitleMode={subtitleMode}
@@ -1819,7 +1837,7 @@ function TimelineDraft({
           onTime={(t) => {
             setComposition(true);
             if (playback.current) playback.current.seek(t);
-            else setCompositionTime(t);
+            else moveMonitor(t);
           }}
           onChange={(next) => setHistory((h) => edit(h, withInstanceIds(next)))}
           onSelect={(index) => {

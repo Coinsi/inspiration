@@ -25,6 +25,19 @@
   overflow:hidden; max-width:calc(47% - 100px);
 }
 .premiere-detail:hover { background:#111d2be8; border-color:#f9e4bbad; }
+.premiere-stills {
+  display:block; position:relative; width:74px; aspect-ratio:16 / 10; border-radius:5px;
+  overflow:hidden; border:1px solid #ffffff2e; margin:-4px -3px -4px -8px;
+}
+.premiere-stills img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0; }
+.premiere-stills img[data-live] { opacity:1; }
+.premiere-meta i { font:11px/1 ui-monospace,monospace; letter-spacing:0; }
+.premiere-runtime i { position:absolute; width:3px; left:50%; inset-block:0; background:#0c121a; }
+@media(max-width:1090px) { .premiere-stills { display:none; } }
+@media(prefers-reduced-motion:no-preference) {
+  .premiere-stills img { transition:opacity .42s, transform .55s cubic-bezier(.2,.8,.2,1); }
+  .premiere-detail:hover img[data-live] { transform:scale(1.12); }
+}
 .premiere-meta { display:flex; flex-direction:column; gap:2px; padding-right:17px; border-right:1px solid #ffffff38; }
 .premiere-meta > span { font-size:10px; line-height:1.35; color:#f0d8b1; letter-spacing:.14em; }
 .premiere-meta strong { font:600 18px/1.4 var(--font-editorial); }
@@ -73,6 +86,10 @@
   .premiere-meta strong { font-size:15px; }
   .premiere-open { font-size:12px; gap:6px; }
   .portal-home .portal-hero[data-premiere] .portal-motion-control { bottom:13px; right:15px; }
+}
+@media (max-width:420px) {
+  .portal-home:lang(en) .premiere-meta { display:none; }
+  .portal-home:lang(en) .portal-hero[data-premiere] .portal-hero-copy { padding-top:160px; }
 }
 @media (max-width:365px) {
   .portal-hero[data-premiere] .portal-backdrop > :is(video,img) { height:57%; object-position:68% 25%; }

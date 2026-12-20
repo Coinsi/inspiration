@@ -15,6 +15,7 @@ const localPicture = /^data:image\/(jpeg|webp);base64,[A-Za-z0-9+/]+=*$/;
 export function validFrame(frame: FilmFrame, source: FilmFrame) {
   return frame?.name === source.name &&
     typeof frame.direction === "string" && !!frame.direction.trim() && frame.direction.length <= 1000 &&
+    (frame.dialogue === undefined || (typeof frame.dialogue === "string" && frame.dialogue.length <= 1000)) &&
     Number.isFinite(frame.seconds) && frame.seconds >= 1 && frame.seconds <= 30 &&
     shotChoices("shot_size").some(option => option.value === frame.size) &&
     (!frame.still_motion || !!readFrames(frame.still_motion)) &&
@@ -93,8 +94,8 @@ export async function readPicture(file: File) {
 
 export async function writeStudy(film: Film, frames: FilmFrame[], title: string, project: string, key: string) {
   const data = new FormData();
-  const shots = frames.map(({ name, direction, seconds, size, move, still_motion }) =>
-    ({ title: name, direction, seconds, size, move, still_motion: readFrames(still_motion) }));
+  const shots = frames.map(({ name, direction, dialogue, seconds, size, move, still_motion }) =>
+    ({ title: name, direction, dialogue: dialogue?.trim() || undefined, seconds, size, move, still_motion: readFrames(still_motion) }));
   data.append("manifest", JSON.stringify({ request_key: key, title, ratio: film.ratio, shots }));
   for (const [i, frame] of frames.entries()) {
     if (!validFrame(frame, film.frames[i])) throw new Error();

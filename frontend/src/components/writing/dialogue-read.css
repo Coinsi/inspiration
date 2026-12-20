@@ -1,0 +1,101 @@
+.review-mode {
+  display:flex; gap:3px; border-radius:9px; background:hsl(var(--fg)/.06); padding:4px; margin-bottom:20px;
+}
+.review-mode button {
+  flex:1; min-height:34px; font-weight:500; font-size:13px; color:hsl(var(--muted)); border-radius:6px;
+}
+.review-mode button[aria-pressed=true] {
+  color:hsl(var(--fg)); background:hsl(var(--card)); box-shadow:0 1px 4px #110c0017;
+}
+.read-actors { display:flex; flex-direction:column; margin:14px 0; gap:5px; }
+.read-actors button,.read-top,.read-tools,.read-pin,.read-line,.read-link,.read-actions,
+.read-tools label,.read-pin button,.read-lines h4 { display:flex; align-items:center; gap:9px; }
+.read-actors button,.read-top,.read-pin { justify-content:space-between; }
+.read-actors button { text-align:left; min-width:0; padding:11px; border-radius:8px; }
+.read-actors button:is(:hover,[aria-pressed=true]) { background:hsl(var(--elevated)); }
+.read-actors button[aria-pressed=true] { color:var(--review-accent); }
+.read-actors small { font-size:12px; white-space:nowrap; color:hsl(var(--muted)); }
+.read-cast p,.read-tip,.read-no-match,.read-actions small { color:hsl(var(--muted)); font-size:12px; }
+.read-cast p { margin:22px 10px; line-height:1.75; }
+.read-report { min-width:0; }
+.read-top { flex-wrap:wrap; margin-bottom:18px; }
+.read-top>div { display:flex; align-items:baseline; gap:3px 13px; flex-wrap:wrap; }
+.read-top h3 { color:var(--review-ink); font:600 30px/1.4 var(--font-editorial); }
+.read-top span { color:hsl(var(--muted)); font-size:12px; }
+.read-tools label {
+  padding:5px 11px; min-height:38px; border-radius:8px; gap:8px; min-width:0; flex:1;
+  border:1px solid hsl(var(--border)); color:hsl(var(--muted));
+}
+.read-tools label:focus-within { outline:1px solid var(--review-secondary); }
+.read-tools input { min-width:0; flex:1; background:none; font-size:13px; color:hsl(var(--fg)); outline:none; }
+.read-tools button { border:1px solid hsl(var(--border)); border-radius:7px; padding:7px 12px; font-size:13px; flex:none; }
+.read-tools button[aria-pressed=true] { border-color:var(--review-secondary); color:var(--review-secondary); }
+.read-tip,.read-pin { min-height:32px; margin-top:7px; display:flex; align-items:center; }
+.read-pin {
+  position:sticky; top:0; z-index:1; color:var(--review-accent); padding:5px 10px; border-radius:7px;
+  background:hsl(var(--elevated)); font-size:13px; box-shadow:0 0 0 4px hsl(var(--card));
+}
+.read-pin button { padding:6px; }
+.read-no-match { padding:35px 0; text-align:center; }
+.read-lines { margin-top:9px; }
+.read-lines h4 { font-size:14px; color:var(--review-secondary); font-weight:500; margin:20px 0 6px; }
+.read-lines h4:after { content:""; height:1px; flex:1; background:hsl(var(--border)); }
+.read-lines h4 b,.read-quote>span:first-child { font:12px/1.6 ui-monospace,monospace; }
+.read-line { border-radius:8px; margin:2px 0; gap:0; }
+.read-line:hover { background:hsl(var(--fg)/.04); }
+.read-line[data-selected] { background:hsl(var(--elevated)); box-shadow:inset 2px 0 var(--review-accent); }
+.read-quote { min-width:0; flex:1; padding:13px; display:grid; align-items:baseline; gap:15px; grid-template-columns:auto 1fr auto; text-align:left; }
+.read-quote>span:first-child { color:hsl(var(--muted)); }
+.read-quote i,.read-link { font-size:12px; line-height:1.5; font-style:normal; color:var(--review-accent); }
+.read-locate { display:grid; place-items:center; width:36px; height:36px; border-radius:7px; color:hsl(var(--muted)); }
+.read-locate:hover,.read-tools button:hover { background:hsl(var(--elevated)); color:hsl(var(--fg)); }
+.read-words { display:block; font:500 18px/1.76 var(--font-editorial); color:var(--review-ink); white-space:pre-wrap; }
+.read-context { display:block; font-size:13px; color:hsl(var(--muted)); white-space:pre-wrap; margin:5px 0; }
+.read-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
+.read-pair section {
+  --page-ink:var(--review-secondary); border-top:2px solid var(--page-ink); background:var(--review-paper);
+  padding:18px; border-radius:2px 2px 9px 9px; display:flex; flex-direction:column; box-shadow:inset 0 -1px 0 hsl(var(--border));
+}
+.read-pair section+section { --page-ink:var(--review-accent); }
+.read-pair small { font-size:12px; color:var(--page-ink); }
+.read-pair h4 { font-size:14px; margin:8px 0 12px; font-weight:550; }
+.read-pair section>div { flex:1; }
+.read-pair .read-words {
+  font-size:20px; line-height:1.8; padding-left:14px; border-left:2px solid var(--page-ink); margin:15px 0;
+}
+.read-link { min-height:32px; margin-top:14px; gap:5px; }
+.read-link:hover { text-decoration:underline; }
+.read-actions { justify-content:flex-end; flex-wrap:wrap; margin-top:20px; }
+.read-actions small { flex-basis:100%; text-align:right; }
+.read-write { margin-top:18px; }
+@media(prefers-reduced-motion:no-preference) {
+  .review-mode button,.read-actors button,.read-line,.read-tools button { transition:color .18s,background-color .18s; }
+  .read-pair section { animation:read-in .22s ease-out both; }
+  .read-pair section+section { animation-delay:.055s; }
+  @keyframes read-in { from { opacity:0; transform:translateY(6px); } }
+}
+@media(max-width:890px) {
+  .read-pair section { padding:12px 15px; }
+  .read-pair .read-words { font-size:18px; margin:10px 0; }
+}
+@media(max-width:760px) {
+  .review-mode { margin-bottom:10px; }
+  .read-actors { margin:0; overflow:auto; flex-direction:row; padding:4px; }
+  .read-actors button { flex:none; padding:8px 12px; max-width:75%; }
+  .read-actors button span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .read-cast p,.script-review .read-cast h3 { display:none; }
+  .read-top { margin-bottom:10px; }
+  .read-top h3 { font-size:24px; }
+  .read-words { font-size:17px; }
+  .read-quote { padding:9px 6px; gap:8px; }
+  .read-actions { justify-content:flex-start; margin-top:15px; }
+  .read-actions small { text-align:left; }
+  .read-tools input { font-size:16px; }
+  .read-tools input::placeholder { font-size:13px; }
+}
+@media(max-width:610px) {
+  .read-pair { grid-template-columns:minmax(0,1fr); gap:12px; }
+  .read-pair h4 { margin:2px 0 8px; }
+  .read-pair .read-link { margin-top:4px; }
+  .read-pair .read-words { margin:7px 0; }
+}

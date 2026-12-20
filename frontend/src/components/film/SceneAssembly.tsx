@@ -10,6 +10,7 @@ import { useToast } from "@/components/ui/toast";
 import { api, ApiError, blobUrl, type Timeline } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { shotName } from "@/lib/shotLabels";
+import { shotCaptions } from "@/lib/shot-captions";
 import { editableContent, timelineDuration, type TimelineDocument } from "@/lib/timeline-edit";
 import { timelineBoundQuery } from "@/lib/use-timeline-bounds";
 import { fromBoard } from "./camera";
@@ -28,6 +29,7 @@ export default function SceneAssembly({ project, cues: choice, title, includeMot
     shot.selected_media?.type === "image" ? fromBoard(shot.storyboard) : null), [cues]);
   const moveCount = moves.filter(Boolean).length;
   const [keepMoves, setKeepMoves] = useState(!!includeMotion && moveCount > 0);
+  const [captions, setCaptions] = useState(false);
   const [stale, setStale] = useState(false);
   const [destination, setDestination] = useState("new");
   const [name, setName] = useState(() => t("cinema:packLabel", { title }).slice(0, 255));
@@ -79,13 +81,22 @@ export default function SceneAssembly({ project, cues: choice, title, includeMot
       duration_ms: available ? Math.min(planned, available) : planned };
   });
   const length = shots.reduce((ms, shot) => ms + shot.duration_ms, 0);
-  const total = length + (previous ? timelineDuration(editableContent(previous).items) : 0);
+  const start = previous ? timelineDuration(editableContent(previous).items) : 0;
+  const total = length + start;
+  const dialogue = shotCaptions(shots.map(({ duration_ms }, i) => ({
+    text: cues[i].shot.storyboard?.dialogue, duration: duration_ms,
+  })), start);
+  const entries = dialogue.flatMap(shot => shot.cues.map(cue => ({ ...cue, shot: shot.index + 1 })));
+  const tooMany = entries.length + (previous?.subtitles.length ?? 0) > 10000 ||
+    dialogue.some(s => s.parts.some(part => part.length > 4000 || part.includes("\ufffd")));
+  const quick = entries.some(c => c.end_ms - c.start_ms < 750);
+  const include = captions && !!entries.length;
   const missing = shots.filter(s => !s.generation_id).length;
   const over = shots.length + count > 100 || total > 1800000 || shots.some(s => s.duration_ms < 100);
   const pending = (append && (existing.isFetching || !previous)) || (videoIds.length > 0 && !lengths.data);
   const failed = (append && existing.isError) || lengths.isError;
   const target = list.data?.find(row => row.id === destination);
-  const invalid = stale || over || pending || failed || (append ? !target : !name.trim());
+  const invalid = stale || over || pending || failed || (include && tooMany) || (append ? !target : !name.trim());
   const key = useRef("");
   async function reload() {
     if (lock.current) return;
@@ -112,7 +123,8 @@ export default function SceneAssembly({ project, cues: choice, title, includeMot
       key.current ||= crypto.randomUUID();
       const result = await api.post<{ id: string }>(root + "/timelines/storyboard", {
         request_key: key.current, scene_id: cues[0].shot.scene_id, name: target?.name ?? name.trim(),
-        timeline_id: target?.id, revision: previous?.revision ?? 0, include_motion: keepMoves, shots,
+        timeline_id: target?.id, revision: previous?.revision ?? 0, include_motion: keepMoves,
+        include_dialogue: include, shots: include ? shots.map((s, i) => ({ ...s, caption_parts: dialogue[i].parts })) : shots,
       });
       for (const queryKey of [["timelines", project], ["timeline-document", project, result.id],
         ["timeline-history", project, result.id], ["all-shots", project]]) {
@@ -170,6 +182,23 @@ export default function SceneAssembly({ project, cues: choice, title, includeMot
           setKeepMoves(e.currentTarget.checked); key.current = ""; setError("");
         }} />{t("cinema:motionCarry", { n: moveCount })}</label>
         <p>{t("cinema:motionCarryHint")}</p>
+      </div>}
+      {!!entries.length && <div className="assembly-motion assembly-dialogue">
+        <label><input type="checkbox" checked={include} disabled={writing || stale} onChange={e => {
+          setCaptions(e.currentTarget.checked); key.current = ""; setError("");
+        }} />{t("cinema:attachDialogue", { n: entries.length })}</label>
+        <p>{t("cinema:attachExplanation")}</p>
+        {include && !pending && !failed && <>
+          <div className="assembly-preview" tabIndex={0} role="region" aria-label={t("cinema:captionParts")}>
+            {entries.map(c => <div key={c.start_ms}>
+              <b>{t("cinema:shot", { number: c.shot })}</b>
+              <small>{(c.start_ms / 1000).toFixed(3)} – {(c.end_ms / 1000).toFixed(3)}s</small>
+              <span>{c.text}</span>
+            </div>)}
+          </div>
+          {tooMany ? <p role="alert">{t("cinema:tooManyCaptions")}</p> :
+            quick && <p className="assembly-fast">{t("cinema:captionCheck")}</p>}
+        </>}
       </div>}
       <div className="assembly-notes">
         <p>{append ? t("cinema:packAddHint", { count, revision: previous?.revision ?? "…" }) : t("cinema:packNewHint")}</p>

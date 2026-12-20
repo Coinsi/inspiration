@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 // An explicit seek (or a change to the edit) resets the playback origin.
 // A video playing its original soundtrack supplies its own clock instead.
-export function usePlayhead(total: number, native = false) {
-  const [position, setPosition] = useState(0);
+export function usePlayhead(total: number, native = false, initial = 0) {
+  const [position, setPosition] = useState(initial);
   const [playing, setPlaying] = useState(false);
-  const anchor = useRef<{ time: number; start: number; until?: number }>({ time: 0, start: 0 });
+  const anchor = useRef<{ time: number; start: number; until?: number }>({ time: initial, start: 0 });
   const playRange = useCallback((from: number, until: number) => {
     anchor.current = { time: from, start: performance.now(), until };
     setPosition(from);
