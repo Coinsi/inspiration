@@ -27,6 +27,7 @@ import { Transport } from "./Transport";
 import { StudyDestination } from "./StudyDestination";
 import { directionFor, namedMove, readFrames, type StillMotion } from "./camera";
 import "./study.css";
+import "./landscape.css";
 
 const MotionEditor = lazy(() => import("./MotionEditor"));
 

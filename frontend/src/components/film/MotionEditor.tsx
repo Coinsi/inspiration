@@ -13,6 +13,7 @@ import {
   type Framing, type Keyframes, type StillMotion,
 } from "./camera";
 import "./motion-editor.css";
+import "./landscape.css";
 
 type Side = "start" | "end";
 type Move = StillMotion | null;

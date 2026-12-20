@@ -28,8 +28,14 @@ try {
 
   await page.goto(APP_URL);
   const hero = page.locator(".portal-hero .portal-backdrop video");
-  await hero.evaluate(video => { video.pause(); video.currentTime = 7.46; });
-  await page.waitForFunction(() => !document.querySelector(".portal-hero video").seeking);
+  await page.waitForFunction(() => document.querySelector(".portal-hero video")?.currentTime > 0);
+  await page.locator(".portal-motion-control").click();
+  await page.waitForFunction(() => document.querySelector(".portal-hero video").paused);
+  await hero.evaluate(video => { video.currentTime = 7.46; });
+  await page.waitForFunction(() => {
+    const video = document.querySelector(".portal-hero video");
+    return video.readyState >= 2 && !video.seeking && Math.abs(video.currentTime - 7.46) < 0.002;
+  });
   await page.locator(".premiere-detail").click();
   await page.locator(".study-capture:not(:disabled)").waitFor();
   const openedAt = await page.locator(".study-picture video").evaluate(video => video.currentTime);
@@ -108,6 +114,25 @@ try {
   await page.locator(".study-divider").focus();
   await page.keyboard.press("Shift+ArrowRight");
   assert.equal(await page.locator(".study-divider").getAttribute("aria-valuenow"), "60");
+  // Rotate while scrolled into the editor. Both stages must stay usable as
+  // their controls scroll to the bottom, without losing per-shot edits.
+  const assertInView = async selector => {
+    const box = await page.locator(selector).boundingBox();
+    assert.ok(box && box.height > 50 && box.y >= 0 && box.y + box.height <= 390, selector);
+  };
+  await page.locator(".study-side textarea").scrollIntoViewIfNeeded();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.locator(".study-actions button").first().scrollIntoViewIfNeeded();
+  await assertInView(".study-monitor");
+  await button("设计运镜").click();
+  await view.locator("img").evaluate(img => img.decode());
+  await button("应用运镜").scrollIntoViewIfNeeded();
+  await assertInView(".motion-gate");
+  await checkScreen("landscape");
+  await page.keyboard.press("Escape");
+  await page.locator(".motion-workbench").waitFor({ state: "detached" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.locator(".study-side textarea").inputValue(), "听。\n有风。");
   await button("我的分镜").click();
   assert.deepEqual(writes, []);
   await button("登录并带入项目").click();
