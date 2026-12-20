@@ -26,7 +26,7 @@ type Props = {
   target: ComparisonTarget;
   disabled: boolean;
   close: () => void;
-  replace: (id: string, offset: number) => void;
+  replace: (id: string, offset: number, isImage: boolean) => void;
 };
 
 function media(project: string, g: Generation): Source {
@@ -206,11 +206,12 @@ function Comparison({ project, target, a, b, disabled, takes, select, close, rep
     <div className="compare-footer">
       <div>{broken || short || disabled ?
         <p role="alert">{t(broken ? "cinema:cutReadError" : short ? "cinema:cutBlocked" : "cinema:cutMismatch")}</p> :
-        <p>{t("cinema:cutSwapHelp")}</p>}
+        <p>{t("cinema:cutSwapHelp")} {clip.still_motion &&
+          t(b.output_type === "image" ? "cinema:motionReplaceImage" : "cinema:motionReplaceVideo")}</p>}
         <small>{moving && t("cinema:cutFramesInfo") + " · "}{t("cinema:checkOnly")}</small>
       </div>
       <Button variant="ghost" onClick={close}><ArrowLeft size={14} />{t("cinema:closeReview")}</Button>
-      <Button disabled={blocked || changing} onClick={() => replace(b.id, time)}>
+      <Button disabled={blocked || changing} onClick={() => replace(b.id, time, b.output_type === "image")}>
         {t("cinema:cutSwap", { n: target.index + 1 })}<ArrowRight size={14} />
       </Button>
     </div>

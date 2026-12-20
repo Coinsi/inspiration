@@ -184,6 +184,11 @@ def prepare_document(db, ctx, timeline_id, data, *, current=None, allow_probe=Tr
                 if existing and existing.timeline_id != timeline_id:
                     raise Conflict(msg('timeline.theClipOrAudioTrackDoesNotBelongToThis'))
                 if field == "items" and existing:
+                    # An absent field comes from an older client. Explicit null removes a move.
+                    if ("still_motion" not in item.model_fields_set and existing.still_motion
+                            and item.shot_id == existing.shot_id
+                            and item.generation_id == existing.generation_id):
+                        item.still_motion = schemas.StillMotion.model_validate(existing.still_motion)
                     # Clients predating picture gaps can still edit the other tracks.
                     for gap in ("gap_before_ms", "gap_after_ms"):
                         if gap not in item.model_fields_set:
@@ -348,7 +353,10 @@ def restore(db, ctx, timeline_id, target_revision, current_revision):
     if not row:
         raise NotFound(msg('timeline.historicalVersionsDoNotExist'))
     # Snapshots created before picture gaps always represented contiguous clips.
-    items = [{"gap_before_ms": 0, "gap_after_ms": 0, **clip} for clip in row.snapshot["items"]]
+    items = [
+        {"gap_before_ms": 0, "gap_after_ms": 0, "still_motion": None, **clip}
+        for clip in row.snapshot["items"]
+    ]
     data = schemas.TimelineDocumentIn.model_validate(
         {
             **row.snapshot,

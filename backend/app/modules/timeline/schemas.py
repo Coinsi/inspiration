@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.localization import display
 from app.models.enums import CutKind
+from app.modules.media.motion import StillMotion
 
 
 class TimelineIn(BaseModel):
@@ -36,6 +37,7 @@ class TimelineItemIn(BaseModel):
     gap_before_ms: int = Field(0, ge=0, le=1_800_000)
     gap_after_ms: int = Field(0, ge=0, le=1_800_000)
     transition: dict | None = None
+    still_motion: StillMotion | None = None
     note: str | None = None
 
     @model_validator(mode="after")
@@ -132,6 +134,7 @@ class TimelineItemOut(BaseModel):
     gap_before_ms: int = 0
     gap_after_ms: int = 0
     transition: dict | None
+    still_motion: StillMotion | None
     note: str | None
 
 

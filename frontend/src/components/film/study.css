@@ -83,6 +83,14 @@
 .study-side h3 { font:600 26px/1.35 var(--font-editorial); color:hsl(var(--fg)); }
 .study-index { color:hsl(var(--muted)); font-size:12px; margin-bottom:-10px; }
 .study-index > span { color:hsl(var(--accent)); font-weight:600; }
+.study-shot-title { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.study-shot-title h3 { min-width:0; overflow-wrap:anywhere; }
+.study-design {
+  display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; gap:6px; font-size:12px;
+  min-height:34px; padding:0 11px; border:1px solid hsl(var(--accent)/.28); border-radius:8px;
+  color:hsl(var(--accent)); background:hsl(var(--accent)/.07);
+}
+.study-design:hover { background:hsl(var(--accent)/.15); }
 .study-side button:disabled { opacity:.46; cursor:default; }
 .study-field { display:flex; flex-direction:column; gap:7px; font-size:13px; min-width:0; }
 .study-field > span { font-size:12px; color:hsl(var(--muted)); }

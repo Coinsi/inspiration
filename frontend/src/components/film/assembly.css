@@ -16,6 +16,9 @@
 .assembly-controls .study-field { display:flex; flex-direction:column; flex:1 1 190px; min-width:0; gap:6px; }
 .assembly-controls .study-field span { color:hsl(var(--muted)); }
 .assembly-controls .study-field input { min-width:0; height:36px; border-radius:7px; border:1px solid hsl(var(--border)); background:hsl(var(--bg)); padding:0 10px; }
+.assembly-motion label { display:flex; gap:8px; align-items:center; cursor:pointer; }
+.assembly-motion input { width:16px; height:16px; }
+.assembly-motion p { margin:4px 0 0 24px; color:hsl(var(--muted)); line-height:1.5; font-size:12px; }
 .assembly-notes { line-height:1.7; }
 .assembly-notes button { text-decoration:underline; }
 .assembly-notes p[role=alert] { color:hsl(var(--danger)); }

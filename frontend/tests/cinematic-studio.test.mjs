@@ -15,7 +15,7 @@ const { outputFiles } = await build({
       'export * from "./lib/timeline-return";',
       'export * from "./lib/cut-review";',
       'export * from "./lib/cut-frame";',
-      'export { edit, undo } from "./lib/timeline-edit";',
+      'export { edit, undo, splitClip } from "./lib/timeline-edit";',
     ].join("\n"),
     resolveDir: fileURLToPath(new URL("../src/", import.meta.url)),
   },
@@ -24,6 +24,7 @@ const { outputFiles } = await build({
   write: false,
 });
 const {
+  clampFrame, namedMove, framingAt, readFrames, fromBoard, directionFor, cropBox, presets, keyframes, splitClip,
   checkCutFrame, cutTime, stillPalette, cameraCrop, checkWindow, cutFrame, highlights, fitsClip, replaceInstance, edit, undo,
   films, shotAt, duration, initialDurations, split, merge, retime, boundary, frameTimes,
   suggestedDurations, reviewScript, lengthOf, rememberPosition, readPosition,
@@ -167,6 +168,48 @@ test("still framing stays within source edges and follows the playhead on every 
   }
 });
 
+test("preset, restored and custom framing stay inside the fitted source", () => {
+  const a = { scale: 1, x: 0, y: 0 };
+  const b = clampFrame({ scale: 1.6, x: -52, y: 90 });
+  assert.deepEqual(b, { scale: 1.6, x: -30, y: 30 });
+  const motion = { preset: "custom", start: a, end: b, curve: "linear" };
+  assert.deepEqual(fromBoard({ still_motion: motion, camera_move: "static" }), motion);
+  assert.deepEqual(fromBoard({ still_motion: { ...motion, start: b, end: null }, camera_move: "pan" }), { preset: "pan" });
+  assert.equal(fromBoard({ camera_move: "unknown" }), null);
+  for (const bad of [{ scale: 4 }, { x: NaN }, { y: Infinity }, { x: -30.1 }]) {
+    assert.equal(readFrames({ ...motion, end: { ...b, ...bad } }), undefined);
+  }
+  assert.equal(directionFor(motion), "push_in");
+  assert.equal(directionFor({ ...motion, start: b, end: a }), "pull_out");
+  assert.equal(directionFor(keyframes(namedMove("pan"), 2)), "pan");
+  assert.deepEqual(framingAt(motion, .5, 4), { scale: 1.3, x: -15, y: 15 });
+  for (const path of [null, motion, ...presets.map(namedMove)]) {
+    for (let tick = -1; tick <= 101; tick++) {
+      const { left, top, size } = cropBox(framingAt(path, tick / 100, 4));
+      assert.ok(left >= -1e-6 && top >= -1e-6 && Math.max(left, top) + size <= 100 + 1e-6);
+    }
+  }
+});
+
+test("nested splits keep the phase and easing of every motion, including hand-held", () => {
+  const custom = keyframes(namedMove("crane"), 4);
+  for (const move of [custom, { ...custom, curve: "linear" }, ...presets.map(namedMove)]) {
+    const clip = { id: "first", in_point_ms: 0, duration_ms: 4845, still_motion: move };
+    const parts = splitClip(splitClip([clip], 0, 940), 1, 1620);
+    let elapsed = 0;
+    for (const part of parts) {
+      for (const p of [0, .1, .55, .95, 1]) {
+        const original = framingAt(move, (elapsed + part.duration_ms * p) / 4845, 4.845);
+        const now = framingAt(part.still_motion, p, part.duration_ms / 1000);
+        for (const k of ["scale", "x", "y"]) assert.ok(Math.abs(original[k] - now[k]) < 1e-9);
+      }
+      elapsed += part.duration_ms;
+    }
+    assert.equal(elapsed, 4845);
+    assert.equal(move.window, undefined);
+  }
+});
+
 test("a saved match frame tracks its own cut and its direct neighbor, independent of incidental revisions", () => {
   const options = { operation: "cut_frame", item_id: "first", target_item_id: "next", start_ms: 800, end_ms: 4000 };
   const frame = { target_id: "B", input_refs: { options, source_generation_id: "source" } };
@@ -213,6 +256,13 @@ test("replacing a single instance preserves timing, transitions and the other us
   assert.equal(next.items[0], initial.items[0]);
   assert.equal(next.items[2], initial.items[2]);
   assert.equal(next.audio, initial.audio);
+  const moving = { ...second, still_motion: { preset: "push_in" } };
+  const cut = { ...initial, items: [moving, initial.items[0]] };
+  const image = replaceInstance(cut, 0, moving, "still", true);
+  assert.deepEqual(image.items[0].still_motion, moving.still_motion);
+  const replaced = replaceInstance(cut, 0, moving, "video");
+  assert.equal(replaced.items[0].still_motion, null);
+  assert.equal(undo(edit({ past: [], present: cut, future: [] }, replaced)).present, cut);
   assert.equal(replaceInstance(next, 1, second, "c"), next);
   assert.equal(undo(edit({ past: [], present: initial, future: [] }, next)).present, initial);
 });

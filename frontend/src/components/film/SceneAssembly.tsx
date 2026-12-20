@@ -12,10 +12,11 @@ import { useI18n } from "@/lib/i18n";
 import { shotName } from "@/lib/shotLabels";
 import { editableContent, timelineDuration, type TimelineDocument } from "@/lib/timeline-edit";
 import { timelineBoundQuery } from "@/lib/use-timeline-bounds";
+import { fromBoard } from "./camera";
 import type { PackageProps } from "./SceneScreening";
 import "./assembly.css";
 
-export default function SceneAssembly({ project, cues: choice, title, back }: PackageProps) {
+export default function SceneAssembly({ project, cues: choice, title, includeMotion, back }: PackageProps) {
   const { t, lang } = useI18n();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -23,6 +24,10 @@ export default function SceneAssembly({ project, cues: choice, title, back }: Pa
   // Keep the exact shot list the director reviewed until they go back.
   // A background refetch can change a selected take, timing or ordering.
   const [cues] = useState(choice);
+  const moves = useMemo(() => cues.map(({ shot }) =>
+    shot.selected_media?.type === "image" ? fromBoard(shot.storyboard) : null), [cues]);
+  const moveCount = moves.filter(Boolean).length;
+  const [keepMoves, setKeepMoves] = useState(!!includeMotion && moveCount > 0);
   const [stale, setStale] = useState(false);
   const [destination, setDestination] = useState("new");
   const [name, setName] = useState(() => t("cinema:packLabel", { title }).slice(0, 255));
@@ -66,10 +71,11 @@ export default function SceneAssembly({ project, cues: choice, title, back }: Pa
   });
   const previous = append ? existing.data : undefined;
   const count = previous?.items.length ?? 0;
-  const shots = cues.map(({ shot, seconds }) => {
+  const shots = cues.map(({ shot, seconds }, i) => {
     const planned = Math.round(seconds * 1000);
     const available = lengths.data?.[shot.selected_generation_id ?? ""];
     return { shot_id: shot.id, generation_id: shot.selected_generation_id, planned_ms: planned,
+      ...(keepMoves && moves[i] ? { still_motion: moves[i] } : {}),
       duration_ms: available ? Math.min(planned, available) : planned };
   });
   const length = shots.reduce((ms, shot) => ms + shot.duration_ms, 0);
@@ -106,7 +112,7 @@ export default function SceneAssembly({ project, cues: choice, title, back }: Pa
       key.current ||= crypto.randomUUID();
       const result = await api.post<{ id: string }>(root + "/timelines/storyboard", {
         request_key: key.current, scene_id: cues[0].shot.scene_id, name: target?.name ?? name.trim(),
-        timeline_id: target?.id, revision: previous?.revision ?? 0, shots,
+        timeline_id: target?.id, revision: previous?.revision ?? 0, include_motion: keepMoves, shots,
       });
       for (const queryKey of [["timelines", project], ["timeline-document", project, result.id],
         ["timeline-history", project, result.id], ["all-shots", project]]) {
@@ -159,6 +165,12 @@ export default function SceneAssembly({ project, cues: choice, title, back }: Pa
           <input value={name} maxLength={255} disabled={writing || stale} onChange={e => { setName(e.target.value); key.current = ""; }} />
         </label>}
       </div>
+      {moveCount > 0 && <div className="assembly-motion">
+        <label><input type="checkbox" checked={keepMoves} disabled={writing || stale} onChange={e => {
+          setKeepMoves(e.currentTarget.checked); key.current = ""; setError("");
+        }} />{t("cinema:motionCarry", { n: moveCount })}</label>
+        <p>{t("cinema:motionCarryHint")}</p>
+      </div>}
       <div className="assembly-notes">
         <p>{append ? t("cinema:packAddHint", { count, revision: previous?.revision ?? "…" }) : t("cinema:packNewHint")}</p>
         {missing > 0 && <p>{t("cinema:packMissing", { n: missing })}</p>}

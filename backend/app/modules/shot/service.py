@@ -190,6 +190,15 @@ def get(db: Session, project_id: uuid.UUID, shot_id: uuid.UUID, *, lock=False) -
 
 def update(db: Session, ctx: ProjectContext, shot_id: uuid.UUID, data: schemas.ShotUpdate) -> Shot:
     s = _get(db, ctx.project.id, shot_id, lock=True)
+    if check := data.motion_review:
+        from app.modules.media.motion import storyboard_motion
+
+        if (
+            s.selected_generation_id != check.generation_id
+            or storyboard_motion(s.storyboard) != check.motion
+            or (s.storyboard or {}).get("duration_sec") != check.duration_sec
+        ):
+            raise Conflict(msg("generation.theSelectedShotHasChangedPleaseRefreshTheList"))
     for field, value in changed_fields(s, data).items():
         setattr(s, field, value)
     db.flush()
@@ -203,6 +212,10 @@ def changed_fields(shot: Shot, data: schemas.ShotUpdate) -> dict:
     }
     if data.storyboard is not None:
         merged = dict(shot.storyboard or {})
+        # Choosing a different named camera move supersedes custom framing.
+        if "camera_move" in data.storyboard and "still_motion" not in data.storyboard:
+            if data.storyboard["camera_move"] != merged.get("camera_move"):
+                merged.pop("still_motion", None)
         for key, value in data.storyboard.items():
             if value in (None, ""):
                 merged.pop(key, None)

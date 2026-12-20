@@ -183,7 +183,8 @@ def check_render(binding, snapshot):
     if (
         _signature(clips, hashes) != binding["signature"]
         or any(options.get(key) for key in ("audio", "visuals", "subtitles"))
-        or any(c.get("gap_before_ms") or c.get("gap_after_ms") or c.get("shot_id") for c in clips)
+        or any(c.get("gap_before_ms") or c.get("gap_after_ms") or c.get("shot_id")
+               or c.get("still_motion") for c in clips)
         or any(
             options.get(key) != value for key, value in binding["arguments"].items()
             if key != "timeline_id"

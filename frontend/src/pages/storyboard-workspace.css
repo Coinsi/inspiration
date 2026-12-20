@@ -222,6 +222,14 @@
 .storyboard-gallery-media:has(img) > div:first-child { background: #131719; }
 .storyboard-gallery-media img { object-fit: contain; }
 .storyboard-gallery-media { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid hsl(var(--border) / .55); border-radius: 12px; }
+.storyboard-gallery-media:has(.study-view) { background:#111316; }
+.storyboard-path {
+  position:absolute; bottom:9px; left:10px; display:inline-flex; align-items:center; gap:5px;
+  padding:6px 9px; color:#f6e2bf; background:#101115db; border-radius:7px; font-size:12px;
+  border:1px solid #eff1f529; backdrop-filter:blur(6px);
+}
+.storyboard-path:hover,.storyboard-path:focus-visible { background:#222224; color:white; border-color:#f6e2bf; }
+@media (hover:none) { .storyboard-path { min-height:38px; } }
 .storyboard-frame-preview { position: absolute; inset: 0; display: flex; justify-content: end; align-items: end; padding: 10px; cursor: zoom-in; }
 .storyboard-frame-preview svg { box-sizing: content-box; padding: 7px; border-radius: 50%; background: rgb(15 18 22 / .8); color: white; }
 @media (hover: hover) {

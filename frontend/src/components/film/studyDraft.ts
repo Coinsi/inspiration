@@ -1,6 +1,7 @@
 import { apiUpload } from "@/lib/api";
 import { storyboardSelects } from "@/lib/storyboard-specs";
 import type { Film, FilmFrame } from "./catalog";
+import { readFrames } from "./camera";
 
 export const shotChoices = (key: "shot_size" | "camera_move") =>
   storyboardSelects().find(field => field.key === key)!.options.map(({ v, label }) => ({ value: v, label }));
@@ -16,6 +17,7 @@ export function validFrame(frame: FilmFrame, source: FilmFrame) {
     typeof frame.direction === "string" && !!frame.direction.trim() && frame.direction.length <= 1000 &&
     Number.isFinite(frame.seconds) && frame.seconds >= 1 && frame.seconds <= 30 &&
     shotChoices("shot_size").some(option => option.value === frame.size) &&
+    (!frame.still_motion || !!readFrames(frame.still_motion)) &&
     shotChoices("camera_move").some(option => option.value === frame.move) &&
     (frame.picture === source.picture || (typeof frame.picture === "string" &&
       frame.picture.length <= 4_000_000 && localPicture.test(frame.picture)));
@@ -91,8 +93,8 @@ export async function readPicture(file: File) {
 
 export async function writeStudy(film: Film, frames: FilmFrame[], title: string, project: string, key: string) {
   const data = new FormData();
-  const shots = frames.map(({ name, direction, seconds, size, move }) =>
-    ({ title: name, direction, seconds, size, move }));
+  const shots = frames.map(({ name, direction, seconds, size, move, still_motion }) =>
+    ({ title: name, direction, seconds, size, move, still_motion: readFrames(still_motion) }));
   data.append("manifest", JSON.stringify({ request_key: key, title, ratio: film.ratio, shots }));
   for (const [i, frame] of frames.entries()) {
     if (!validFrame(frame, film.frames[i])) throw new Error();

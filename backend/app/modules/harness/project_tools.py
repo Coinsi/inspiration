@@ -146,6 +146,7 @@ RESOURCES = {
             "gap_before_ms",
             "gap_after_ms",
             "transition",
+            "still_motion",
         ),
         "timeline_id",
     ),

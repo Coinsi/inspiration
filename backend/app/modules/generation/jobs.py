@@ -488,6 +488,8 @@ def resolved_render_snapshot(data, cues, audio, visuals, sources):
                 "gap_before_ms": item.gap_before_ms,
                 "gap_after_ms": item.gap_after_ms,
                 "transition": item.transition,
+                **({"still_motion": item.still_motion.stored()}
+                   if item.still_motion and g.output_type == "image" else {}),
             }
         )
     from app.modules.media.timing import duration as timeline_duration

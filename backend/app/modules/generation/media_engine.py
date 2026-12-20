@@ -241,6 +241,7 @@ def _part_seconds(clip):
 
 @contextmanager
 def render_file(clips: list[dict], read_blob, options: dict, canceled=lambda: False):
+    from app.modules.media.motion import StillMotion, still_filter
     from app.modules.media.timing import duration
 
     duration_ms = duration(clips)
@@ -276,7 +277,10 @@ def render_file(clips: list[dict], read_blob, options: dict, canceled=lambda: Fa
             after = clip["gap_after_ms"]
             # Per-occurrence transitions, overlays and tracks are composed later.
             # Only share the encoded part when every local edit is identical.
-            part = (key, start, seconds, before, after)
+            movement = None
+            if image and clip.get("still_motion"):
+                movement = StillMotion.model_validate(clip["still_motion"])
+            part = (key, start, seconds, before, after, movement.model_dump_json() if movement else None)
             if part in parts:
                 paths.append(parts[part])
                 continue
@@ -293,6 +297,15 @@ def render_file(clips: list[dict], read_blob, options: dict, canceled=lambda: Fa
                 f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,"
                 f"tpad=stop_mode=clone:stop_duration={seconds}"
             )
+            if movement:
+                # Sample at output cadence. Applying the transform before pad keeps
+                # the fitted still in the same aperture as the editor's monitor.
+                vf = (
+                    f"scale={width}:{height}:force_original_aspect_ratio=decrease:"
+                    "force_divisible_by=2,setsar=1,fps=24,format=yuv444p,"
+                    f"{still_filter(movement, seconds)},"
+                    f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2"
+                )
             part_seconds = _part_seconds(clip)
             audio_stream = "0:a:0" if has_audio else "1:a:0"
             if before or after:

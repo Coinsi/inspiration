@@ -4,7 +4,7 @@ import uuid
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, Form, UploadFile
-from pydantic import BaseModel, ConfigDict, Field, Json
+from pydantic import BaseModel, ConfigDict, Field, Json, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -18,6 +18,7 @@ from app.models.narrative import Scene, Script
 from app.models.shot import Shot
 from app.modules.generation import adoption
 from app.modules.generation.uploads import prepare_upload, store_uploaded_media
+from app.modules.media.motion import StillMotion, custom_framing
 from app.modules.narrative import schemas, service
 from app.modules.shot import breakdown
 
@@ -33,6 +34,12 @@ class Frame(BaseModel):
         "extreme_long", "long", "full", "medium", "medium_close", "close_up", "extreme_close_up"
     ]
     move: Literal["static", "tracking", "pan", "push_in", "pull_out", "tilt", "crane", "handheld"]
+    still_motion: StillMotion | None = None
+
+    @field_validator("still_motion")
+    @classmethod
+    def validate_motion(cls, value):
+        return custom_framing(value) if value else None
 
 
 class SceneCopy(BaseModel):
@@ -107,7 +114,9 @@ def create_study(
         ]
         breakdown.fill_empty_scenes(db, ctx, [(scene, drafts)], [])
         shots = db.scalars(select(Shot).where(Shot.scene_id == scene.id).order_by(Shot.ordinal))
-        for shot, file in zip(shots, prepared, strict=True):
+        for shot, file, frame in zip(shots, prepared, manifest.shots, strict=True):
+            if frame.still_motion:
+                shot.storyboard = {**shot.storyboard, "still_motion": frame.still_motion.stored()}
             image = store_uploaded_media(db, ctx, "shot", shot.id, file)
             adoption.select_output(db, ctx, image, check_expected=True)
     return {"script_id": script_id, "scene_id": scene.id}

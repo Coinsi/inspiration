@@ -3,6 +3,9 @@ import { formatList, message as uiText } from "@/lib/localization";
 import { ShotNameDialog } from "@/components/ShotNameDialog";
 import { StoryboardShotProduction, type StoryboardReference } from "@/components/StoryboardShotProduction";
 import { SceneScreening } from "@/components/film/SceneScreening";
+import { Viewfinder } from "@/components/film/Viewfinder";
+import { directionFor, fromBoard } from "@/components/film/camera";
+import { useReducedMotion } from "@/lib/use-reduced-motion";
 import { ShotBatchControl } from "@/components/ShotBatchControl";
 import { RemovedShotsDialog } from "@/components/RemovedShotsDialog";
 import { ShotActions, ShotDestinations, shotLink, useCanEditShots, useRemoveShots } from "@/components/ShotActions";
@@ -36,9 +39,10 @@ import {
   Plus,
   Play,
   Sparkles,
+  Spline,
   Trash2,
 } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -64,6 +68,8 @@ import { usePersistentState } from "@/lib/usePersistentState";
 import { useElapsedSeconds } from "@/lib/useElapsedSeconds";
 import { cn } from "@/lib/utils";
 import "./storyboard-workspace.css";
+
+const MotionEditor = lazy(() => import("@/components/film/MotionEditor"));
 
 type SequenceView = "list" | "gallery" | "editor";
 type SequenceShot = Shot & {
@@ -142,6 +148,9 @@ function StoryboardContent() {
     "",
   );
   const [screening, setScreening] = useState<{ start?: string; selection?: boolean }>();
+  const [moving, setMoving] = useState<SequenceShot>();
+  const [hoverShot, setHoverShot] = useState<string>();
+  const reducedMotion = useReducedMotion();
   const [previewId, setPreviewId] = useState<string | null>(null);
   const canEdit = useCanEditShots(projectId!);
   const [selection, setSelection] = useState<{ sceneId: string; ids: string[] } | null>(null);
@@ -382,6 +391,12 @@ function StoryboardContent() {
         }} />
     </label>
   );
+  const cameraButton = (s: SequenceShot, cover = false) => canEdit && !selecting && s.selected_media?.type === "image" &&
+    <button type="button" className={cover ? "storyboard-path" : "storyboard-icon-button"}
+      title={uiText("cinema:designMove")} aria-label={uiText("cinema:designMove") + " · " + shotName(s, lang)}
+      onClick={() => { setHoverShot(undefined); setMoving(s); }}>
+      <Spline size={15} />{cover && (s.storyboard?.still_motion ? uiText("cinema:moveCustom") : uiText("cinema:designMove"))}
+    </button>;
   const shotMenu = (s: Shot) => <ShotActions projectId={projectId!} shot={s} canEdit={canEdit}
     onRename={() => setRenaming(s)} onRemove={() => void removal.remove([s], sceneName)} />;
 
@@ -728,6 +743,7 @@ function StoryboardContent() {
                         {Number.isFinite(duration) && duration > 0 ? `${duration} ${tr("sb.sec")}` : uiText("production:tbd")}
                       </p>
                       <div className="storyboard-reading-actions">
+                        {cameraButton(s)}
                         <Link className="storyboard-text-link" to={shotLink(projectId!, s.id, canEdit ? "gen" : "overview")}>
                           {canEdit ? uiText("production:produce") : uiText("production:viewShot")}
                           <ArrowUpRight size={14} aria-hidden="true" />
@@ -743,14 +759,20 @@ function StoryboardContent() {
             <div className="storyboard-gallery">
               {shots.map(s => (
                 <article key={s.id} className="storyboard-gallery-shot" data-selected={selecting && selection.ids.includes(s.id)}>
-                  <div className="storyboard-gallery-media">
-                    <StoryboardFrame projectId={projectId!} shot={s} />
+                  <div className="storyboard-gallery-media"
+                    onPointerEnter={e => {
+                      if (!reducedMotion && !selecting && e.pointerType === "mouse") setHoverShot(s.id);
+                    }} onPointerLeave={() => setHoverShot(undefined)}>
+                    {s.selected_media?.type === "image" && fromBoard(s.storyboard) ?
+                      <GalleryMotion shot={s} projectId={projectId!} active={!moving && !selecting && !reducedMotion && hoverShot === s.id} /> :
+                      <StoryboardFrame projectId={projectId!} shot={s} />}
                     {s.selected_media?.type === "image" && !selecting && (
                       <button type="button" className="storyboard-frame-preview" onClick={() => setPreviewId(s.id)}
                         aria-label={`${uiText("production:enlargeFrame")} · ${shotName(s, lang)}`}>
                         <Maximize2 size={16} aria-hidden="true" />
                       </button>
                     )}
+                    {cameraButton(s, true)}
                     <div className="storyboard-frame-number">{selectBox(s)}{String(s.ordinal).padStart(2, "0")}</div>
                   </div>
                   <div className="storyboard-gallery-title">
@@ -812,6 +834,7 @@ function StoryboardContent() {
                       className="storyboard-title-input"
                     />
                     <div className="storyboard-shot-order">
+                      {cameraButton(s)}
                       <button
                         disabled={i === 0 || reorder.isPending}
                         onClick={() => moveShot(i, -1)}
@@ -943,6 +966,18 @@ function StoryboardContent() {
           onClose={() => setRenaming(null)}
         />
       )}
+      {moving?.selected_media && <Suspense fallback={<div className="film-loading" role="status">{uiText("cinema:loading")}</div>}>
+        <MotionEditor scope="board" title={shotName(moving, lang)} src={blobUrl(projectId!, moving.selected_media.blob_hash)}
+          initial={fromBoard(moving.storyboard)} seconds={motionLength(moving)}
+          close={() => setMoving(undefined)} apply={async move => {
+            await patchShot.mutateAsync({ id: moving.id, body: {
+              motion_review: { generation_id: moving.selected_generation_id, motion: fromBoard(moving.storyboard),
+                duration_sec: moving.storyboard?.duration_sec ?? null },
+              storyboard: { camera_move: directionFor(move), still_motion: move?.preset === "custom" ? move : null },
+            } });
+            toast.push(uiText("cinema:motionEdited"), "success");
+          }} />
+      </Suspense>}
       {screening && shots && <SceneScreening projectId={projectId!} title={sceneName}
         shots={screening.selection ? selectedShots : shots} start={screening.start}
         onClose={() => setScreening(undefined)}
@@ -1057,6 +1092,34 @@ function ReviewStage({ projectId, shot }: { projectId: string; shot: SequenceSho
     </div>
   );
 }
+function motionLength(shot: SequenceShot) {
+  const seconds = Number(shot.storyboard?.duration_sec);
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : 3;
+}
+
+function GalleryMotion({ shot, projectId, active }: { shot: SequenceShot; projectId: string; active: boolean }) {
+  const [elapsed, setElapsed] = useState(0);
+  const seconds = motionLength(shot);
+  const { lang } = useI18n();
+  const hash = shot.selected_media!.blob_hash;
+  useEffect(() => {
+    if (!active) { setElapsed(0); return; }
+    const start = performance.now();
+    let id = 0;
+    const tick = (now: number) => {
+      const at = Math.min(seconds, (now - start) / 1000);
+      setElapsed(at);
+      if (at < seconds) id = requestAnimationFrame(tick);
+    };
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, [active, seconds, hash]);
+  return <Viewfinder key={hash} seconds={seconds} elapsed={elapsed} move={fromBoard(shot.storyboard)}>
+    {measure => <MediaImage src={blobUrl(projectId, hash, "display")} alt={shotName(shot, lang)} onDimensions={measure}
+      deferUntilVisible showLoadingLabel />}
+  </Viewfinder>;
+}
+
 function StoryboardFrame({ projectId, shot, onDimensions }: {
   projectId: string;
   shot: SequenceShot;

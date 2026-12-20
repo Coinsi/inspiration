@@ -1,4 +1,6 @@
 import { useI18n } from "@/lib/i18n";
+import { Viewfinder } from "./film/Viewfinder";
+import type { StillMotion } from "./film/camera";
 
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,6 +17,7 @@ type MediaProps = {
   playing: boolean;
   gain: number;
   fit?: "contain" | "cover";
+  motion?: { move: StillMotion; time: number; length: number };
   audioContext: AudioContext | null;
   status: (id: string, ready: boolean, error?: string) => void;
 };
@@ -47,6 +50,7 @@ function PlaybackMedia({
   playing,
   gain,
   fit = "contain",
+  motion,
   audioContext,
   status,
 }: MediaProps) {
@@ -137,17 +141,20 @@ function PlaybackMedia({
   const src = blobUrl(projectId, hash, rendition),
     failed = () =>
       status(mediaKey, false, uiText("editing:theMaterialCannotBeDecodedPleaseCheckTheSource"));
-  if (q.data.output_type === "image")
-    return (
-      <img
-        ref={imageRef}
-        src={src}
-        alt=""
-        style={{ width: "100%", height: "100%", objectFit: fit }}
-        onLoad={() => status(mediaKey, true)}
-        onError={() => rendition === "display" ? setOriginalImage(hash) : failed()}
-      />
-    );
+  if (q.data.output_type === "image") {
+    const picture = (measure?: (width: number, height: number) => void) => <img
+      ref={imageRef} src={src} alt="" style={{ width: "100%", height: "100%", objectFit: fit }}
+      onLoad={({ currentTarget: image }) => {
+        measure?.(image.naturalWidth, image.naturalHeight);
+        status(mediaKey, true);
+      }}
+      onError={() => rendition === "display" ? setOriginalImage(hash) : failed()}
+    />;
+    if (!motion) return picture();
+    return <Viewfinder key={hash} move={motion.move} elapsed={motion.time / 1000} seconds={motion.length / 1000}>
+      {picture}
+    </Viewfinder>;
+  }
   const props = {
     src,
     preload: "auto",
@@ -182,6 +189,7 @@ function PlaybackMedia({
 }
 export interface PlaybackControls {
   toggle(): void;
+  pause(): void;
   audition(at: number): void;
   seek(at: number): void;
 }
@@ -343,6 +351,7 @@ export const TimelinePlayback = forwardRef<PlaybackControls, PlaybackProps>(func
     width = Math.min(size.width, Math.max(1, size.height) * ratio);
   useImperativeHandle(ref, () => ({
     toggle: () => { void play(); },
+    pause: () => { audition.current = null; setPlaying(false); },
     seek,
     audition: (at) => {
       if (!total || disabled || error) return;
@@ -389,6 +398,8 @@ export const TimelinePlayback = forwardRef<PlaybackControls, PlaybackProps>(func
                   generationId={generation || ""}
                   mediaKey={`base-${s.index}`}
                   time={s.clip.in_point_ms + now - s.start}
+                  motion={s.clip.still_motion ? { move: s.clip.still_motion,
+                    time: now - s.start, length: s.clip.duration_ms } : undefined}
                   playing={playing && allReady}
                   gain={mute ? 0 : gain}
                   audioContext={context}

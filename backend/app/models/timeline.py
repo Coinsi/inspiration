@@ -47,6 +47,7 @@ class TimelineItem(Base, TimestampMixin):
     gap_before_ms: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     gap_after_ms: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     transition: Mapped[dict | None] = mapped_column(JSONB)
+    still_motion: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
     note: Mapped[str | None] = mapped_column(String(255))
 
     __table_args__ = (

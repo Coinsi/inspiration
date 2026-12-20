@@ -10,6 +10,7 @@ import { shotName } from "@/lib/shotLabels";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
 import { shotAt, timecode } from "./catalog";
 import { usePlayhead } from "./usePlayhead";
+import { fromBoard, type StillMotion } from "./camera";
 import { Viewfinder } from "./Viewfinder";
 import { Transport } from "./Transport";
 import "./screening.css";
@@ -20,7 +21,7 @@ const SceneAssembly = lazy(() => import("./SceneAssembly"));
 type Playable = Shot & { cast?: { name: string; removed: boolean }[]; selected_media: { blob_hash: string; type: "image" | "video" } | null };
 type Cue = { shot: Playable; seconds: number; start: number };
 
-export type PackageProps = { project: string; title: string; cues: Cue[]; back: () => void };
+export type PackageProps = { project: string; title: string; cues: Cue[]; includeMotion?: boolean; back: () => void };
 
 function useCues(shots: Playable[]) {
   return useMemo(() => {
@@ -40,7 +41,7 @@ function useCues(shots: Playable[]) {
 }
 
 function Picture({ project, shot, playing, muted, elapsed, seconds, move }: {
-  seconds: number; move?: string;
+  seconds: number; move?: StillMotion | null;
   project: string; shot: Playable; playing: boolean; muted: boolean; elapsed: number;
 }) {
   const { lang, t } = useI18n();
@@ -138,12 +139,12 @@ export function SceneScreening({ projectId, title, shots, start, onClose, onRevi
   if (panel) {
     const Panel = panel === "proposal" ? Proposal : SceneAssembly;
     return <Suspense fallback={<div className="film-loading" role="status">{t("cinema:loading")}</div>}>
-      <Panel project={projectId} title={title || t("cinema:paperNoname")} cues={cues} back={() => setPanel(undefined)} />
+      <Panel project={projectId} title={title || t("cinema:paperNoname")} cues={cues} includeMotion={motion} back={() => setPanel(undefined)} />
     </Suspense>;
   }
   const { shot, start: from, seconds } = cues[index];
   const hasMoves = cues.some(({ shot: s }) => s.selected_media?.type === "image" &&
-    s.storyboard?.camera_move && s.storyboard.camera_move !== "static");
+    fromBoard(s.storyboard));
   const action = t(playing ? "cinema:pause" : "cinema:play");
   const note = String(shot.storyboard?.dialogue || (shot.selected_media ? shot.description : "") || "");
   const hasVideo = cues.some(c => c.shot.selected_media?.type === "video");
@@ -163,7 +164,7 @@ export function SceneScreening({ projectId, title, shots, start, onClose, onRevi
         <button type="button" className="screening-image" aria-label={action} title={t("cinema:pauseHint")}
           onClick={toggle} aria-keyshortcuts="Space ArrowLeft ArrowRight" autoFocus>
           <Picture key={shot.id} project={projectId} shot={shot} playing={playing} muted={muted} elapsed={position - from}
-            seconds={seconds} move={motion ? String(shot.storyboard?.camera_move || "") : undefined} />
+            seconds={seconds} move={motion ? fromBoard(shot.storyboard) : undefined} />
           {captions && note && <span className="screening-caption"><span>{note}</span></span>}
           <span className="screening-toggle" data-playing={playing}>
             {playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}

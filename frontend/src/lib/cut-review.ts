@@ -40,10 +40,14 @@ export function fitsClip(clip: Clip, durationMs?: number) {
 
 // A shot can be reused several times. Never look up the destination by shot
 // or generation ID alone, even when the source is currently selected.
-export function replaceInstance(content: TimelineContent, index: number, original: Clip, id: string): TimelineContent {
+export function replaceInstance(
+  content: TimelineContent, index: number, original: Clip, id: string, isImage = false,
+): TimelineContent {
   const current = content.items[index];
   if (!id || !current?.id || current.id !== original.id || current.shot_id !== original.shot_id ||
       current.generation_id !== original.generation_id || current.in_point_ms !== original.in_point_ms ||
       current.duration_ms !== original.duration_ms || current.generation_id === id) return content;
-  return { ...content, items: content.items.map((clip, i) => i === index ? { ...clip, generation_id: id } : clip) };
+  const move = !isImage && current.still_motion ? { still_motion: null } : {};
+  return { ...content, items: content.items.map((clip, i) =>
+    i === index ? { ...clip, generation_id: id, ...move } : clip) };
 }

@@ -1,6 +1,7 @@
 import { message } from "@/lib/localization";
 
 export interface FilmFrame {
+  still_motion?: import("./camera").Keyframes;
   name: string;
   picture: string;
   seconds: number;

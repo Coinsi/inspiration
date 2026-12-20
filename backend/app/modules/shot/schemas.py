@@ -3,9 +3,10 @@ import uuid
 from typing import Literal
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.enums import ProductionStatus, RefMode
+from app.modules.media.motion import StillMotion, custom_framing
 
 
 class SelectedPreview(BaseModel):
@@ -40,11 +41,25 @@ class ShotOut(BaseModel):
     storyboard: dict = Field(default_factory=dict)
 
 
+class MotionReview(BaseModel):
+    generation_id: uuid.UUID
+    motion: StillMotion | None
+    duration_sec: float | int | str | None
+
+
 class ShotUpdate(BaseModel):
+    motion_review: MotionReview | None = None
     title: str | None = Field(default=None, max_length=255)
     description: str | None = None
     prompt_override: str | None = None
     storyboard: dict | None = None  # 传入则按 key 合并到现有分镜规格
+
+    @field_validator("storyboard")
+    @classmethod
+    def validate_motion(cls, board):
+        if board and board.get("still_motion") is not None:
+            return {**board, "still_motion": custom_framing(board["still_motion"]).stored()}
+        return board
 
 
 class StoryboardMedia(BaseModel):

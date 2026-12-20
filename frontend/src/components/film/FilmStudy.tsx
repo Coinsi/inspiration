@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, ExternalLink, Grid3X3, ImagePlus, Video, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
+import { ArrowRight, ExternalLink, Grid3X3, Spline, ImagePlus, Video, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { SelectField } from "@/components/ui/select-field";
@@ -21,7 +21,10 @@ import { usePlayhead } from "./usePlayhead";
 import { CutLine } from "./CutLine";
 import { Transport } from "./Transport";
 import { StudyDestination } from "./StudyDestination";
+import { directionFor, namedMove, readFrames, type StillMotion } from "./camera";
 import "./study.css";
+
+const MotionEditor = lazy(() => import("./MotionEditor"));
 
 export interface StudyProps {
   film: Film;
@@ -58,6 +61,7 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, on
   const motion = motionChoice ?? !reduced;
   const [palette, setPalette] = useState<{ picture: string; colors: string[] }>();
   const [guides, setGuides] = useState(false);
+  const [design, setDesign] = useState(false);
   const [muted, setMuted] = useState(true);
   const [source, setSource] = useState(!!film.video && !restored && film.id !== "local");
   const [unavailable, setUnavailable] = useState(false);
@@ -76,7 +80,7 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, on
   const frame = frames[active];
   const viewed = stills[active];
   const animated = !source && motion;
-  const moveLabel = shotChoices("camera_move").find(option => option.value === viewed.move)?.label;
+  const moveLabel = viewed.still_motion ? t("cinema:moveCustom") : shotChoices("camera_move").find(option => option.value === viewed.move)?.label;
   const differences = useMemo(() => frames.map((f, i) =>
     (Object.keys(f) as (keyof FilmFrame)[]).some(k => f[k] !== film.frames[i][k])), [frames, film]);
   const changed = (i: number) => differences[i];
@@ -125,9 +129,9 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, on
     request.current = "";
     setFrames(next);
   }
-  function setMove(value: string) {
-    update({ move: value });
-    if (value === "static" || reduced || !motion) return;
+  function setMove(value: string, custom?: StillMotion | null) {
+    update({ move: value, still_motion: readFrames(custom) });
+    if ((!custom && value === "static") || reduced || !motion) return;
     // Stop just inside this shot. Let the normal play action continue
     // from the same frame, without changing which shot the user is editing.
     const from = duration(frames.slice(0, active));
@@ -227,7 +231,7 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, on
               onEnded={() => { setPosition(total); setPlaying(false); }}
               onError={() => { setPlaying(false); setUnavailable(true); setSource(false); setPosition(0); setError(t("cinema:failedFilm")); }} />
               : <Viewfinder key={active} elapsed={position - duration(stills.slice(0, active))}
-                  move={animated ? viewed.move : undefined} seconds={viewed.seconds} guides={guides}>
+                  move={animated ? (viewed.still_motion ?? viewed.move) : undefined} seconds={viewed.seconds} guides={guides}>
                   {measure => <img src={viewed.picture} alt={viewed.name}
                     onLoad={({ currentTarget: img }) => measure(img.naturalWidth, img.naturalHeight)} />}
                 </Viewfinder>}
@@ -277,7 +281,12 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, on
                 <RotateCcw size={12} />{t("cinema:resetOne")}
               </button>
             </div>
-            <h3>{frame.name}</h3>
+            <div className="study-shot-title">
+              <h3>{frame.name}</h3>
+              <button type="button" className="study-design" disabled={reading} onClick={() => {
+                setPlaying(false); setDesign(true);
+              }}><Spline size={15} />{t("cinema:designMove")}</button>
+            </div>
             {!source && palette?.picture === frame.picture && <ShotColors key={active} colors={palette.colors}
               direction={frame.direction} change={direction => update({ direction })} />}
             <label className="study-field">
@@ -290,8 +299,10 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, on
                 const label = t(i ? "production:move" : "production:shotSize");
                 return <div key={k} className="study-field">
                   <span>{label}</span>
-                  <SelectField label={label} value={frame[k]} className="w-full" options={shotChoices(i ? "camera_move" : "shot_size")}
-                    onChange={value => k === "move" ? setMove(value) : update({ size: value })} />
+                  <SelectField label={label} value={i && frame.still_motion ? "custom" : frame[k]} className="w-full"
+                    options={[...shotChoices(i ? "camera_move" : "shot_size"),
+                      ...(i && frame.still_motion ? [{ value: "custom", label: t("cinema:moveCustom") }] : [])]}
+                    onChange={value => value === "custom" ? setDesign(true) : k === "move" ? setMove(value) : update({ size: value })} />
                 </div>;
               })}
             </div>
@@ -325,5 +336,10 @@ export default function FilmStudy({ film, projectId, draftKey, startShot = 0, on
         {!!error && <p className="study-error" role="alert">{error}</p>}
       </div>
     </div>
+    {design && <Suspense fallback={<div role="status" className="film-loading">{t("cinema:loading")}</div>}>
+      <MotionEditor scope="guest" src={frame.picture} title={frame.name} seconds={frame.seconds}
+        initial={frame.still_motion ?? namedMove(frame.move)} close={() => setDesign(false)}
+        apply={move => setMove(directionFor(move), move)} />
+    </Suspense>}
   </Modal>;
 }

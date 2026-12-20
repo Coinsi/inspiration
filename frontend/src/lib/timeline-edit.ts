@@ -1,4 +1,5 @@
 import { message } from "./localization";
+import { sliceMotion, type StillMotion } from "../components/film/camera";
 
 export interface Clip {
   id?: string;
@@ -10,6 +11,7 @@ export interface Clip {
   gap_before_ms?: number;
   gap_after_ms?: number;
   transition?: Record<string, unknown> | null;
+  still_motion?: StillMotion | null;
   note?: string | null;
 }
 export interface SubtitleCue {
@@ -180,11 +182,15 @@ export function splitClip(
       message("editing:validation.splitLimits"),
     );
   }
+  const movement = (from: number, to: number) => c.still_motion ?
+    { still_motion: sliceMotion(c.still_motion, c.duration_ms / 1000, from, to) } : {};
+  const at = offset / c.duration_ms;
   return [
     ...clips.slice(0, index),
-    { ...c, duration_ms: offset, out_point_ms: 0, gap_after_ms: 0, transition: null },
+    { ...c, ...movement(0, at), duration_ms: offset, out_point_ms: 0, gap_after_ms: 0, transition: null },
     {
       ...c,
+      ...movement(at, 1),
       id: crypto.randomUUID(),
       gap_before_ms: 0,
       in_point_ms: c.in_point_ms + offset,

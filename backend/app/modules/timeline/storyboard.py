@@ -12,6 +12,7 @@ from app.models.identity import Project
 from app.models.narrative import Scene
 from app.models.shot import Shot
 from app.models.timeline import Timeline
+from app.modules.media.motion import StillMotion, storyboard_motion
 from app.modules.timeline import editing, schemas, service
 
 
@@ -19,6 +20,7 @@ class ShotUse(BaseModel):
     model_config = ConfigDict(extra="forbid")
     shot_id: uuid.UUID
     generation_id: uuid.UUID | None
+    still_motion: StillMotion | None = None
     planned_ms: int = Field(ge=100, le=1_800_000)
     duration_ms: int = Field(ge=100, le=1_800_000)
 
@@ -30,6 +32,7 @@ class StoryboardEdit(BaseModel):
     name: str = Field(min_length=1, max_length=255)
     timeline_id: uuid.UUID | None = None
     revision: int = Field(ge=0)
+    include_motion: bool = False
     shots: list[ShotUse] = Field(min_length=1, max_length=100)
 
 
@@ -76,8 +79,13 @@ def _check_selection(db, project_id, data):
         raise Conflict(msg("generation.theSelectedShotHasChangedPleaseRefreshTheList"))
     for shot, item in zip(rows, data.shots, strict=True):
         source = versions.get(shot.selected_generation_id)
+        expected = (
+            storyboard_motion(shot.storyboard)
+            if data.include_motion and source and source.output_type == "image" else None
+        )
         if (
-            item.shot_id != shot.id
+            item.still_motion != expected
+            or item.shot_id != shot.id
             or item.generation_id != shot.selected_generation_id
             or item.planned_ms != _planned_ms(shot)
             or item.duration_ms > item.planned_ms
@@ -120,6 +128,7 @@ def assemble(db, ctx, data: StoryboardEdit):
                 shot_id=item.shot_id,
                 generation_id=item.generation_id,
                 duration_ms=item.duration_ms,
+                still_motion=item.still_motion,
             )
         )
     edit = editing.prepare_edit(db, ctx, loaded, document)

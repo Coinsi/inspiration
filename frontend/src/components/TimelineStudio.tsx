@@ -32,7 +32,7 @@ import type { ComparisonTarget } from "./film/CutComparison";
 import { readPosition, rememberPosition } from "@/lib/timeline-return";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
-  ArrowLeft, ArrowDown, ArrowUp, Columns2, Download, Film, PanelRight, Plus, ScanLine,
+  ArrowLeft, ArrowDown, ArrowUp, Columns2, Download, Film, PanelRight, Plus, ScanLine, Spline,
   Redo2, Save, Trash2, Undo2, X, Scissors, MessagesSquare, Check, CloudUpload, MoveHorizontal, Space,
 } from "lucide-react";
 import {
@@ -66,6 +66,7 @@ import {
   TimelineSavedHistory,
 } from "@/components/TimelineTracks";
 
+const MotionEditor = lazy(() => import("./film/MotionEditor"));
 const CutFrame = lazy(() => import("./film/CutFrame"));
 const CutComparison = lazy(() => import("./film/CutComparison"));
 
@@ -255,6 +256,7 @@ function TimelineDraft({
   const [exportOpen, setExportOpen] = useState(false);
   const [addingMedia, setAddingMedia] = useState(false);
   const [compositionTime, setCompositionTime] = useState(0);
+  const [motionEdit, setMotionEdit] = useState<{ clip: Clip; index: number; hash: string }>();
   const [reviewOpen, setReviewOpen] = useState(() => params.get("review") === "1");
   const [addingType, setAddingType] = useState<"all" | "audio">("all");
   const [exportsOpen, setExportsOpen] = useState(false);
@@ -279,12 +281,18 @@ function TimelineDraft({
   const activeClip = Math.min(clipPreview ?? 0, Math.max(0, clips.length - 1));
   const take = clips[activeClip];
   const currentTake = take?.generation_id || shots.find(s => s.id === take?.shot_id)?.selected_generation_id;
+  const stillCount = clips.filter(c => c.still_motion).length;
+  const { media: currentMedia } = useClipMedia(projectId, take, shots.find(s => s.id === take?.shot_id));
+  function pauseMonitor() {
+    playback.current?.pause();
+    workspaceRef.current?.querySelectorAll("video,audio").forEach(el => (el as HTMLMediaElement).pause());
+  }
   function openComparison() {
     if (!take?.shot_id || !currentTake) return;
     const { start, end } = clipSpans(content)[activeClip];
     const offset = compositionTime >= start && compositionTime < end ? Math.round(compositionTime - start) : 0;
     // A source-only preview has its own native video controls.
-    workspaceRef.current?.querySelectorAll("video,audio").forEach(media => (media as HTMLMediaElement).pause());
+    pauseMonitor();
     setComparison({ index: activeClip, clip: take, source: currentTake, offset, start });
   }
   const restored = useRef(false);
@@ -647,7 +655,7 @@ function TimelineDraft({
       className={`timeline-draft editing-workspace ${hasContent ? "has-content" : "is-empty"} ${clips.length ? "has-clips" : ""} ${propertiesOpen ? "has-properties" : ""} ${exportOpen ? "is-exporting" : ""}`}
       tabIndex={-1}
       onKeyDown={(e) => {
-        if (comparison || still) return;
+        if (comparison || still || motionEdit) return;
         const target = e.target as HTMLElement;
         if (!(e.ctrlKey || e.metaKey) || e.altKey) {
           if (
@@ -1120,6 +1128,9 @@ function TimelineDraft({
           <p className="text-xs leading-5 text-muted-foreground">
             {uiText("editing:mp424FpsTransitionsOverlapClipsStillImagesHold")}
           </p>
+          {stillCount > 0 && <p className="text-xs text-muted-foreground">
+            {uiText("cinema:motionInExport", { n: stillCount })}
+          </p>}
           {!!unresolved && <p role="status" className="text-sm text-danger">
             {uiText("cinema:packUnfilled", { count: unresolved })}
           </p>}
@@ -1340,7 +1351,9 @@ function TimelineDraft({
                   projectId={projectId}
                   clip={c}
                   disabled={pending}
-                  onChange={(v) => update(i, { generation_id: v })}
+                  selected={shots.find(s => s.id === c.shot_id)?.selected_generation_id}
+                  onChange={(v, isImage) => update(i, { generation_id: v,
+                    ...(c.generation_id !== v && c.still_motion && !isImage ? { still_motion: null } : {}) })}
                 />
                 <label
                   hidden={
@@ -1702,11 +1715,19 @@ function TimelineDraft({
               }
             >{uiText("editing:closeTheGaps")}</button>
           )}
+          {take?.id && currentMedia?.output_type === "image" && currentMedia.output_blob_hash &&
+            <Button size="sm" variant={take.still_motion ? "outline" : "ghost"} className="cut-motion-trigger"
+              disabled={pending || !!draft.conflict} onClick={() => {
+                pauseMonitor();
+                setMotionEdit({ clip: take, index: activeClip, hash: currentMedia.output_blob_hash! });
+              }}>
+              <Spline size={15} />{uiText("cinema:designMove")}
+            </Button>}
           {take?.id && take.shot_id && currentTake && sourceBounds[currentTake]?.image === false &&
             <Button size="sm" variant="ghost" disabled={!saved || invalid || pending || draft.conflict}
               title={uiText(saved ? "cinema:frameHelp" : "cinema:frameUnsaved")}
               onClick={() => {
-                workspaceRef.current?.querySelectorAll("video,audio").forEach(el => (el as HTMLMediaElement).pause());
+                pauseMonitor();
                 setStill({ take, following: clips[activeClip + 1], source: currentTake, index: activeClip, revision });
               }}>
               <ScanLine size={15} />{uiText("cinema:frameTitle")}
@@ -1728,6 +1749,24 @@ function TimelineDraft({
           </Button>
         </div>
       )}
+      {motionEdit && <Suspense fallback={<div role="status" className="film-loading">{uiText("cinema:loading")}</div>}>
+        <MotionEditor title={uiText("cinema:motionClipTitle", { n: motionEdit.index + 1,
+          name: clipTitle(motionEdit.clip, shots.find(s => s.id === motionEdit.clip.shot_id), locale) })}
+          src={blobUrl(projectId, motionEdit.hash)} scope="clip" initial={motionEdit.clip.still_motion ?? null}
+          seconds={motionEdit.clip.duration_ms / 1000} close={() => setMotionEdit(undefined)}
+          apply={motion => {
+            const { index, clip, hash } = motionEdit;
+            if (pending || draft.conflict || index !== activeClip || clip.id !== take?.id ||
+                clip.generation_id !== take.generation_id || clip.duration_ms !== take.duration_ms ||
+                hash !== currentMedia?.output_blob_hash || currentMedia.output_type !== "image") {
+              throw new Error(uiText("cinema:cutMismatch"));
+            }
+            update(index, { still_motion: motion });
+            setComposition(true);
+            const { start } = clipSpans(content)[index];
+            setCompositionTime(start + Math.max(0, Math.round(clip.duration_ms * .5)));
+          }} />
+      </Suspense>}
       {still && <Suspense fallback={<div role="status" className="film-loading">{uiText("cinema:loading")}</div>}>
         <CutFrame project={projectId} timeline={timelineId} shots={shots} target={still}
           disabled={!saved || !!draft.conflict || invalid || pending || revision !== still.revision || currentTake !== still.source}
@@ -1746,14 +1785,14 @@ function TimelineDraft({
         <CutComparison project={projectId} target={comparison}
           disabled={!!draft.conflict || invalid || pending || currentTake !== comparison.source}
           close={() => setComparison(undefined)}
-          replace={(id, offset) => {
+          replace={(id, offset, isImage) => {
             const { index, clip, start } = comparison;
-            const next = replaceInstance(content, index, clip, id);
+            const next = replaceInstance(content, index, clip, id, isImage);
             if (next === content || currentTake !== comparison.source) {
               toast.push(uiText("cinema:cutMismatch"), "error");
               return;
             }
-            setHistory(h => edit(h, replaceInstance(h.present, index, clip, id)));
+            setHistory(h => edit(h, replaceInstance(h.present, index, clip, id, isImage)));
             setClipPreview(index);
             setTrackFocus("items");
             setComposition(true);
@@ -1902,9 +1941,9 @@ function clipTitle(clip: Clip, shot: Shot | undefined, locale: Lang) {
   return uiText("editing:standaloneClip", { lng: locale });
 }
 
-function useClipMedia(projectId: string, clip: Clip, shot?: Shot) {
+function useClipMedia(projectId: string, clip: Clip | undefined, shot?: Shot) {
   useI18n();
-  const id = clip.generation_id || shot?.selected_generation_id;
+  const id = clip?.generation_id || shot?.selected_generation_id;
   const query = useQuery({
     queryKey: ["generation", projectId, id],
     enabled: !!id,
@@ -1958,6 +1997,7 @@ function ClipThumbnail({
         <p className="mt-1 text-[10px] tabular-nums text-muted-foreground">
           {(clip.duration_ms / 1000).toFixed(1)} s
           {clip.transition ? ` · ${uiText("se.bt.transition")}` : ""}
+          {clip.still_motion && <Spline size={12} className="inline ms-1" aria-label={uiText("cinema:motionPath")} />}
         </p>
       </div>
     </button>
@@ -2031,13 +2071,15 @@ function ClipPreview({
 function ClipSource({
   projectId,
   clip,
+  selected,
   disabled,
   onChange,
 }: {
   projectId: string;
   clip: Clip;
   disabled: boolean;
-  onChange: (id: string | null) => void;
+  selected?: string | null;
+  onChange: (id: string | null, isImage: boolean) => void;
 }) {
   const { t: uiText } = useI18n();
 
@@ -2065,7 +2107,8 @@ function ClipSource({
         className="mt-1 h-9 w-full rounded-md border bg-bg px-2 text-foreground"
         disabled={disabled}
         value={clip.generation_id || ""}
-        onValueChange={(selectedValue) => onChange(selectedValue || null)}
+        onValueChange={(id) => onChange(id || null,
+          data?.find(g => g.id === (id || selected))?.output_type === "image")}
       >
         <option value="">
           {uiText("editing:useShotSelection")}
@@ -2084,6 +2127,7 @@ function ClipSource({
             </option>
           ))}
       </StudioSelect>
+      {clip.still_motion && <span className="block mt-1">{uiText("cinema:motionReplace")}</span>}
       {error && <span className="text-danger">{(error as Error).message}</span>}
     </label>
   );

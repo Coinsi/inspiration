@@ -173,6 +173,10 @@ def _replace_items(db: Session, t, previous, items, sources):
             gap_before_ms=it.gap_before_ms,
             gap_after_ms=it.gap_after_ms,
             transition=it.transition,
+            still_motion=(
+                it.still_motion.stored()
+                if it.still_motion and sources[i] and sources[i].output_type == "image" else None
+            ),
             note=it.note,
         )
         for key, value in values.items():
@@ -272,6 +276,7 @@ def prepare_cut(db, ctx, cut_id, *, lock=False):
             clip["generation_id"] = clip["generation_id"] or selected
             occurrences.append({
                 "ordinal": ordinal,
+                **({"still_motion": clip["still_motion"]} if clip.get("still_motion") else {}),
                 **{k: clip[k] for k in (
                     "generation_id", "in_point_ms", "out_point_ms", "duration_ms",
                     "gap_before_ms", "gap_after_ms", "transition",
