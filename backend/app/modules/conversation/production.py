@@ -1143,8 +1143,10 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
     elif (
         run.status == "succeeded" and len(replies) == 1
         and (batch := next((
-            t.state["outline"]["batch"] for t in rows if not t.parent_id
-            and t.status == "succeeded" and (t.state.get("outline") or {}).get("batch")
+            summary for t in rows if not t.parent_id and t.status == "succeeded"
+            and (summary := (
+                t.state.get("delivered_batch") or (t.state.get("outline") or {}).get("batch")
+            ))
         ), None))
     ):
         from app.modules.harness import batch_delivery

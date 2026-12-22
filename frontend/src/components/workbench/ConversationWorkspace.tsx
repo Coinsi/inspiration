@@ -2071,7 +2071,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                   {currentRun && decision.isError && decision.variables.run.run_id === run?.run_id &&
                     <p className="production-brief-note" role="alert">{decision.error.message}</p>}
                   {currentRun && (run?.status !== "succeeded" || detailsOpen) ? (
-                    <ProductionTask projection={run && snapshot(run, m.progress, m.error)} compact projectId={projectId} runId={m.task_id!} onUpdated={() => void refresh()}
+                    <ProductionTask projection={run && snapshot(run, m.progress, m.error, m.context.outputs)} compact projectId={projectId} runId={m.task_id!} onUpdated={() => void refresh()}
                       hasMediaProgress={thinking || mediaWaiting || !!(run && coversProgress(run, m.progress, m.content))}
                       startedAt={m.created_at} detailsOpen={detailsOpen}
                       onDetailsChange={open => setDetailsId(open ? m.id : null)}

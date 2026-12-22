@@ -776,11 +776,14 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 }
         if pending:
             if signature := pending.state.get("pending_media_plan"):
-                from app.modules.harness import outline
+                from app.modules.harness import batch_delivery, outline
 
-                pending.state = outline.approved_batch(
-                    pending.state, spec=pending.specification, plan=plan
-                )
+                if pending.state.get("outline"):
+                    pending.state = outline.approved_batch(
+                        pending.state, spec=pending.specification, plan=plan
+                    )
+                elif target := batch_delivery.chat_target(run, pending, plan):
+                    pending.state = {**pending.state, "batch_target": target}
                 pending.state = {
                     **{k: v for k, v in pending.state.items() if k != "plan_grant"},
                     "approved_media_plans": [
@@ -1416,7 +1419,7 @@ def _reconcile(db, run, rows):
                     {"id": str(c.id), "result": compact_result(c.result)} for c in children
                 ],
             }
-            if task.state.get("outline", {}).get("batch_target"):
+            if (task.state.get("outline") or task.state).get("batch_target"):
                 from app.modules.harness import batch_delivery
 
                 task.state = batch_delivery.join(task.state, children)

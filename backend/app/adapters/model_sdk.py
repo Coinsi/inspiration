@@ -155,13 +155,25 @@ def _chat_failure(exc, *, receiving):
         return _service_error(msg("adapters.waitingForTheModelServiceResponseTimedOutPleaseTry"))
     connection_types = (ConnectionError, httpx.TransportError, openai.APIConnectionError)
     if any(isinstance(err, connection_types) for err in transport):
-        message = msg("adapters.modelResponseTransmissionInterruptedCompleteResultNotReceived") if receiving else "无法连接模型服务"
+        message = (
+            msg("adapters.modelResponseTransmissionInterruptedCompleteResultNotReceived")
+            if receiving else "无法连接模型服务"
+        )
         return _service_error(message)
     if stream_failure and receiving:
         return _service_error(
             msg("adapters.modelResponseTransmissionInterruptedCompleteResultNotReceived")
         )
     return failure(cause)
+
+
+def json_system(system: str) -> str:
+    """JSON mode requires an explicit format instruction, even for short prompts."""
+    # Do not rely on a particular template, conversation history or user input
+    # to satisfy the provider's messages check.
+    if "json" in system.casefold():
+        return system
+    return system + "\nReturn a single JSON object."
 
 
 def chat(
@@ -193,7 +205,10 @@ def chat(
     try:
         response = sdk().completion(
             model=model,
-            messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
+            messages=[
+                {"role": "system", "content": json_system(system)},
+                {"role": "user", "content": user},
+            ],
             response_format={"type": "json_object"},
             stream=True,
             stream_options={"include_usage": True},

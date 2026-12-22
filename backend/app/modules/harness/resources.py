@@ -154,12 +154,13 @@ def settle_units(run, key, actual):
 def reserve_model(run, ticket, packet, media, *, attempt=None, system=None):
     import json
 
+    from app.adapters.model_sdk import json_system
     from app.modules.harness.kernel import SYSTEM
 
     # Tokenization and media accounting differ by provider. This is an explicit
     # conservative reservation, not an invented billed-token measurement.
     body = json.dumps(packet, ensure_ascii=False, default=str)
-    text = len(((system or SYSTEM) + body).encode("utf-8"))
+    text = len((json_system(system or SYSTEM) + body).encode("utf-8"))
     media_allowance = 32768 * len(media)
     amounts = {
         "model_tokens": text + media_allowance + run.policy.get("max_model_output_tokens", 8192)

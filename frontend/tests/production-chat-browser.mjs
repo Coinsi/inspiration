@@ -23,6 +23,13 @@ try {
     if (path === "/assistant-settings") return ok(assistantDefaults);
     if (path === '/providers') return ok([{ provider_name: 'text', kind: 'llm', enabled: true, config: { is_default: true, model: 'text', label: '文字模型' } }]);
     if (path === '/works') return ok([]);
+    if (path === '/jobs/portrait') return ok({
+      id: 'portrait', status: 'succeeded', request_type: 'image', created_at: new Date().toISOString(),
+      input_snapshot: {prompt: '武侠人像', references: []}, routing_state: {model_name: 'Image'},
+      credit_reservation: {status: 'settled', points: '1'},
+    });
+    if (path.includes('/blobs/portrait-file')) return route.fulfill({contentType:'image/svg+xml',
+      body:'<svg xmlns="http://www.w3.org/2000/svg" width="480" height="640"><rect width="100%" height="100%" fill="#66887c"/></svg>'});
     if (path === '/workbench/references' || path === '/attachments') return ok({ items: [], has_more: false });
     if (path === '/conversations') return ok([conversation]);
     if (path === '/conversations/chat/messages' && method === 'POST') {
@@ -325,6 +332,39 @@ try {
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.production-brief').count(),0);
   assert.equal(await page.getByRole('button', { name: '停止后续步骤', exact: true }).count(), 0);
+  // A previously delivered portrait must not be mistaken for a failed generation.
+  const failure = {code: 'PROVIDER_ERROR', message: '模型请求失败（HTTP 400）', retryable: false};
+  scenario('failed', 'failed', failure);
+  run.error = failure;
+  run.tasks[0].role = 'coordinator';
+  run.tasks.push({id:'child', parent_id:'task', status:'succeeded', role:'worker', key:'child',
+    goal:'生成图片', state:{}, result:{}});
+  const answer = conversation.messages[1];
+  conversation.messages[0].content = '帮我生成一张武侠人像';
+  Object.assign(answer, {content:'', status:'failed', progress:[
+    {id:'task', role:'coordinator', tool:'coordinator', status:'failed', error:failure},
+    {id:'child', parent_id:'task', role:'worker', tool:'media.generate', status:'succeeded', job_id:'portrait'},
+  ]});
+  answer.context.production.event_sequence = 1;
+  answer.context.outputs = [{type:'image', id:'result', job_id:'portrait', blob_hash:'portrait-file', width:480, height:640}];
+  const beforeDetails = [sends.length, controls.length];
+  for (const width of [1366, 360]) {
+    await page.setViewportSize({width, height: 880});
+    await load();
+    const status = page.getByRole('button', {name:'图片已生成 · 后续处理未完成', exact:true});
+    await status.waitFor({timeout:10000});
+    assert.equal(await page.getByText(/HTTP 400/).count(), 0);
+    assert.equal(await page.locator('.production-brief-action').count(), 0);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.screenshot({path: resolve(out, 'retained-image-' + width + '.png')});
+    await status.click();
+    const inspector = page.getByRole('dialog');
+    await inspector.getByText(/已结算\s*1\s*积分/).waitFor({timeout:8000});
+    await inspector.getByText(/HTTP 400/).first().waitFor({timeout:8000});
+    await page.keyboard.press('Escape');
+    await status.waitFor();
+  }
+  assert.deepEqual([sends.length, controls.length], beforeDetails);
   assert.deepEqual(errors, []);
   console.log('PASS compact task UI, single composer reply, version-bound request, preserved draft on conflict, original-step credit retry and membership link, synchronous double-click guard, receipt-only recovery, canceled/uncertain no resend, stop, light/dark/mobile.');
 } finally { await close(); }

@@ -18,6 +18,8 @@ import type { CutRange } from "./timeline-decision";
 import { NewTimelineDecision, TimelineDecision } from "./TimelineDecision";
 import { TranscriptDecision } from "./TranscriptDecision";
 import type { ModelRetry, ProductionRun } from "./ProductionTask";
+import type { MediaOutput } from "./ConversationMedia";
+import { generatedBeforeFailure } from "./production-inspector";
 import { differences, previewChanges, ReviewChanges } from "./ReviewChanges";
 import "./conversation-run.css";
 
@@ -164,11 +166,12 @@ export type ChatStep = {
   };
 };
 
-export function snapshot(run: ChatRun, steps: ChatStep[], error?: string): ProductionRun | undefined {
+export function snapshot(run: ChatRun, steps: ChatStep[], error?: string, outputs?: MediaOutput[]): ProductionRun | undefined {
   // Old projections and quota-blocked tasks still need a server-side receipt check.
   if (run.event_sequence === undefined || steps.some(step => step.error?.code === "QUOTA_EXCEEDED")) return;
   return {
     id: run.run_id, goal: "", engine: run.engine || "", model_provider: run.model_provider, status: run.status, revision: run.revision,
+    generated: generatedBeforeFailure(run.status, steps, outputs),
     error: run.pause_code || error ? { code: run.pause_code || undefined, message: error } : undefined,
     event_sequence: run.event_sequence, policy: { budget_points: run.limits?.budget_points }, plan: run.plan, plan_estimate: run.plan_estimate,
     questions: run.questions,

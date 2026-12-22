@@ -10,10 +10,32 @@ await build({
   outfile: fileURLToPath(output),
   format: "esm",
 });
-const { ahead, shareInspector, inspectorInterval } = await import(output.href);
+const { ahead, shareInspector, inspectorInterval, generatedBeforeFailure } = await import(output.href);
 const pending = {
   id: "run", revision: 4, event_sequence: 19, status: "running", tasks: [{ status: "waiting_job" }],
 };
+
+test("only successful child jobs with matching files survive a coordinator failure", () => {
+  const root = { id: "root", role: "coordinator", status: "failed", error: { code: "PROVIDER_ERROR" } };
+  const child = { id: "image", parent_id: "root", tool: "media.generate", status: "succeeded", job_id: "job" };
+  const output = { type: "image", job_id: "job", blob_hash: "saved" };
+  const steps = [root, child];
+  assert.equal(generatedBeforeFailure("failed", steps, [output]), "image");
+  assert.equal(generatedBeforeFailure("failed", steps, [output, {...output, type: "video"}]), "media");
+  for (const status of ["succeeded", "needs_attention", "running", "canceled"])
+    assert.equal(generatedBeforeFailure(status, steps, [output]), undefined);
+  for (const outputs of [[], [{...output, job_id: "old"}], [{...output, job_id: null}],
+    [{...output, blob_hash: ""}], [output, {...output, job_id: "other"}]])
+    assert.equal(generatedBeforeFailure("failed", steps, outputs), undefined);
+  for (const changed of [
+    [{...root, error: {code: "TECHNICAL_VALIDATION_FAILED"}}, child],
+    [{...root, role: "worker"}, child],
+    [root, {...child, parent_id: "other"}],
+    [root, {...child, tool: "media.inspect"}],
+    [root, {...child, status: "failed"}],
+    [...steps, {status: "uncertain"}],
+  ]) assert.equal(generatedBeforeFailure("failed", changed, [output]), undefined);
+});
 
 test("an open inspector refreshes on event progress within a revision, then backs off", () => {
   assert.equal(inspectorInterval(pending, pending), 30000);

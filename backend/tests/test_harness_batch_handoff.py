@@ -71,6 +71,15 @@ def test_full_fan_in_preserves_order_and_simulation_disclosure():
     ]
 
 
+@pytest.mark.parametrize("other", ["text", "source", "quote", "project", "image", "video"])
+def test_do_not_close_incomplete_media_or_mixed_goals(other):
+    state = approved(n=1)
+    state["goals"] = [{"proof": "video", "count": 1}, {"proof": other, "count": 1}]
+    assert batch_delivery.join(state, [child(0)]) is state
+    state["goals"][1]["deferred"] = True
+    assert checkpoint.pending_origin(batch_delivery.join(state, [child(0)])) == "delivery"
+
+
 @pytest.mark.parametrize("case", [
     "missing", "duplicate", "swapped", "truncated", "not_passed", "not_ready", "hash", "count",
     "prior", "other_task", "conflict",

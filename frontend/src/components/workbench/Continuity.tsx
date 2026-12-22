@@ -56,7 +56,7 @@ function taskLabel(source: Producer) {
       ? "reviewImages" : "plan");
   }
   if (run.status === "needs_attention" && run.questions?.length) return message("workbench:awaitingYourReply");
-  const projection = snapshot(run, source.progress);
+  const projection = snapshot(run, source.progress, undefined, outputs);
   const brief = projection && productionBriefStatus(projection);
   const ready = outputs.length === 1
     ? copy("generated", { kind: copy(outputs[0].type) })
@@ -64,6 +64,7 @@ function taskLabel(source: Producer) {
   if (run.status === "succeeded") return outputs.length ? ready : message("workbench:completed");
   if (run.status === "canceled") return message("workbench:stopped");
   if (run.status === "failed" && outputs.length) {
+    if (brief?.retained) return brief.label;
     const validation = source.progress.some(step =>
       step.status === "failed" && step.error?.code === "TECHNICAL_VALIDATION_FAILED");
     return ready + " · " + (validation ? copy("checkFailed") : message("workbench:taskIssue.failure"));

@@ -96,9 +96,27 @@ def test_real_sdk_stream_usage_and_per_request_credentials(model):
             assert usage["total_tokens"] == 7
         assert [c[2]["Authorization"] for c in calls] == ["Bearer test-key-a", "Bearer test-key-b"]
         assert all(c[1] == "/v1/chat/completions" for c in calls)
-        assert json.loads(calls[0][3])["stream"] is True
-        assert "temperature" not in json.loads(calls[0][3])
+        request = json.loads(calls[0][3])
+        assert request["response_format"] == {"type": "json_object"}
+        # LiteLLM converts the instruction role for some reasoning models.
+        # The format instruction must still arrive before unmodified user input.
+        instruction, user = request["messages"]
+        assert instruction["content"].startswith("system") and "JSON" in instruction["content"]
+        assert user == {"role": "user", "content": "hi"}
+        assert request["stream"] is True
+        assert "temperature" not in request
     assert updates
+
+
+def test_json_instruction_is_idempotent_and_independent_of_user_content():
+    from app.adapters.model_sdk import json_system
+
+    for prompt in ("只返回一个 JSON 对象。", "Return valid json only."):
+        assert json_system(prompt) == prompt
+    short = '只输出 {"kind":"finish","message":"实际完成情况"}'
+    normalized = json_system(short)
+    assert normalized.startswith(short) and normalized.count("JSON") == 1
+    assert json_system(normalized) == normalized
 
 
 @pytest.mark.parametrize("status", [400, 401, 403, 404, 410, 504])

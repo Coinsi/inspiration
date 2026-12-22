@@ -94,6 +94,7 @@ type Task = {
 
 export type ProductionRun = {
   id: string;
+  generated?: "image" | "video" | "audio" | "media";
   work_id?: string | null;
   goal: string;
   engine: string;
@@ -290,7 +291,9 @@ function ModelRetryNotice({ retry }: { retry: ModelRetry }) {
   return <time dateTime={retry.at}>{t("workbench:automaticModelRetry", { ...retry, at })}</time>;
 }
 
-export function productionBriefStatus(run: ProductionRun): { status: string; label: string } {
+export function productionBriefStatus(run: ProductionRun, generated = run.generated): {
+  status: string; label: string; retained?: boolean;
+} {
   const tasks = run.tasks.filter(task => task.status !== "superseded");
   if (needsModelConfirmation(run)) return { status: "paused", label: uiText("workbench:modelPaused") };
   if (blockedByLimit(run)) return { status: "paused", label: uiText("workbench:usageLimitPaused") };
@@ -309,6 +312,10 @@ export function productionBriefStatus(run: ProductionRun): { status: string; lab
       return { status: "failed", label: uiText("workbench:taskIssue.quota") };
     if (cause?.recovery === "resume_receipt")
       return { status: "failed", label: uiText("workbench:taskIssue.delivery") };
+    if (generated && run.status === "failed" && code === "PROVIDER_ERROR")
+      return { status: "failed", retained: true, label: uiText("workbench:taskIssue.afterGeneration", {
+        kind: uiText("workbench:continuity." + generated),
+      }) };
     if (cause?.model_service)
       return { status: "failed", label: uiText("workbench:taskIssue.model") };
     if (failed.length || run.status === "failed")
@@ -661,7 +668,7 @@ export function ProductionTask({
       : notice;
   }
 
-  const brief = productionBriefStatus(run);
+  const brief = productionBriefStatus(run, !ahead(run, projection) ? projection?.generated : undefined);
   const clipRecheck = run.status === "failed" && tasks.length === 1 &&
     tasks[0].error?.recovery === "recheck_media";
   const nextRetry = ["queued", "running"].includes(run.status)
@@ -1159,7 +1166,7 @@ export function ProductionTask({
             <RequestTime progress={{ started_at: startedAt, updated_at: null }} />}
           <ChevronRight size={14} aria-hidden="true"/>
         </button>
-        {!detailsOpen && issue && reason && reason !== brief.label && <p className="production-brief-note" role="alert">{reason}</p>}
+        {!detailsOpen && issue && !brief.retained && reason && reason !== brief.label && <p className="production-brief-note" role="alert">{reason}</p>}
         {run.status === "paused" && <button type="button" className="production-brief-action" disabled={update.isPending}
           onClick={() => modelConfirmation || blockedByLimit(run) ? onDetailsChange?.(true) : send("resume")}>
           {modelConfirmation ? uiText("workbench:checkModel")

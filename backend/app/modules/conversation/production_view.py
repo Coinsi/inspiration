@@ -60,6 +60,7 @@ _STATE = (
     "agent_checkpoint",
     "turn_intent",
     "draft_sources",
+    "delivered_batch",
     "image_choices",
     "goals",
     "matched_skills",

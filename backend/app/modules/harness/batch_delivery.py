@@ -28,12 +28,37 @@ def contract(spec, plan, children):
     }
 
 
+def chat_target(run, task, plan):
+    """Pin the first approved standalone media plan for a file-only chat."""
+    from app.modules.harness import turn_intent
+
+    state = task.state
+    if (
+        not turn_intent.active(run, task) or task.key != "coordinator"
+        or task.role != "coordinator" or task.dependencies or run.context.get("quote_only")
+        or run.context.get("skills") or run.context.get("guidance_pending")
+        or any(state.get(k) for k in (
+            "outline", "approved_media_plans", "child_results", "replaces", "research",
+            "review_decision", "saved_resources", "candidate_decision", "matched_skills",
+        ))
+    ):
+        return None
+    target = contract(task.specification, plan, state.get("children"))
+    if target and target["requirements"]["media_type"] == state.get("turn_intent"):
+        return target
+    return None
+
+
 def message(summary):
     count = summary["count"]
     if summary["simulated"]:
         return label_ref("harness.batchPreview", count=count)
     if count == 1:
-        return label_ref("harness.batchSingle")
+        return label_ref({
+            "image": "conversation.imageReady",
+            "video": "conversation.videoReady",
+            "audio": "conversation.audioReady",
+        }[summary["kind"]])
     key = {
         "video": "harness.batchVideos",
         "audio": "harness.batchAudio",
@@ -44,8 +69,8 @@ def message(summary):
 
 def join(state, children):
     """Any ambiguity leaves the original decision and review path intact."""
-    outline = state["outline"]
-    batch = outline["batch_target"]
+    outline = state.get("outline")
+    batch = (outline or state)["batch_target"]
     ids = [str(c.id) for c in children]
     if (
         not ids or state["children"] != ids or batch["children"] != fingerprint(ids)
@@ -55,6 +80,15 @@ def join(state, children):
     ):
         return state
     medium = batch["requirements"]["media_type"]
+    # A plan can be just one stage of a larger request. Never infer the end
+    # of a mixed/partial task from a successful generation alone.
+    if goals := state.get("goals"):
+        active = [goal for goal in goals if not goal.get("deferred")]
+        if (
+            not active or any(g["proof"] != medium for g in active)
+            or sum(g["count"] for g in active) != sum(batch["counts"])
+        ):
+            return state
     jobs, refs = set(), {}
     simulated = False
     for child, count in zip(children, batch["counts"], strict=True):
@@ -85,10 +119,12 @@ def join(state, children):
     # These are selectors only. A fresh lease rechecks job ownership, scope,
     # byte identity and the parent's own expectations before publishing anything.
     summary = {"kind": medium, "count": len(refs), "simulated": simulated}
-    result = {
-        **state,
-        "outline": {"tools": outline["tools"], "index": outline["index"], "batch": summary},
-    }
+    result = dict(state)
+    if outline:
+        result["outline"] = {"tools": outline["tools"], "index": outline["index"], "batch": summary}
+    else:
+        result.pop("batch_target")
+        result["delivered_batch"] = summary
     checkpoint.bind_delivery(
         result,
         {"kind": "finish", "message": str(message(summary)), "artifacts": list(refs.values())},

@@ -81,7 +81,11 @@ def propose(db, ctx, context, args):
         options = arguments["provider_params"]
         if index in timings:
             options["duration"] = timings[index]
-        required = video_timing.acceptance(item.request_type, options, item.limits())
+        # Check the requested medium on first decode. A matching delivery can
+        # then reuse that exact receipt without opening the file a second time.
+        required = video_timing.acceptance(
+            item.request_type, options, {"media_type": item.request_type, **item.limits()}
+        )
         key = fingerprint({k: v for k, v in arguments.items() if k != "count"})
         if key in seen:
             raise CapabilityUnsupported(msg("harness.combineIdentical"))
