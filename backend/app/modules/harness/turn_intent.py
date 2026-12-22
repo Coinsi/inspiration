@@ -164,6 +164,12 @@ def bind_plan(run, task, state, plan):
     goals = {g["proof"] for g in required(state, MEDIA)}
     if state.get("goals") and (not goals or (not outline and not media <= goals)):
         return "harness.intentMismatch"
+    if (focus := run.context.get("search_focus")) and task.key == "coordinator":
+        if not any(
+            s.get("kind") == focus and s.get("searched") and (focus != "web" or s.get("read"))
+            for s in state.get("web_sources", [])
+        ):
+            return "harness.sourceProof"
     if required(state, {"source"}) and not state.get("web_sources"):
         return "harness.sourceProof"
     if required(state, {"quote"}) and not state.get("media_quote"):

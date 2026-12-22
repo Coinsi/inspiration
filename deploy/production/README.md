@@ -85,6 +85,25 @@ Google Auth Platform 的 Web 客户端中，JavaScript 来源填写 `https://coi
 
 参考图片由适配器按协议传递：支持 multipart 的使用真实文件与 MIME，支持 data URL 的内嵌图片；`video_v1` 仍只接受公网 URL。可在私有运行配置中设置 `GENERATION_REFERENCE_PUBLIC_BASE_URL=https://your-media-entry.example`，该入口必须路由到**保存当前素材的同一个 API 和存储**，提供临时签名素材读取接口。不能把本机配置为另一套生产系统的域名来代替上传。未配置时尝试当前请求的可信公网 HTTPS 来源，均不可用时明确拒绝；不会把私有素材上传到任意第三方图床。模型特有的上传接口和 file_id 需在对应适配器实现，不能仅修改能力声明冒充支持。
 
+## 联网检索与云盘
+
+在创作对话中打开「＋ → 联网搜索」可单次指定网页、图片或视频。默认开关在个人设置中。项目自带的 SearXNG 只在容器内网提供 JSON，启用视频引擎后需更新 search 服务。若设置 `WEB_BRAVE_API_KEY`，应用优先使用 Brave。自定义搜索服务须支持所选的引擎和 JSON 格式。停用联网时将 `WEB_RESEARCH_ENABLED` 设为 `false`。视频只展示可核验的来源和封面，点击后才加载受支持的第三方播放器。部署更新搜索服务时只对内置网关运行公开示例检索，不调用模型，日志只记录数量或异常类别。
+
+### 个人云盘配置
+
+三家均默认关闭。登录授权与读文件授权分开。在 /opt/inspiration/runtime.env 中设置 `CLOUD_DRIVE_ORIGIN=https://coinisi.com`，沿用部署中已有的 `CREDENTIALS_FERNET_KEY`。只给需要的服务填写对应的 `_CLIENT_ID` 和 `_CLIENT_SECRET`，最后把该服务的 `_ENABLED` 开关设为 `true`。密钥不可提交到仓库。API 和工作进程须共用密钥，直接更换会导致已有连接和文档副本无法解密。更新所有 API 和工作进程后再开始授权。
+
+| 服务及变量前缀 | HTTPS 回调路径 | 应用权限 |
+|---|---|---|
+| 百度网盘 `CLOUD_BAIDU` | `/api/v1/cloud/oauth/baidu/callback` | 支持自有回调地址的应用，授权范围 `basic,netdisk`，需有下载权限 |
+| 飞书 `CLOUD_FEISHU` | `/api/v1/cloud/oauth/feishu/callback` | `drive:drive:readonly`、`docx:document:readonly`、`offline_access` |
+| Google Drive `CLOUD_GOOGLE` | `/api/v1/cloud/oauth/google/callback` | Web 应用开启 Drive API 和 `https://www.googleapis.com/auth/drive.readonly` |
+
+1. 在各开放平台登记完整的公网源站加回调路径，并完成对应的权限审核。上线授权前先按照 [OpenResty 配置示例](openresty-site.conf.example) 关闭回调路径的访问日志，CDN、监控和错误收集也需排除回调查询参数。
+2. 用专用测试账号在「个人设置 → 应用与连接」授权，在「＋ → 从云盘添加」检查目录、翻页、搜索、导入和断开。至少核对一次授权拒绝、令牌刷新和文件权限被收回。未配置的服务无授权按钮。自动化测试使用模拟响应，不能代替各平台的正式应用验收。
+3. 目录和搜索只展示给该用户。导入仅复制选中的文件，常规媒体走现有附件校验，图片上限 64 MiB，其他媒体上限 256 MiB，仍受上传额度约束。UTF-8 文本、Markdown、SRT、VTT、飞书新版文档和 Google 文档以纯文本导入，单份上限 2 MiB，每次最多引用 4 份。云端原件后续变更要重新选择。输入中带云盘文档时，只有主动指定搜索类型才会允许发起新检索。
+4. 授权凭据和文档副本加密保存。被引用的片段会进入模型请求和任务记录。断开连接会删除本地授权，已导入的副本和对话仍保留。要彻底撤销第三方授权，还需在对应平台的账户设置中撤销。关闭配置不会删除现有数据。
+
 ## 长流程任务
 
 单机生产环境使用[独立的 Temporal 服务和历史库](temporal/README.md)。应用发版从服务器私有配置读取调度器，随版本更新应用 Worker。服务端与历史库单独管理。

@@ -11,7 +11,8 @@ TOOL = "media.quote"
 READ_TOOLS = (
     "media.models", TOOL, "media.estimate", "media.search", "media.inspect",
     "project.browse", "project.read", "project.overview", "production.read_history",
-    "web.search", "web.image_search", "web.read", "web.find",
+    "cloud.read", "web.search", "web.image_search", "web.video_search",
+    "web.view", "web.read", "web.find",
     "skill.load", "skill.read_file", "project.search_text", "project.read_context",
 )
 _MEDIA = re.compile(

@@ -4,6 +4,8 @@ import { useCopyText } from "@/lib/use-copy-text";
 import { useI18n } from "@/lib/i18n";
 import type { ProseSource, ReplyStream } from "../ui/response-markdown";
 import { Thinking } from "../ui/thinking";
+import { SearchGallery, type GalleryContext } from "./SearchGallery";
+import { copyWithSources } from "./search-media";
 import { ConversationText } from "./ConversationText";
 import { GenerativeMessage, type UIBlock } from "./GenerativeMessage";
 
@@ -25,8 +27,9 @@ function AnswerActions({ content, restore }: { content: string; restore?: () => 
 }
 
 /** Legacy prose introduces the answer; a present tree keeps its own narrative order. */
-export function ConversationAnswer({ content, blocks = [], disabled, onReply, children, sources, stream,
+export function ConversationAnswer({ content, blocks = [], disabled, onReply, children, sources, stream, gallery,
   waiting, restore, queued, incomplete, fragment, onContinue, receipt }: {
+  gallery?: GalleryContext;
   incomplete?: boolean;
   fragment?: string | null;
   onContinue?: () => void;
@@ -67,11 +70,13 @@ export function ConversationAnswer({ content, blocks = [], disabled, onReply, ch
       <AnswerActions content={fragment}/>
     </details>}
     {incomplete && <small className="continuity-incomplete">{t("workbench:continuity.incomplete")}</small>}
-    {content && <ConversationText content={content} user={false} sources={sources} stream={stream} />}
+    <SearchGallery ctx={gallery} complete={stream === "complete" && !incomplete}>
+      {content && <ConversationText content={content} user={false} sources={sources} stream={stream} />}
+    </SearchGallery>
     {blocks.map(block => <GenerativeMessage key={block.id} block={block} disabled={disabled} onReply={onReply} />)}
     {children}
     {content && (stream === "complete" || incomplete) && <div className="flex items-center gap-3">
-      <AnswerActions content={content} restore={restore} />
+      <AnswerActions content={gallery ? copyWithSources(content, gallery.sources) : content} restore={restore} />
       {onContinue && <button type="button" disabled={disabled} className="text-xs text-primary hover:underline"
         onClick={onContinue}>{t("workbench:continuity.continue")}</button>}
     </div>}

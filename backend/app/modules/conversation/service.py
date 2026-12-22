@@ -469,6 +469,9 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=
         expected = {
             "retry_message_id": str(retry_message_id) if retry_message_id else None,
             "mode": data.mode,
+            "cloud_document_ids": [str(i) for i in data.cloud_documents] or None,
+            "search_focus": data.search_focus,
+            "web_references": [r.model_dump(mode="json") for r in data.web_references] or None,
             "file_requests": [ref.model_dump(mode="json") for ref in data.project_files] or None,
             "agent_options": data.agent_options.model_dump() if data.agent_options else None,
             "automation": data.automation.model_dump() if data.automation else None,
@@ -542,6 +545,25 @@ def send(db, ctx, conversation_id, data, *, retry_job_id=None, retry_message_id=
     db.add_all([user, reply])
     db.flush()
     execution_data, current_inputs, input_context = inputs.bind_inputs(db, ctx, c, user, data)
+    if data.search_focus or data.web_references or data.cloud_documents:
+        if not settings.production_harness_enabled:
+            raise Conflict(msg("projectTools.chatOnly"))
+        input_context["search_focus"] = data.search_focus
+    if data.cloud_documents:
+        from app.modules.cloud_drive import imports
+
+        selected = imports.bind(db, ctx, user, data.cloud_documents)
+        input_context["cloud_document_ids"] = [str(i) for i in data.cloud_documents]
+        input_context["cloud_documents"] = history["cloud_documents"] = selected
+    if data.web_references:
+        # Resolve the entire explicit selection in one owner-scoped lookup. Never trust
+        # a URL, title, tracking token or observation status from the browser.
+        from app.modules.harness.web_tools import bind_references
+
+        bound = bind_references(db, c.id, data.web_references)
+        history["web_references"] = bound
+        input_context["web_references"] = [r.model_dump(mode="json") for r in data.web_references]
+        input_context["web_titles"] = [s["title"] for s in bound]
     if data.project_files:
         from app.modules.harness.project_tools import bind_files
 
@@ -721,6 +743,13 @@ def _retry_payload(db, ctx, c, reply_row, allow_resume, allow_completed):
         "mode": context.get("mode", "standard"),
         "agent_options": context.get("agent_options") or context.get("inherited_options"),
         "project_files": context.get("file_requests", []),
+        "search_focus": context.get("search_focus"),
+        "web_references": context.get("web_references", []),
+        "cloud_documents": context.get("cloud_document_ids", []),
+        **({"drive_selections": context["cloud_documents"]}
+           if allow_completed and context.get("cloud_documents") else {}),
+        **({"web_titles": context["web_titles"]}
+           if allow_completed and context.get("web_titles") else {}),
         # Editing restores the original labels and versions without another
         # lookup per file. A programmatic retry only takes Send fields.
         **({"file_selections": context["project_files"]}

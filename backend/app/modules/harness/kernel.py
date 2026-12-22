@@ -1183,11 +1183,20 @@ available 为实际可用文件的类型和数量。failed_check 为真且已有
             system += ROUTE_RULES
         view = {**view, "main_task": packet["main_task"],
                 "can_route": packet.get("can_route", False)}
+    if packet.get("cloud_documents"):
+        from app.modules.harness.cloud_tools import INSTRUCTIONS as CLOUD_INSTRUCTIONS
+
+        system += CLOUD_INSTRUCTIONS
+        view = {**view, "cloud_documents": packet["cloud_documents"]}
     if packet.get("allow_web"):
         from app.modules.harness.web_tools import INSTRUCTIONS as WEB_INSTRUCTIONS
 
         system += WEB_INSTRUCTIONS
-        view = {**view, "allow_web": True}
+        view = {**view, "allow_web": True, **{
+            key: packet[key] for key in (
+                "search_focus", "web_evidence", "web_references", "web_references_only"
+            ) if key in packet
+        }}
     # Source-bound reading and review stages have their own strict action
     # contract. Do not offer unrelated dialogue as citable evidence.
     if packet.get("history_scope") and not (

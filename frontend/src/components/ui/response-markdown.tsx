@@ -1,7 +1,7 @@
 import { useI18n } from "@/lib/i18n";
 
-import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
+import { Children, createContext, useContext, type ReactNode, memo, useCallback, useLayoutEffect, useRef, useState } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { animate } from "./stream-pace";
 import { pendingMarkdown, streamLeaves, StreamPainter } from "./stream-markdown";
@@ -50,6 +50,36 @@ function citeText(sources: Map<number, ProseSource>) {
 }
 
 export type ReplyStream = "active" | "draft" | "complete";
+export type MediaMark = { id: string; caption: string };
+export const ProseMedia = createContext<((items: MediaMark[], title?: ReactNode) => ReactNode) | undefined>(undefined);
+
+// A gallery occupies a whole Markdown paragraph. Links in code, nested lists
+// with prose and incomplete stream fragments never become executable embeds.
+const Paragraph: NonNullable<Components["p"]> = ({ node, children, ...props }) => {
+  const render = useContext(ProseMedia);
+  if (render && node) {
+    const items: MediaMark[] = [];
+    let header = false;
+    const group = node.children.every((child, i) => {
+      if (child.type === "text") return !child.value.trim();
+      if (child.type !== "element") return false;
+      if (i === 0 && child.tagName === "strong") return header = true;
+      if (child.tagName === "br" || (child.tagName === "span" &&
+          !String(child.properties["data-stream-value"] ?? " ").trim())) return true;
+      if (child.tagName !== "img") return false;
+      const id = String(child.properties.src).match(/^#ref-(w[a-f0-9]{10})$/)?.[1];
+      if (!id) return false;
+      items.push({ id, caption: String(child.properties.alt || "") });
+      return true;
+    });
+    if (group && items.length) {
+      const gallery = render(items, header ? Children.toArray(children)[0] : undefined);
+      if (gallery) return <div {...props}>{gallery}</div>;
+    }
+  }
+  return <p {...props}>{children}</p>;
+};
+
 type MarkdownProps = { children: string; sources?: ProseSource[]; stream?: ReplyStream };
 
 /** Historical replies, failed previews and cards never enter the playback queue. */
@@ -107,10 +137,14 @@ const MarkdownBody = memo(function MarkdownBody({ children, sources, live }: Mar
   const { t: uiText } = useI18n();
   return <ReactMarkdown remarkPlugins={links.size ? [remarkGfm, citeText(links)] : [remarkGfm]}
     rehypePlugins={live ? [streamLeaves] : []} components={{
+      p: Paragraph,
       table: ({ children, node }) => <div className="response-table-scroll" tabIndex={0}
         data-stream-block={live ? Number(node?.properties["data-stream-block"]) : undefined}
         role="region" aria-label={uiText("interface:table")}><table>{children}</table></div>,
-      img: ({ alt, src }) => live ? null : <img src={src} alt={alt || uiText("interface:imageInTheAnswer")} loading="lazy" />,
+      // Never make an unsolicited request to an image URL proposed by a model.
+      img: ({ alt, src }) => live ? null : src?.startsWith("https://")
+        ? <a href={src} target="_blank" rel="noopener noreferrer">{alt || uiText("interface:imageInTheAnswer")}</a>
+        : <span>{alt}</span>,
       a: ({ children, href, className }) => {
         const number = href?.match(/^#source-([0-9]+)$/)?.[1];
         const source = number && links.get(Number(number));

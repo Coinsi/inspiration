@@ -2,7 +2,8 @@ import { message as uiText } from "@/lib/localization";
 import { useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useQuery } from "@tanstack/react-query";
-import { Check, FileAudio, Film, FolderOpen, ImageOff, ImagePlus, Loader2, Plus, Play, Settings2, Sparkles, AtSign, BookMarked, RotateCcw, Upload, X } from "lucide-react";
+import type { SearchFocus } from "./search-media";
+import { Check, ChevronLeft, ChevronRight, Cloud, FileAudio, Film, Globe2, FolderOpen, ImageOff, ImagePlus, Loader2, Plus, Play, Settings2, Sparkles, AtSign, BookMarked, RotateCcw, Upload, X } from "lucide-react";
 import { api, blobUrl } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { MediaImage } from "@/components/MediaImage";
@@ -178,16 +179,41 @@ export function MessageAttachments({ projectId, attachments = [], references = [
   </>;
 }
 
-export function ConversationAddMenu({ disabled, onFiles, onLibrary, onObjects, onCommands, onProjectFiles, onSettings, onMemory }: {
+export function ConversationAddMenu({ disabled, onFiles, onLibrary, onObjects, onCommands, onProjectFiles, onSettings, onMemory, onSearch, onCloud }: {
   disabled: boolean; onFiles: (files: FileList) => void; onLibrary: () => void;
   onObjects?: () => void; onCommands?: () => void; onProjectFiles: () => void;
   onSettings?: () => void; onMemory?: () => void;
+  onSearch?: (kind: SearchFocus) => void; onCloud?: () => void;
 }) {
   const { t: uiText } = useI18n();
   const input = useRef<HTMLInputElement>(null);
+  const searchTrigger = useRef<HTMLDivElement>(null);
+  const firstSearch = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  const [inside, setInside] = useState(false);
+  function showSearch(next: boolean) {
+    setInside(next);
+    requestAnimationFrame(() => (next ? firstSearch : searchTrigger).current?.focus());
+  }
+  const trigger = <>
+    <Globe2 size={16}/><span>{uiText("workbench:continuity.web")}</span>
+    <small>{uiText("workbench:search.once")}</small><ChevronRight size={14}/>
+  </>;
+  const options = onSearch && <>
+    {(["web","image","video"] as const).map((kind,i)=>{
+      const Icon = [Globe2, ImagePlus, Film][i];
+      return <DropdownMenu.Item key={kind} ref={i === 0 ? firstSearch : undefined} onSelect={()=>onSearch(kind)}>
+        <Icon size={16}/><span>{uiText("workbench:search."+kind)}</span>
+      </DropdownMenu.Item>;
+    })}
+    <p>{uiText("workbench:continuity.webPrivacy")}</p>
+  </>;
   return (
     <div className="conversation-add-menu">
-      <DropdownMenu.Root modal={false}>
+      <DropdownMenu.Root modal={false} onOpenChange={open => {
+        if (open) setCompact(window.matchMedia("(max-width: 720px), (pointer: coarse)").matches);
+        setInside(false);
+      }}>
         <DropdownMenu.Trigger asChild>
           <button type="button" className="conversation-tool conversation-tool-plain" disabled={disabled}
             aria-label={uiText("workbench:addContent")} title={uiText("workbench:addContent")}>
@@ -195,18 +221,33 @@ export function ConversationAddMenu({ disabled, onFiles, onLibrary, onObjects, o
           </button>
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
-          <DropdownMenu.Content className="studio-popup conversation-add-options" data-action-menu
+          <DropdownMenu.Content className={"studio-popup conversation-add-options" + (inside ? " search-options" : "")}
+            data-action-menu onEscapeKeyDown={event => {
+              if (inside) { event.preventDefault(); showSearch(false); }
+            }}
             side="top" align="start" sideOffset={8} collisionPadding={12} loop
             onCloseAutoFocus={event => {
               if (document.activeElement?.closest('[aria-modal="true"], textarea')) event.preventDefault();
             }}
           >
+            {inside && onSearch ? <>
+              <DropdownMenu.Item aria-label={uiText("common:back")}
+                onSelect={event => { event.preventDefault(); showSearch(false); }}>
+                <ChevronLeft size={16}/><span>{uiText("workbench:continuity.web")}</span>
+                <small>{uiText("workbench:search.once")}</small>
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator/>
+              {options}
+            </> : <>
             <DropdownMenu.Item onSelect={() => input.current?.click()}>
               <Upload size={16} aria-hidden="true" /><span>{uiText("common:upload")}</span><small>{uiText("workbench:localFiles")}</small>
             </DropdownMenu.Item>
             <DropdownMenu.Item onSelect={onLibrary}>
               <ImagePlus size={16} aria-hidden="true" /><span>{uiText("workbench:select")}</span><small>{uiText("workbench:materialsAndDialogueAttachments")}</small>
             </DropdownMenu.Item>
+            {onCloud && <DropdownMenu.Item onSelect={onCloud}>
+              <Cloud size={16}/><span>{uiText("workbench:search.cloud")}</span>
+            </DropdownMenu.Item>}
             {onObjects && <DropdownMenu.Item onSelect={onObjects}>
               <FolderOpen size={16} aria-hidden="true" /><span>{uiText("sref.add")}</span><small>{uiText("workbench:scriptShotsAndSettings")}</small>
             </DropdownMenu.Item>}
@@ -217,6 +258,20 @@ export function ConversationAddMenu({ disabled, onFiles, onLibrary, onObjects, o
             {onCommands && <DropdownMenu.Item data-command-trigger="" onSelect={onCommands}>
               <Sparkles size={16}/><span>{uiText("workbench:commandLabel")}</span><kbd>/</kbd>
             </DropdownMenu.Item>}
+            {onSearch && (compact
+              ? <DropdownMenu.Item ref={searchTrigger}
+                  onSelect={event => { event.preventDefault(); showSearch(true); }}>
+                  {trigger}
+                </DropdownMenu.Item>
+              : <DropdownMenu.Sub>
+                  <DropdownMenu.SubTrigger>{trigger}</DropdownMenu.SubTrigger>
+                  <DropdownMenu.Portal>
+                    <DropdownMenu.SubContent className="studio-popup conversation-add-options search-options"
+                      sideOffset={6} collisionPadding={10} data-action-menu>
+                      {options}
+                    </DropdownMenu.SubContent>
+                  </DropdownMenu.Portal>
+                </DropdownMenu.Sub>)}
             {onMemory && <DropdownMenu.Item onSelect={onMemory}>
               <BookMarked size={16}/><span>{uiText("workbench:libraryMemory")}</span>
             </DropdownMenu.Item>}
@@ -225,6 +280,7 @@ export function ConversationAddMenu({ disabled, onFiles, onLibrary, onObjects, o
               <DropdownMenu.Item className="conversation-agent-trigger" onSelect={onSettings}>
                 <Settings2 size={16}/><span>{uiText("workbench:assistant.customize")}</span>
               </DropdownMenu.Item>
+            </>}
             </>}
           </DropdownMenu.Content>
         </DropdownMenu.Portal>

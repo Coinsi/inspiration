@@ -65,6 +65,7 @@ _STATE = (
     "goals",
     "matched_skills",
     "web_sources",
+    "cloud_reads",
     "appended",
     "checkpoint",
 )
@@ -81,6 +82,7 @@ _CONTEXT = (
     "auto_memory",
     "allow_sandbox",
     "allow_web",
+    "cloud_documents",
     "automation", "automation_revoked", "automation_version", "approved_media_count",
     "side_for",
     "can_route", "main_revision", "main_event",

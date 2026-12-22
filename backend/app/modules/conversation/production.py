@@ -585,7 +585,14 @@ def start(db, ctx, conversation, message, data, history):
                 "use_history": options.use_history,
                 "auto_memory": options.auto_memory and options.use_memory and not side,
                 "profile": options.profile if not data.media else "standard",
-                "allow_web": bool(options.allow_web and not data.media),
+                "allow_web": bool(
+                    not data.media and (
+                        data.search_focus or (options.allow_web and not data.cloud_documents)
+                    )
+                ),
+                **{key: history[key] for key in ("cloud_documents", "web_references")
+                   if history.get(key)},
+                **({"search_focus": data.search_focus} if data.search_focus and not side else {}),
                 "allow_sandbox": bool(options.allow_sandbox and not data.media and not side),
                 "history": copy.deepcopy(history.get("messages", [])),
                 "history_truncated": bool(history.get("history_truncated")),
@@ -978,7 +985,7 @@ def _progress_job(task, task_jobs, published):
 
 
 def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
-    from app.modules.harness import authoring
+    from app.modules.harness import authoring, cloud_tools, web_tools
     from app.modules.harness import guidance as inbox
     from app.modules.harness.checkpoint import validation_progress
 
@@ -1269,9 +1276,8 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "matched_skills": [s for t in rows for s in t.state.get("matched_skills", [])][:8],
             "queued_goals": [t.goal[:180] for t in rows if t.state.get("appended")
                              and t.status in {"blocked", "queued"}],
-            "web_sources": list({
-                item["url"]: item for t in rows for item in t.state.get("web_sources", [])
-            }.values())[-24:],
+            **cloud_tools.summary(run.context.get("cloud_documents"), rows),
+            "web_sources": web_tools.summary(rows),
             "revision": run.revision,
             "status": run.status,
             "is_current": True,

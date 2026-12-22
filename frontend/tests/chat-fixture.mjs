@@ -13,7 +13,7 @@ export const assistantDefaults = {
     allow_sandbox: false, allow_web: false },
 };
 
-export async function startChatFixture(folder) {
+export async function startChatFixture(folder, { account = false } = {}) {
   const out = resolve(process.env.ARTIFACT_DIR || folder);
   await mkdir(out, { recursive: true });
   const css = (await readdir(resolve('dist/assets'))).find(n => n.startsWith('index-') && n.endsWith('.css'));
@@ -24,7 +24,22 @@ export async function startChatFixture(folder) {
   import {AuthProvider, useAuth} from './src/lib/auth'; import {I18nProvider} from './src/lib/i18n';
   import {ConversationWorkspace} from './src/components/workbench/ConversationWorkspace';
   localStorage.setItem('inspiration_token','offline-fixture');
-  function ReadyChat(){ return useAuth().me ? <ConversationWorkspace projectId="fixture"/> : null; }
+  ${account ? `
+  import {ConfirmProvider} from './src/components/ui/confirm';
+  import {ThemeProvider} from './src/lib/theme';
+  import {AccountSettings} from './src/components/AccountSettings';
+  import {useSearchParams} from 'react-router-dom';
+  function ReadyChat() {
+    const [params,setParams]=useSearchParams();
+    function show(panel) {
+      const next=new URLSearchParams(params);
+      if(panel)next.set('account',panel);else next.delete('account');
+      setParams(next,{replace:true});
+    }
+    return useAuth().me ? <ThemeProvider><ConfirmProvider><ConversationWorkspace projectId="fixture"/>
+      <AccountSettings panel={params.get('account')} onSelect={show} onClose={()=>show(null)}/>
+      </ConfirmProvider></ThemeProvider> : null;
+  }` : 'function ReadyChat(){ return useAuth().me ? <ConversationWorkspace projectId="fixture"/> : null; }'}
   const q=new QueryClient({defaultOptions:{queries:{retry:false}}});
   createRoot(document.getElementById('root')).render(<I18nProvider><QueryClientProvider client={q}><AuthProvider><BrowserRouter><ReadyChat/></BrowserRouter></AuthProvider></QueryClientProvider></I18nProvider>);
   `, resolveDir: process.cwd(), loader: 'tsx' }, bundle: true, loader: { '.svg': 'dataurl', '.png': 'dataurl' }, outfile: resolve(out, 'fixture.js'), format: 'esm', jsx: 'automatic', alias: { '@': resolve('src') }, define: { 'process.env.NODE_ENV': '"development"' } });

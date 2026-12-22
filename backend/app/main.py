@@ -28,6 +28,7 @@ from app.modules.harness.memory import register_tools as register_memory_tools
 from app.modules.harness.sandbox_tools import register_tools as register_sandbox_tools
 from app.modules.harness.project_tools import register_tools as register_project_tools
 from app.modules.harness.web_tools import register_tools as register_web_tools
+from app.modules.harness.cloud_tools import register_tools as register_cloud_tools
 from app.modules.harness.checkpoint import register_tools as register_checkpoint_tools
 from app.modules.harness.history_tools import register_tools as register_history_tools
 from app.modules.harness.editing_tools import register_tools as register_editing_tools
@@ -41,6 +42,7 @@ from app.modules.harness.recovery_tools import register_tools as register_recove
 from app.modules.harness.model_tools import register_tools as register_model_tools
 from app.modules.conversation.router import router as conversation_router
 from app.modules.agent import connections, creative_methods, mcp_oauth
+from app.modules.cloud_drive.router import router as drive_router
 from app.modules.attachments.router import router as attachments_router
 from app.modules.canvas.router import router as canvas_router
 from app.modules.asset.router import router as asset_router
@@ -72,6 +74,7 @@ register_memory_tools()
 register_sandbox_tools()
 register_project_tools()
 register_web_tools()
+register_cloud_tools()
 register_authoring_tools()
 register_checkpoint_tools()
 register_history_tools()
@@ -243,6 +246,7 @@ app.include_router(transcription_router, prefix="/api/v1")
 app.include_router(agent_router, prefix="/api/v1")
 app.include_router(creative_methods.router, prefix="/api/v1")
 app.include_router(connections.router, prefix="/api/v1")
+app.include_router(drive_router, prefix="/api/v1")
 app.include_router(mcp_oauth.discovery)
 app.include_router(mcp_oauth.router, prefix="/api/v1")
 app.include_router(production_router, prefix="/api/v1")

@@ -104,7 +104,8 @@ export type ChatRun = Partial<AgentOptions> & {
   automation_version?: number;
   approved_media_count?: number;
   library_draft?: { kind: "prompt" | "fragment" | "skill"; title: string; description: string };
-  web_sources?: { url: string; title: string; read?: boolean; image_url?: string; retrieved_at?: string; published?: string }[];
+  document_reads?: { id: string; name: string; length: number; read_chars: number }[];
+  web_sources?: import("./search-media").WebSource[];
   matched_skills?: {id:string; revision:number; name:string}[];
   queued_goals?: string[];
   goals?: { outcome: string; proof: string; count: number; deferred: boolean }[];

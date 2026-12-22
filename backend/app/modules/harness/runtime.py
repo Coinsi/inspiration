@@ -106,6 +106,8 @@ def _reserve_decision(db, ticket, locked, prepared, media):
         prompt = kernel.prepare_cloud_prompt(packet, media)
         prepared["prompt"] = prompt
         packet, system = prompt.view, prompt.system
+    if "web_shown" in prepared:
+        attempt.operation = {**attempt.operation, "web_shown": prepared["web_shown"]}
     resources.reserve_model(run, ticket, packet, media, attempt=attempt, system=system)
     return True
 
@@ -351,10 +353,34 @@ def prepare(db, ticket, *, reserve_text=False):
     if run.context.get("quote_only"):
         packet["quote_only"] = True
     if (
+        context.input_context.get("cloud_documents") and task.role != "impact"
+        and not research.reviewing(task)
+    ):
+        from app.modules.harness import cloud_tools
+
+        packet["cloud_documents"] = cloud_tools.manifest(
+            context.input_context["cloud_documents"], task.state
+        )
+    if (
         context.input_context.get("allow_web") and task.role != "impact"
         and not research.reviewing(task)
     ):
         packet["allow_web"] = True
+        if task.key == "coordinator" and run.context.get("search_focus"):
+            packet["search_focus"] = run.context["search_focus"]
+        if run.context.get("web_references"):
+            packet["web_references"] = [
+                {k: s[k] for k in ("kind", "title", "id", "url", "duration", "author") if k in s}
+                for s in run.context["web_references"]
+            ]
+            packet["web_references_only"] = context.input_context.get("web_references_only", False)
+        if task.state.get("web_sources"):
+            packet["web_evidence"] = [
+                {k: item[k] for k in ("id", "kind", "read", "viewed") if k in item}
+                | {"title": item.get("title", "")[:64]}
+                | ({"url": item["url"]} if item.get("read") else {})
+                for item in task.state["web_sources"]
+            ]
     if run.context.get("side_for"):
         packet["main_task"] = run.context["main_snapshot"]
         packet["can_route"] = run.context.get("can_route", False)
@@ -559,8 +585,14 @@ def prepare(db, ticket, *, reserve_text=False):
             if "image" in modalities.get("modalities", [])
             else []
         )
+    from app.modules.harness import web_tools
+
     prepared = {
         "engine": run.engine,
+        "web_previews": (
+            web_tools.requested_previews(task.state)
+            if packet.get("allow_web") and not generation_packet else []
+        ),
         "config": config,
         # Cloud selection needs the original steps and the actual media parts.
         # Project and bound it once, at reservation, before any inference.
@@ -589,6 +621,7 @@ def prepare(db, ticket, *, reserve_text=False):
     # transaction, but always commit it and release the run before inference.
     if (
         reserve_text and not prepared["inspection"] and not current and not previews
+        and not prepared["web_previews"]
         and not prepared["pending_action"] and not prepared["generation_brief"]
         and (task.kind != "tool" or generation_packet)
     ):
@@ -723,7 +756,9 @@ def apply_action(db, ticket, action):
     run, task, attempt = locked
     ctx = service.execution_context(db, run)
     state = copy.deepcopy(task.state)
-    from app.modules.harness import checkpoint, guidance, memory
+    from app.modules.harness import checkpoint, guidance, memory, web_tools
+
+    web_tools.observe_previews(state, attempt.operation)
     from app.modules.tools.registry import fingerprint as digest
 
     origin = attempt.operation.get("origin")
@@ -1132,6 +1167,10 @@ def apply_action(db, ticket, action):
                 from app.modules.harness import web_tools
 
                 web_tools.track(state, context, receipt)
+            if action.tool == "cloud.read":
+                from app.modules.harness import cloud_tools
+
+                cloud_tools.record(state, receipt)
             if (
                 action.tool == "media.inspect"
                 and receipt["status"] == "succeeded"
@@ -1466,17 +1505,29 @@ def apply_action(db, ticket, action):
             }
             service.finish_attempt(db, ticket, locked=locked, status="validating_job", state=state)
             return
-        if problem := turn_intent.missing_proof(state, verified, action):
+        problem = turn_intent.missing_proof(state, verified, action)
+        focus = run.context.get("search_focus") if task.key == "coordinator" else None
+        if expected == "reply" and not problem:
+            problem = web_tools.check_answer(state, action.message, focus)
+        if (
+            not problem and expected == "reply" and task.key == "coordinator"
+            and run.context.get("cloud_documents")
+            and action.basis not in ("insufficient", "unrelated")
+            and not any(v["read_chars"] for v in state.get("cloud_reads", {}).values())
+        ):
+            problem = "drive.readFirst"
+        if problem:
             from app.modules.harness.web_tools import unavailable_reply
 
             notice = unavailable_reply(run, state, action) if (
-                problem == "harness.sourceProof" and expected == "reply"
+                problem in {"harness.sourceProof", "web.bodyRequired"} and expected == "reply"
                 and not turn_intent.required(state, {"project", "quote"})
             ) else None
             if not notice:
                 raise DecisionCorrection(msg(problem), {
                     "goals": state.get("goals"),
                     "required_proof": state.get("turn_intent"),
+                    **({"search_focus": focus} if focus else {}),
                 })
             # An honest no-result reply may never publish the unverified draft.
             action = action.model_copy(update={"message": notice, "library_draft": None})
@@ -1584,7 +1635,13 @@ def _execute_attempt(ticket, sessions=None):
             action = schemas.ToolAction(kind="tool", tool=spec["tool"], arguments=spec["arguments"])
         else:
             media = []
-            if prepared.get("inspection"):
+            if prepared.get("web_previews"):
+                from app.adapters.search_results import visual_parts
+
+                media, prepared["web_shown"] = visual_parts(
+                    prepared["web_previews"], prepared["input_contract"]
+                )
+            elif prepared.get("inspection"):
                 # Decode outside the run-lock transaction so pause, guidance and
                 # other agents are never blocked by video or audio processing.
                 from app.modules.harness.media_context import inspect_media

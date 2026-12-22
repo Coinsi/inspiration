@@ -167,8 +167,15 @@ def tool_context(run, grants=None, *, task=None):
             "narrowed_scope": bool(root_scope and effective != root_scope),
             "use_memory": bool(run.conversation_id and run.context.get("use_memory")),
             "allow_web": bool(
-                run.conversation_id and run.context.get("allow_web")
+                run.conversation_id
+                and (run.context.get("allow_web") or run.context.get("web_references"))
                 and settings.web_research_enabled
+            ),
+            "cloud_documents": (
+                run.context.get("cloud_documents", []) if run.conversation_id else []
+            ),
+            "web_references_only": bool(
+                run.context.get("web_references") and not run.context.get("allow_web")
             ),
             "allow_sandbox": bool(run.conversation_id and run.context.get("allow_sandbox")),
         },

@@ -23,6 +23,19 @@ class Settings(BaseSettings):
     access_token_expire_minutes: int = 720
     jwt_algorithm: str = "HS256"
 
+    # Personal storage connectors are independent from sign-in. Each requires a
+    # separate opt-in, an exact HTTPS callback origin and encrypted token storage.
+    cloud_drive_origin: str = ""
+    cloud_google_enabled: bool = False
+    cloud_google_client_id: str = ""
+    cloud_google_client_secret: str = Field(default="", repr=False)
+    cloud_feishu_enabled: bool = False
+    cloud_feishu_client_id: str = ""
+    cloud_feishu_client_secret: str = Field(default="", repr=False)
+    cloud_baidu_enabled: bool = False
+    cloud_baidu_client_id: str = ""
+    cloud_baidu_client_secret: str = Field(default="", repr=False)
+
     # Google OIDC: only a complete, valid configuration exposes the provider.
     google_client_id: str = ""
     google_client_secret: str = Field(default="", repr=False)

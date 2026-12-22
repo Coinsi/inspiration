@@ -2,7 +2,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 
@@ -17,6 +17,41 @@ WRITE = Depends(require_action("agent.run"))
 
 
 CREDENTIALS = Depends(_bearer)
+
+
+@router.get("/{conversation_id}/messages/{message_id}/previews/{source_id}")
+def source_preview(
+    conversation_id: uuid.UUID, message_id: uuid.UUID, source_id: str,
+    ctx: ProjectContext = READ, db: Session = DB,
+):
+    """Accept only a reference in the authenticated user's recorded search results."""
+    from sqlalchemy import select
+
+    from app.adapters.search_results import thumbnail
+    from app.core.config import settings
+    from app.core.errors import NotFound
+    from app.core.localization import msg
+    from app.models.conversation import Conversation
+    from app.models.conversation import ConversationMessage as Message
+
+    sources = db.scalar(
+        select(Message.context["production"]["web_sources"])
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(
+            Conversation.id == conversation_id, Conversation.project_id == ctx.project.id,
+            Conversation.created_by == ctx.user.id, Message.id == message_id,
+            Message.role == "assistant", Message.execution_kind == "production",
+        )
+    )
+    item = next((s for s in sources or [] if s.get("id") == source_id), None)
+    if not item or not settings.web_research_enabled:
+        raise NotFound(msg("web.previewFailed"))
+    db.commit()
+    return Response(thumbnail(item), media_type="image/jpeg", headers={
+        "Cache-Control": "private, max-age=300",
+        "Vary": "Authorization",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @router.get("/{conversation_id}/events")

@@ -99,14 +99,16 @@ from app.adapters.public_web import search
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models.creative import Resource
+from app.modules.cloud_drive.providers import SERVICES, configured
+print("Configured personal drive providers:", sum(bool(configured(p)) for p in SERVICES))
 with SessionLocal() as session:
     count = session.scalar(select(func.count()).select_from(Resource).where(Resource.official))
     print("Creative catalogue ready, official entries:", count)
 if (settings.web_research_enabled and not settings.web_brave_api_key
         and settings.web_search_endpoint == "http://search:8080/search"):
-    for kind, query in (("web", "Python programming"), ("image", "唐代山水画")):
+    for kind, query in (("web", "Python programming"), ("image", "唐代山水画"), ("video", "运镜 教程")):
         try:
-            _, hits = search(query, kind == "image", 3)
+            _, hits = search(query, kind == "image", 3, videos=kind == "video")
             print("Public search sample", kind, "sources:", len(hits))
         except Exception as exc:
             # Upstream availability must not roll back an otherwise healthy app.

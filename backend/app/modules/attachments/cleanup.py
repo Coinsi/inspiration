@@ -7,11 +7,12 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models.attachment import Attachment
+from app.models.cloud_drive import DriveDocument
 from app.modules.attachments.service import cleanup_staging
 
 log = logging.getLogger(__name__)
@@ -20,6 +21,10 @@ BATCH_SIZE = 100
 
 def expire_drafts(db, *, now=None):
     cutoff = (now or datetime.now(UTC)) - timedelta(days=settings.attachment_draft_ttl_days)
+    expired = select(DriveDocument.id).where(
+        DriveDocument.message_id.is_(None), DriveDocument.created_at < cutoff,
+    ).order_by(DriveDocument.created_at).limit(BATCH_SIZE).with_for_update(skip_locked=True)
+    db.execute(delete(DriveDocument).where(DriveDocument.id.in_(expired)))
     rows = list(
         db.scalars(
             select(Attachment)
@@ -46,9 +51,8 @@ def expire_drafts(db, *, now=None):
 
 def cleanup_leftovers(sessions, *, now=None):
     """Recover a process exit after DB commit but before staged-file unlink."""
-    folder = Path(settings.library_staging_dir).resolve() / "attachments"
-    if not folder.is_dir():
-        return
+    root = Path(settings.library_staging_dir).resolve()
+    folder = root / "attachments"
     cutoff = (now or datetime.now(UTC)) - timedelta(days=settings.attachment_draft_ttl_days)
 
     # Work on a bounded oldest set without materializing all directory entries in RAM.
@@ -58,6 +62,18 @@ def cleanup_leftovers(sessions, *, now=None):
         except OSError:
             return float("inf")
 
+    # A crashed cloud download is never resumed: its ticket has a short lifetime.
+    # Only this importer's private temporary files are eligible for cleanup.
+    cloud = root / "drive-imports"
+    if cloud.is_dir() and not cloud.is_symlink():
+        stale_before = (now or datetime.now(UTC)) - timedelta(hours=1)
+        for path in heapq.nsmallest(BATCH_SIZE, cloud.glob("*.part"), key=modified):
+            stale = modified(path) < stale_before.timestamp()
+            if stale and not path.is_symlink() and path.is_file():
+                path.unlink(missing_ok=True)
+
+    if not folder.is_dir():
+        return
     paths = heapq.nsmallest(BATCH_SIZE, folder.glob("*.upload"), key=modified)
     with sessions() as db:
         for path in paths:

@@ -35,7 +35,7 @@ services:
       SEARCH_CONFIG: |
         use_default_settings:
           engines:
-            keep_only: [bing, bing images, duckduckgo, brave, brave.images, google, google images, yahoo, wikipedia, baidu images, wikicommons.images, flickr]
+            keep_only: [bing, bing images, duckduckgo, brave, brave.images, google, google images, yahoo, wikipedia, baidu images, wikicommons.images, flickr, bilibili, youtube, bing videos]
         server:
           limiter: false
           public_instance: false

@@ -155,7 +155,22 @@ class ChangeAutomation(BaseModel):
     pending_event_sequence: int | None = Field(default=None, strict=True, ge=0)
 
 
+class SearchReference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    message_id: uuid.UUID
+    source_id: str = Field(pattern=r"^w[0-9a-f]{10}$")
+
+
 class Send(BaseModel):
+    cloud_documents: list[uuid.UUID] = Field(
+        default_factory=list, max_length=4, exclude_if=lambda v: not v
+    )
+    web_references: list[SearchReference] = Field(
+        default_factory=list, max_length=4, exclude_if=lambda v: not v,
+    )
+    search_focus: Literal["web", "image", "video"] | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
     assistant_revision: tuple[int, int] | None = Field(default=None, exclude_if=lambda v: v is None)
     automation: GenerationConsent | None = Field(default=None, exclude_if=lambda v: v is None)
     project_files: list[FileReference] = Field(
@@ -178,6 +193,9 @@ class Send(BaseModel):
 
     @model_validator(mode="after")
     def media_controls(self):
+        research = self.search_focus or self.web_references or self.cloud_documents
+        if research and (self.media or self.production):
+            raise ValueError(render_labels(msg("projectTools.chatOnly")))
         if self.project_files and (
             (self.media and (
                 self.media.request_type not in {"image", "video"}
@@ -194,7 +212,10 @@ class Send(BaseModel):
                 or (self.production and self.production.action not in {
                     "respond", "guidance", "ask", "interact"
                 })
-                or not (self.attachments or self.references or self.project_files)
+                or not (
+                    self.attachments or self.references or self.project_files
+                    or self.cloud_documents
+                )
             ):
                 raise ValueError(display('conversation.pleaseFillInTheMessageOrAddTheAttachment'))
             self.content = display("conversation.readSelectedFiles")

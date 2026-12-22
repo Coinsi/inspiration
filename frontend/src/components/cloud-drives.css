@@ -1,0 +1,42 @@
+.drive-accounts { min-width: 0; }
+.drive-accounts h3 { font-size: 17px; line-height: 1.5; font-weight: 600; }
+.drive-accounts p, .drive-list p { color: hsl(var(--muted)); font-size: 14px; line-height: 1.65; margin: 7px 0 18px; }
+.drive-accounts p[role="alert"], .drive-failure { font-size: 13px; color: hsl(var(--danger)); }
+.drive-account-row {
+  display: flex; align-items: center; width: 100%; gap: 12px;
+  padding: 18px 0; border-bottom: 1px solid hsl(var(--border));
+}
+button.drive-account-row { padding: 12px; border-radius: 10px; border: 0; margin-bottom: 8px; }
+button.drive-account-row:hover { background: hsl(var(--fg) / .05); }
+.drive-accounts > button:last-child { margin-top: 10px; }
+.drive-info { flex: 1; min-width: 0; }
+.drive-account-row strong, .drive-navigation b { font-size: 15px; font-weight: 600; }
+.drive-info small { display: flex; align-items: center; gap: 4px; color: hsl(var(--muted)); margin-top: 2px; }
+.drive-icon {
+  display: grid; flex-shrink: 0; width: 38px; height: 38px;
+  border-radius: 11px; place-items: center; color: hsl(var(--accent));
+  background: hsl(var(--accent) / .09);
+}
+.drive-icon:is([data-kind="baidu"],[data-kind="video"],[data-kind="folder"]) { color: light-dark(#2369b1,#85b9fb); background: #388df117; }
+.drive-icon:is([data-kind="feishu"],[data-kind="audio"]) { color: light-dark(#7652bb,#b6a0ed); background: #8f66ed17; }
+.drive-navigation, .drive-query, .drive-actions, .drive-list button {
+  display: flex; gap: 10px; align-items: center; min-width: 0;
+}
+.drive-query { margin: 14px 0; }
+.drive-query > :first-child, .drive-item-title { flex: 1; min-width: 0; }
+.drive-navigation b, .drive-item-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drive-list { height: min(380px, 46dvh); overflow: auto; overscroll-behavior: contain; padding: 4px 0; }
+.drive-list button { width: 100%; padding: 8px; font-size: 14px; text-align: left; border-radius: 10px; }
+.drive-list button:disabled { opacity: .55; }
+.drive-list button:not(:disabled):hover { background: hsl(var(--fg) / .05); }
+.drive-list button[aria-pressed="true"] { background: hsl(var(--accent) / .12); }
+.drive-list .drive-icon { width: 32px; height: 32px; }
+.drive-list small { font-size: 12px; color: hsl(var(--muted)); }
+.drive-list :is(svg,small) { flex-shrink: 0; }
+.drive-actions { border-top: 1px solid hsl(var(--border)); justify-content: space-between; padding-top: 14px; margin-top: 10px; }
+@media (max-width: 540px) {
+  .drive-account-row { gap: 8px; }
+  .drive-account-row button { padding-inline: 6px; }
+  .drive-actions { flex-wrap: wrap; }
+  .drive-info small { font-size: 12px; }
+}

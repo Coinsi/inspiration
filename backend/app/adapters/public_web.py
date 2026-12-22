@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import hashlib
 import html
+import io
 import ipaddress
 import json
 import re
 import socket
 import time
 from html.parser import HTMLParser
-from urllib.parse import quote, unquote, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, unquote, urljoin, urlsplit, urlunsplit
 
 import httpx
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from app.core.config import settings
 from app.core.errors import CapabilityUnsupported
@@ -87,15 +90,15 @@ def _address(host):
     return str(min(addresses, key=lambda ip: ip.version))
 
 
-def _body(response, deadline):
+def _body(response, deadline, limit=MAX_BODY):
     response.raise_for_status()
     if response.headers.get("content-encoding", "identity").lower() != "identity":
         raise ValueError
-    if int(response.headers.get("content-length", 0)) > MAX_BODY:
+    if int(response.headers.get("content-length", 0)) > limit:
         raise ValueError
     data = bytearray()
     for part in response.iter_raw(32768):
-        if time.monotonic() > deadline or len(data) + len(part) > MAX_BODY:
+        if time.monotonic() > deadline or len(data) + len(part) > limit:
             raise ValueError
         data.extend(part)
     return bytes(data)
@@ -164,7 +167,7 @@ def parse_document(content, mime, url, charset=None):
     }
 
 
-def read(url):
+def _request_public(url, accept, limit):
     """No ambient proxies or cookies. Resolve and pin every hop, keeping SNI and Host."""
     deadline = time.monotonic() + 15
     try:
@@ -184,7 +187,7 @@ def read(url):
                         "Host": host,
                         "User-Agent": USER_AGENT,
                         "Accept-Encoding": "identity",
-                        "Accept": "text/html, text/plain, text/markdown",
+                        "Accept": accept,
                     },
                     extensions={"sni_hostname": host},
                 ) as response:
@@ -192,12 +195,38 @@ def read(url):
                         url = urljoin(url, response.headers["location"])
                         continue
                     mime = response.headers.get("content-type", "").split(";")[0].lower().strip()
-                    return parse_document(
-                        _body(response, deadline), mime, url, response.charset_encoding
-                    )
+                    return _body(response, deadline, limit), mime, url, response.charset_encoding
     except (httpx.HTTPError, httpx.InvalidURL, ValueError, OSError, AssertionError):
         pass
     raise CapabilityUnsupported(msg("web.readFailed"))
+
+
+def read(url):
+    try:
+        return parse_document(
+            *_request_public(url, "text/html, text/plain, text/markdown", MAX_BODY)
+        )
+    except (ValueError, AssertionError):
+        raise CapabilityUnsupported(msg("web.readFailed")) from None
+
+
+def preview(url):
+    """Return only bounded, flattened JPEG bytes. No SVG, tracking requests or EXIF."""
+    try:
+        raw, mime, _, _ = _request_public(
+            url, "image/jpeg,image/png,image/webp,image/gif", 5_000_000
+        )
+        if mime not in {"image/jpeg", "image/png", "image/webp", "image/gif"}:
+            raise ValueError
+        with Image.open(io.BytesIO(raw), formats=["JPEG", "PNG", "WEBP", "GIF"]) as im:
+            if im.width * im.height > 16_000_000 or min(im.size) < 32:
+                raise ValueError
+            im.thumbnail((1024, 1024))
+            out = io.BytesIO()
+            ImageOps.exif_transpose(im).convert("RGB").save(out, "JPEG", quality=84)
+            return out.getvalue()
+    except (ValueError, OSError, SyntaxError, Image.DecompressionBombError, UnidentifiedImageError):
+        raise CapabilityUnsupported(msg("web.previewFailed")) from None
 
 
 def _json(endpoint, params, headers=None):
@@ -227,13 +256,69 @@ def _source_link(value):
     # Some image indexes still emit an HTTP landing page alongside an HTTPS
     # image. Only return a normalized TLS link. Never try a plaintext fallback.
     value = str(value)
-    if value.startswith("http://"):
+    if value.startswith("//"):
+        value = "https:" + value
+    elif value.startswith("http://"):
         value = "https://" + value[7:]
     return public_url(value)
 
 
-def _results(items, limit, images):
+def canonical(value):
+    """Comparison key only. Preserve parameters needed to reach the original page."""
+    url = urlsplit(value)
+    host = url.hostname or ""
+    if host in ("youtu.be", "www.youtube.com", "youtube.com", "m.youtube.com"):
+        video = (
+            url.path.lstrip("/") if host == "youtu.be"
+            else dict(parse_qsl(url.query)).get("v", "") if url.path == "/watch"
+            else url.path.removeprefix("/shorts/") if url.path.startswith("/shorts/") else ""
+        )
+        if re.fullmatch(r"[\w-]{11}", video, re.ASCII):
+            return f"youtube:{video}"
+    if host in ("www.bilibili.com", "bilibili.com", "m.bilibili.com"):
+        if m := re.fullmatch(r"/video/(BV[a-zA-Z0-9]{10}|av[0-9]{1,15})/?", url.path):
+            return f"bilibili:{m[1]}:{dict(parse_qsl(url.query)).get('p', '1')}"
+    params = sorted(
+        (k, v) for k, v in parse_qsl(url.query)
+        if not k.lower().startswith("utm_") and k.lower() not in {
+            "gclid", "fbclid", "spm", "spm_id_from", "sourceid", "ref_src", "share_source",
+        }
+    )
+    return repr((host.removeprefix("www."), url.path.rstrip("/"), params))
+
+
+def source_id(url, kind="web", image=None):
+    key = f"{kind}:{canonical(url)}"
+    if image:
+        key += ":" + canonical(image)
+    return "w" + hashlib.sha256(key.encode()).hexdigest()[:10]
+
+
+def _thumbnail(item):
+    thumb = item.get("thumbnail") or item.get("thumbnail_src")
+    if isinstance(thumb, dict):
+        thumb = thumb.get("src") or thumb.get("original")
+    if thumb:
+        try:
+            return _source_link(thumb)
+        except (ValueError, TypeError):
+            pass
+
+
+def _video_info(item):
+    details = item["video"] if isinstance(item.get("video"), dict) else {}
+    raw = str(item.get("length") or details.get("duration") or item.get("duration") or "")
+    if re.fullmatch(r"[0-9]{1,6}(?:[.]0+)?", raw):
+        minutes, seconds = divmod(int(raw.split(".")[0]), 60)
+        raw = f"{minutes}:{seconds:02d}"
+    duration = raw if re.fullmatch(r"(?:\d{1,3}:)?\d{1,3}:[0-5]\d", raw) else None
+    author = _clean(item.get("author") or details.get("creator") or details.get("publisher"), 80)
+    return {k: v for k, v in (("duration", duration), ("author", author)) if v}
+
+
+def _results(items, limit, images, *, videos=False):
     result, seen = [], set()
+    kind = "image" if images else "video" if videos else "web"
     for item in items:
         if not isinstance(item, dict):
             continue
@@ -242,16 +327,25 @@ def _results(items, limit, images):
             image = _source_link(item["img_src"]) if images else None
         except (KeyError, ValueError, TypeError):
             continue
-        if url in seen:
+        key = canonical(image or url)
+        if key in seen:
             continue
-        seen.add(url)
+        seen.add(key)
+        thumb = _thumbnail(item) if videos or images else None
+        if videos and not thumb and key.startswith("youtube:"):
+            # Use only a validated public watch ID. Never pass through embed HTML.
+            thumb = "https://i.ytimg.com/vi/" + key.split(":")[1] + "/hqdefault.jpg"
         result.append(
             {
+                "id": source_id(url, kind, image),
+                "kind": kind,
                 "url": url,
                 "title": _clean(item.get("title"), 180) or urlsplit(url).hostname,
                 "snippet": _clean(item.get("content") or item.get("description"), 340),
                 "published": _clean(item.get("publishedDate") or item.get("age"), 40) or None,
                 **({"image_url": image} if image else {}),
+                **({"thumbnail_url": thumb} if thumb else {}),
+                **(_video_info(item) if videos else {}),
             }
         )
         if len(result) >= limit:
@@ -296,25 +390,42 @@ def _wiki(query, images, limit):
             }
 
 
-def search(query, images, limit):
+def check_query(query):
     if (
-        _SECRET.search(unquote(unquote(query)))
+        query.startswith(("!", ":", "<", ">")) or "!!" in query
+        or _SECRET.search(unquote(unquote(query)))
         or "://" in unquote(query)
         or any(c in query for c in "\r\n\x00")
     ):
         raise CapabilityUnsupported(msg("web.privateQuery"))
+
+
+def _watch_pages(endpoint, params, limit):
+    """Fallback within the bundled service. Ignore articles, channels and search pages."""
+    site = "www.bilibili.com/video" if params["language"] == "zh-CN" else "www.youtube.com/watch"
+    raw = _json(
+        endpoint, {**params, "engines": "bing,google,yahoo,brave,duckduckgo",
+                   "q": f"{params['q']} site:{site}"},
+        {"X-Real-IP": "127.0.0.1"},
+    )
+    matches = _results(raw["results"], 40, False, videos=True)
+    return [s for s in matches if canonical(s["url"]).startswith(("bilibili:", "youtube:"))][:limit]
+
+
+def search(query, images, limit, *, videos=False):
+    check_query(query)
     try:
         if key := settings.web_brave_api_key:
             base = "https://api.search.brave.com/res/v1/"
             raw = _json(
-                base + ("images" if images else "web") + "/search",
+                base + ("videos" if videos else "images" if images else "web") + "/search",
                 {"q": query, "count": limit, "safesearch": "strict"},
                 {"X-Subscription-Token": key},
             )
-            data = (raw if images else raw.get("web", {})).get("results", [])
+            data = (raw if images or videos else raw.get("web", {})).get("results", [])
             if images:
                 data = [{**item, "img_src": item.get("properties", {}).get("url")} for item in data]
-            return "Brave", _results(data, limit, images)
+            return "Brave", _results(data, limit, images, videos=videos)
         if endpoint := settings.web_search_endpoint:
             # Pin engines instead of inheriting a browser's (or an installation's)
             # disabled-engine preferences. Do not pass through SearXNG bang syntax.
@@ -328,6 +439,7 @@ def search(query, images, limit):
                 "language": language,
                 "safesearch": 2,
                 "engines": (
+                    "bilibili,youtube,bing videos" if videos else
                     "bing images,google images,baidu images,brave.images,wikicommons.images,flickr"
                     if images
                     else "bing,google,yahoo,brave,duckduckgo,wikipedia"
@@ -335,7 +447,9 @@ def search(query, images, limit):
             }
             try:
                 raw = _json(endpoint, params, {"X-Real-IP": "127.0.0.1"})
-                results = _results(raw["results"], limit, images)
+                results = _results(raw["results"], limit, images, videos=videos)
+                if not results and videos and endpoint == "http://search:8080/search":
+                    results = _watch_pages(endpoint, params, limit)
                 if not results and raw.get("unresponsive_engines"):
                     raise ValueError
                 return "SearXNG", results
@@ -344,6 +458,9 @@ def search(query, images, limit):
                 # provider must never fail over to an unintended third party.
                 if endpoint != "http://search:8080/search":
                     raise
+        if videos:
+            # A page from the text index is not evidence of a playable video.
+            raise ValueError
         return "Wikimedia", _results(_wiki(query, images, limit), limit, images)
     except _SEARCH_ERRORS:
         raise CapabilityUnsupported(msg("web.searchFailed")) from None

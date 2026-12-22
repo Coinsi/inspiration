@@ -1,3 +1,6 @@
+import type { SearchFocus, SourceSelection } from "./search-media";
+import { CloudChips, CloudPicker, type CloudDocument } from "@/components/CloudDrives";
+import { SearchTurn } from "./SearchTurn";
 import { FilmReel } from "@/components/film/FilmReel";
 import { replyTimeFormatter } from "./reply-time";
 import { MediaQuote } from "./MediaQuote";
@@ -162,6 +165,9 @@ type Message = {
     mode?: string;
     scope?: Target[];
     skills?: SkillUse[];
+    search_focus?: SearchFocus;
+    web_titles?: string[];
+    cloud_documents?: CloudDocument[];
     selected_skills?: SkillUse[];
     applied_skills?: SkillUse[];
     memory_hint?: MemoryCapture;
@@ -187,6 +193,10 @@ type Conversation = {
 type RetryInput = {
   content: string;
   file_selections?: FileSelection[];
+  search_focus?: SearchFocus | null;
+  web_references?: Omit<SourceSelection,"title">[];
+  web_titles?: string[];
+  drive_selections?: CloudDocument[];
   model_provider: string | null;
   scope: Target[];
   skills: SkillUse[];
@@ -200,6 +210,7 @@ type RetryInput = {
   } | null;
 };
 type ComposerSnapshot = {
+  focus: SearchFocus | null; webRefs: SourceSelection[]; driveDocs: CloudDocument[];
   draft: string; mode: CreationMode; provider: string; targets: Target[]; skills: SkillUse[];
   files: FileSelection[];
   references: ComposerReference[]; attachments: AttachmentDraft[]; mediaProvider: string; mediaChoice: string;
@@ -370,6 +381,10 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   const agent = { ...baseOptions, ...overrides };
   if (!agent.use_memory) agent.auto_memory = false;
   const custom = Object.keys(overrides).length > 0;
+  const [focus, setFocus] = usePersistentState<SearchFocus | null>(scopeKey + ".webFocus", null);
+  const [driveOpen, setDriveOpen] = useState(false);
+  const [driveDocs, setDriveDocs] = usePersistentState<CloudDocument[]>(scopeKey + ".driveDocs", []);
+  const [webRefs, setWebRefs] = usePersistentState<SourceSelection[]>(scopeKey + ".webRefs", []);
   const [files, setFiles] = usePersistentState<FileSelection[]>(scopeKey + ".files", []);
   const [library, setLibrary] = useState<LibraryView | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -424,6 +439,16 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       cancelAnimationFrame(frame);
     };
   }, []);
+  function citeDocument(document: CloudDocument) {
+    if (driveDocs.length >= 4 && !driveDocs.some(item => item.id === document.id)) {
+      setComposerNotice(uiText("workbench:search.documentLimit"));
+      return;
+    }
+    setMode("text");
+    setDriveDocs(items => items.some(v => v.id === document.id) ? items : [...items, document]);
+    focusComposer();
+  }
+
   function focusComposer() {
     // Keep a visible editor inside the original click or tap. Deferring focus
     // to another frame can lose the first keystroke or the mobile keyboard.
@@ -944,6 +969,10 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
           start_ms: cutSelection.start, end_ms: cutSelection.end, track: cutSelection.track,
         } : null,
         skills: mode === "audio" || activeText ? follow?.skills || [] : skills,
+        ...(!continuing && mode === "text" && driveDocs.length ? { cloud_documents: driveDocs.map(doc=>doc.id) } : {}),
+        ...(!continuing && mode === "text" && focus ? { search_focus: focus } : {}),
+        ...(!continuing && mode === "text" && webRefs.length
+          ? { web_references: webRefs.map(({message_id,source_id})=>({message_id,source_id})) } : {}),
         attachments: inputs.attachments,
         references: mode === "text" ? inputs.references : [],
         media: mode === "text" ? null : { ...media.request, references: inputs.references },
@@ -1022,6 +1051,9 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
         localStorage.removeItem(`${scopeKey}.cut`);
         localStorage.setItem(`${scopeKey}.draft`, JSON.stringify(""));
         localStorage.setItem(`${scopeKey}.pending`, "null");
+        if (mode === "text" && !continuing) {
+          for (const name of ["webFocus", "webRefs", "driveDocs"]) localStorage.removeItem(scopeKey + "." + name);
+        }
       } catch {
         /* local draft persistence is best effort */
       }
@@ -1031,6 +1063,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
         if (!activeText) setSkills([]);
       }
       setDraft("");
+      if (mode === "text" && !continuing) { setFocus(null); setWebRefs([]); setDriveDocs([]); }
       setMode("text");
       setComposerUndo(null);
       if (mode !== "audio") {
@@ -1111,6 +1144,11 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       setTargets(original.scope);
       setSkills(original.skills);
       setFiles(original.file_selections ?? []);
+      setFocus(original.search_focus ?? null);
+      setDriveDocs(original.drive_selections ?? []);
+      setWebRefs((original.web_references || []).map((ref, i) => ({
+        ...ref, title: original.web_titles?.[i] || uiText("workbench:search.references"),
+      })));
       setPending(null);
       attachments.restore(restored);
       media.setRefs(refs);
@@ -1353,7 +1391,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     !preferences.isLoading && !overLimit && !busy && !commands.open && !(asking && ["interact","ask"].includes(followAction)) &&
     list.isSuccess &&
     !blocked &&
-    (!!draft.trim() || (mode === "text" && (attachments.items.length > 0 || media.refs.length > 0 || files.length > 0))) &&
+    (!!draft.trim() || (mode === "text" && (attachments.items.length > 0 || media.refs.length > 0 || files.length > 0 || (!!driveDocs.length && !continuing)))) &&
     (mode === "audio" || attachments.ready) && !attachmentProblem && !awaitingMedia &&
     !detail.data?.archived &&
     (!selected || detail.isSuccess) &&
@@ -1442,7 +1480,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   }, [importId, imported.data]);
   function rememberComposer(notice: string) {
     setComposerUndo({
-      draft, mode, provider, targets, skills, files,
+      draft, mode, provider, targets, skills, files, focus, webRefs, driveDocs,
       references: media.refs,
       attachments: attachments.items,
       mediaOrder: selectedMedia.map(item => item.key),
@@ -1457,6 +1495,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     const previous = composerUndo;
     setDraft(previous.draft); setMode(previous.mode); setProvider(previous.provider); setTargets(previous.targets); setSkills(previous.skills);
     setFiles(previous.files);
+    setFocus(previous.focus); setWebRefs(previous.webRefs); setDriveDocs(previous.driveDocs);
     media.setRefs(previous.references); attachments.restoreDrafts(previous.attachments); setMediaOrder(previous.mediaOrder);
     if (previous.mode !== "text") media.restore(previous.mode, previous.mediaProvider, previous.mediaParameters, previous.mediaChoice);
     setComposerUndo(null); setComposerNotice(uiText("workbench:theOriginalInputHasBeenRestored")); focusComposer();
@@ -1973,7 +2012,10 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                     <div className="conversation-user-content">
                       {m.context.cut_selection && <small>{m.context.cut_selection.timeline} · {(m.context.cut_selection.start_ms / 1000).toFixed(2)}–{(m.context.cut_selection.end_ms / 1000).toFixed(2)}{uiText("workbench:secondVRevision", { revision: m.context.cut_selection.revision })}</small>}
                       <ConversationText content={m.content || ""} user prefix={
-                        <FileChips files={m.context.project_files} skills={m.context.selected_skills ?? m.context.applied_skills} open={item => setLibrary({ mode: "files", item })} />
+                        <><CloudChips documents={m.context.cloud_documents}
+                          select={busy || blocked || continuing || detail.data?.archived ? undefined : citeDocument}/>
+                        <SearchTurn focus={m.context.search_focus} titles={m.context.web_titles}/>
+                        <FileChips files={m.context.project_files} skills={m.context.selected_skills ?? m.context.applied_skills} open={item => setLibrary({ mode: "files", item })} /></>
                       } />
                     </div>
                   )}
@@ -2006,6 +2048,18 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                     number: item.number, name: item.name,
                     open: () => setLibrary({ mode: "files", item }),
                   }))}
+                  gallery={run?.web_sources?.length ? {
+                    sources: run.web_sources, previewBase: base + "/" + selected + "/messages/" + m.id + "/previews",
+                    select: busy || blocked || continuing || detail.data?.archived || m.status !== "completed" ? undefined : item => {
+                      if (webRefs.length >= 4 && !webRefs.some(ref => ref.source_id === item.id)) {
+                        setComposerNotice(uiText("workbench:search.limit")); return;
+                      }
+                      setMode("text");
+                      setWebRefs(refs => refs.some(ref => ref.source_id === item.id) ? refs :
+                        [...refs, {message_id: m.id, source_id: item.id, title: item.title}]);
+                      focusComposer();
+                    },
+                  } : undefined}
                   blocks={m.context.ui_blocks}
                   disabled={busy || blocked || !!detail.data?.archived}
                   onReply={text => {
@@ -2216,6 +2270,13 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
           {mode !== "audio" && !submission && <FileChips files={files} open={item => setLibrary({ mode: "files", item })}
             remove={item => setFiles(current => current.filter(file => file.kind !== item.kind || file.id !== item.id))}
             disabled={busy || !!detail.data?.archived} />}
+          {mode === "text" && !continuing && !submission &&
+            <><CloudChips documents={driveDocs} remove={id=>setDriveDocs(docs=>docs.filter(d=>d.id!==id))}/>
+            <SearchTurn focus={focus} titles={webRefs.map(item=>item.title)} remove={index=>{
+              if (index < 0) setFocus(null);
+              else setWebRefs(items=>items.filter((_,i)=>i!==index));
+              focusComposer();
+            }}/></>}
           {mode !== "audio" && !submission && <ComposerAttachmentTray projectId={projectId}
             pickedImageId={activeText && activeText.run_id === imageReply.current?.runId ? imageReply.current.ref.id : undefined}
             uploads={attachments} items={selectedMedia} setReferences={media.setRefs} disabled={busy || !!detail.data?.archived} frameRoles={mode === "video" && (!omni || preferFrames) ? (media.capabilities?.features || []).filter(feature => feature === "first_frame" || feature === "last_frame") : []} />}
@@ -2367,6 +2428,8 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             {mode !== "audio" && <div className="composer-quick-actions">
               <ConversationAddMenu disabled={busy || !!detail.data?.archived}
                 onFiles={addLocalFiles} onLibrary={() => setAttachmentPickerOpen(true)}
+                onCloud={mode === "text" && !continuing ? ()=>setDriveOpen(true) : undefined}
+                onSearch={mode === "text" && !continuing ? value => { setFocus(value); focusComposer(); } : undefined}
                 onProjectFiles={() => setLibrary({ mode: "files" })}
                 onCommands={activeText ? undefined : () => { commands.toggle(); setMoreOpen(false); }}
                 onMemory={mode === "text" ? () => setLibrary({ mode: "memory" }) : undefined}
@@ -2574,6 +2637,14 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
           const next = new URLSearchParams(params);
           next.set("account", "assistant");
           setParams(next, { replace: true, preventScrollReset: true });
+        }}/>}
+      {driveOpen && <CloudPicker project={projectId} close={()=>setDriveOpen(false)}
+        canRead={driveDocs.length < 4} canAttach={attachments.items.length + media.refs.length < itemLimit}
+        add={({document,attachment})=>{
+          if (document) citeDocument(document);
+          if (attachment) attachments.addSaved(attachment, media.refs.length);
+          setDriveOpen(false);
+          focusComposer();
         }}/>}
       <ConversationAttachmentPicker mode={mode} preferFrames={preferFrames} capabilities={mode === "text" ? undefined : media.capabilities} capabilitiesLoading={mode !== "text" && (providers.isPending || media.capabilitiesLoading)} capabilitiesError={mode === "text" ? null : media.capabilitiesError} onRetryCapabilities={media.retryCapabilities} projectId={projectId} open={attachmentPickerOpen} onClose={() => setAttachmentPickerOpen(false)} references={media.refs} uploads={attachments} pickReference={item => media.setRefs(current => current.some(value => value.id === item.id && value.source_type === item.source_type) ? current.filter(value => !(value.id === item.id && value.source_type === item.source_type)) : current.length + attachments.items.length < itemLimit ? [...current, item] : current)} />
       {contextOpen && (

@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
 import {
   ArrowUpRight,
+  Cloud,
   Camera,
   KeyRound,
   Check,
@@ -27,6 +28,7 @@ import { Modal } from "@/components/ui/modal";
 import { useConfirm } from "@/components/ui/confirm";
 import { GoogleAuthButton } from "@/components/GoogleAuthButton";
 import { googleAuthError, startGoogleAuth, type AuthProviders } from "@/lib/google-auth";
+import { CloudAccounts } from "./CloudDrives";
 import { AssistantPreferences } from "./AssistantPreferences";
 import "./account-settings.css";
 
@@ -41,7 +43,7 @@ export function AccountSettings(props: {
 }) {
   useI18n();
   if (
-    !["profile", "security", "preferences", "models", "assistant"].includes(
+    !["profile", "security", "preferences", "models", "assistant", "drives"].includes(
       props.panel || "",
     )
   )
@@ -170,6 +172,7 @@ function SettingsContent({
       icon: KeyRound,
     },
     { key: "assistant", label: uiText("workbench:settingsTitle"), icon: SlidersHorizontal },
+    { key: "drives", label: uiText("account:drive.title"), icon: Cloud },
     { key: "profile", label: uiText("account:profile"), icon: UserRound },
     { key: "security", label: uiText("account:security"), icon: LockKeyhole },
     {
@@ -225,6 +228,7 @@ function SettingsContent({
         </nav>
         <section className="account-settings-content">
           {panel === "assistant" && <AssistantPreferences />}
+          {panel === "drives" && <CloudAccounts />}
           {panel === "models" && (
             <Suspense fallback={<p role="status">{uiText("account:loadingModelServices")}</p>}>
               <PersonalModelServices />

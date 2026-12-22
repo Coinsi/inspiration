@@ -157,10 +157,17 @@ def _unavailable(name, policy, ctx, context):
     elif ctx is not None and any(not can(ctx.role, p) for p in policy.permissions):
         reason = display('tools.roleDenied')
     elif context is not None:
-        if name.startswith("web."):
+        if name == "cloud.read" and not context.input_context.get("cloud_documents"):
+            reason = render_labels(msg("drive.noDocument"))
+        elif name.startswith("web."):
             from app.core.config import settings
 
-            if not settings.web_research_enabled or not context.input_context.get("allow_web"):
+            if (
+                not settings.web_research_enabled or not context.input_context.get("allow_web")
+                or (context.input_context.get("web_references_only") and name not in {
+                    "web.view", "web.read", "web.find",
+                })
+            ):
                 reason = display("tools.webDisabled")
         elif name == "sandbox.run":
             from app.adapters.e2b_runner import configured

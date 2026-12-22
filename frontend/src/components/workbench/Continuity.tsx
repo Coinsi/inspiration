@@ -142,8 +142,12 @@ export function RunBar({ run, source, disabled, action, setAction, progress, exp
 }
 
 export function RunEvidence({run}:{run:ChatRun}) {
-  const sources=run.web_sources||[], goals=run.goals||[], pending=run.queued_goals||[], matches=run.matched_skills||[];
-  if (!sources.length && !matches.length && !pending.length && goals.length<2) return null;
+  const sources=[...(run.web_sources||[])].sort((a,b) =>
+    Number(!!b.cited)-Number(!!a.cited) || Number(!!b.read)-Number(!!a.read));
+  const goals=run.goals||[], pending=run.queued_goals||[], matches=run.matched_skills||[];
+  const documents = run.document_reads ?? [];
+  const cited = sources.filter(s => s.cited).length;
+  if (!documents.length && !sources.length && !matches.length && !pending.length && goals.length<2) return null;
   return <div className="continuity-proof">
     {goals.length>1 && <details>
       <summary><ListChecks size={14}/>{copy("goals")} · {goals.length}</summary>
@@ -154,19 +158,32 @@ export function RunEvidence({run}:{run:ChatRun}) {
       <ol>{pending.map((task,i)=><li key={i}>{task}</li>)}</ol></details>}
     {!!matches.length && <details><summary><Sparkles size={14}/>{copy("matched")} · {matches.length}</summary>
       <ul>{matches.map((s,i)=><li key={i}>{s.name} · v{s.revision}</li>)}</ul></details>}
+    {!!documents.length && <details>
+      <summary><BookOpenCheck size={14}/>{copy("documents", {count:documents.length})}</summary>
+      <ul>{documents.map(doc => <li key={doc.id}>{doc.name} · {doc.read_chars
+        ? copy("readChars", {
+            read:doc.read_chars.toLocaleString(formatLocale()),
+            length:doc.length.toLocaleString(formatLocale()),
+          })
+        : copy("unread")}</li>)}</ul>
+    </details>}
     {!!sources.length && <details>
-      <summary><Globe2 size={14}/>{copy("source",{count:sources.length})}</summary>
+      <summary><Globe2 size={14}/>{cited && cited < sources.length
+        ? copy("sourceStats",{count:sources.length,cited})
+        : copy("source",{count:sources.length})}</summary>
       <div className="continuity-links">
         {sources.map((s,index)=>{
           let host:string;
           try {const u=new URL(s.url); if(u.protocol!=="https:")return null; host=u.hostname;} catch {return null;}
           const at=s.retrieved_at && new Date(s.retrieved_at);
           const published=s.published && /^\d{4}-\d\d-\d\dT/.test(s.published) && new Date(s.published);
-          return <div className="continuity-source" key={s.url}>
+          return <div className="continuity-source" key={s.id || s.url}>
           <a href={s.url} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">
             {s.read?<BookOpenCheck size={16}/>:<Search size={16}/>}
             <span><b>{index+1}. {s.title || host}</b>
-              <small>{host} · {copy(s.read?"read":s.image_url?"visual":"snippet")}
+              <small>{host} · {copy(s.read?"read":s.viewed ? s.kind==="video"?"coverSeen":"seen"
+                :s.kind==="video"?"videoSource":s.image_url?"visual":"snippet")}
+                {s.cited && " · "+copy("cited")}
                 {s.published && " · "+(published && Number.isFinite(published.valueOf())
                   ? published.toLocaleDateString(formatLocale()) : s.published)}
                 {at && Number.isFinite(at.valueOf()) && " · "+copy("time",{time:at.toLocaleString(formatLocale())})}</small></span>
