@@ -35,20 +35,21 @@ import { ProjectTrashDialog } from "@/components/ProjectTrashDialog";
 import { useConfirm } from "@/components/ui/confirm";
 import { useDialogFocus } from "@/components/ui/useDialogFocus";
 import { ProjectDialog } from "@/components/ProjectDialog";
+import "./projects.css";
 
-function ProjectCover({ project, label }: { project: Project; label: string }) {
-  useI18n();
+const landscapes = ["harbor", "moonrise", "sunset", "mist", "indigo", "autumn"];
+
+function ProjectCover({ project, landscape }: { project: Project; landscape: string }) {
+  const { t } = useI18n();
   const [failed, setFailed] = useState(false);
   return (
-    <div className="project-card-cover project-jacket" data-tone={project.id.charCodeAt(project.id.length - 1) % 3}>
+    <div className="project-card-cover">
       {project.cover_blob_hash && !failed ? (
         <img className="project-cover-image" src={blobUrl(project.id, project.cover_blob_hash, "thumbnail")}
-          alt={label} loading="lazy" onError={() => setFailed(true)} />
+          alt={project.name + " · " + t("account:projectCover")} loading="lazy" decoding="async" onError={() => setFailed(true)} />
       ) : (
-        <div className="project-jacket-type">
-          <span className="project-jacket-code" title={project.code}>{project.code}</span>
-          <span className="project-jacket-initials" aria-hidden="true">{Array.from(project.name.trim()).slice(0, 2).join("")}</span>
-        </div>
+        <span className="project-cover-image" aria-hidden="true"
+          style={{ backgroundImage: "url(/images/project-covers/" + landscape + ".webp)" }} />
       )}
     </div>
   );
@@ -86,10 +87,12 @@ export default function Projects() {
   const { t: tr, lang } = useI18n();
   const toast = useToast();
   const [study, setStudy] = useState<{ film: Film; index?: number }>();
+  const gallery = useMemo(() => films(tr), [tr]);
+  const featured = gallery.find(f => f.id === "train");
   const sampleId = searchParams.get("study");
   const draftKey = searchParams.get("draft");
   const returning = useMemo(() => sampleId === "local" ? localStudy(draftKey, tr) :
-    films(tr).find(f => f.id === sampleId), [sampleId, draftKey, tr]);
+    gallery.find(f => f.id === sampleId), [gallery, sampleId, draftKey, tr]);
   const expired = useRef(false);
   useEffect(() => {
     if (sampleId !== "local" || returning || expired.current) return;
@@ -128,6 +131,11 @@ export default function Projects() {
   const newestFirst = useMemo(() => [...(projects ?? [])].sort(
     (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
   ), [projects]);
+  // Assign decorative covers in creation order so searching, sorting and adding a project
+  // never changes the illustrations already on screen.
+  const artwork = useMemo(() => new Map(newestFirst.map((p, i) => [
+    p.id, landscapes[(newestFirst.length - i - 1) % landscapes.length],
+  ])), [newestFirst]);
   const ordered = useMemo(() => sort === "name"
     ? [...newestFirst].sort((a, b) => a.name.localeCompare(b.name, lang))
     : newestFirst, [newestFirst, sort, lang]);
@@ -298,11 +306,11 @@ export default function Projects() {
             >
               <PanelLeft className="h-5 w-5" />
             </button>
-            <span className="grid h-8 w-8 place-items-center rounded-[10px] bg-elevated text-foreground lg:hidden">
+            <span className="grid h-8 w-8 shrink-0 place-items-center text-foreground lg:hidden">
               <Clapperboard className="h-[18px] w-[18px]" />
             </span>
-            <span className="truncate text-sm text-muted-foreground">
-              <span className="lg:hidden">Inspiration · </span>
+            <span className="hidden min-[370px]:inline lg:hidden text-sm font-semibold">Inspiration</span>
+            <span className="hidden lg:inline text-sm text-muted-foreground">
               {uiText("account:creativeStudio")}
               <span className="mx-3 text-faint">/</span>
               <span className="text-foreground">{uiText("account:home")}</span>
@@ -316,15 +324,39 @@ export default function Projects() {
             <Link className="text-sm text-muted-foreground hover:underline" to={intent ? `/for-agents/${intent.slug}${guideQuery}` : guideUrl}>← {connecting ? uiText("agents:backToConnectionGuide") : uiText("agents:backToCreativeMethods")}</Link>
             <h1 className="text-2xl font-medium">{cli ? uiText("agents:chooseAProjectForTheCli") : connecting ? uiText("agents:chooseAProjectForYourExternalAssistant") : uiText("agents:chooseAProjectToContinueValue", { value: methodName ? `「${methodName}」` : uiText("agents:creativeTask") })}</h1>
             <p className="text-sm text-muted-foreground">{cli ? cliLogin ? uiText("agents:afterChoosingAProjectConfirmThatThisDeviceMay") : uiText("agents:afterChoosingAProjectYouCanViewTheLocal") : connecting || intent?.mode === "external" ? uiText("agents:yourExternalAssistantConnectsOnlyToTheProjectYou") : uiText("agents:chooseTheMaterialsToWorkOnInTheNext")}{uiText("agents:youCanAlsoCreateAProject")}</p>
-          </header> : <StudioScenes suspended={!!currentFilm} openStudy={index => setStudy({ film: films(tr).find(f => f.id === "train")!, index })} />}
-          <section id="project-list" className="space-y-6 scroll-mt-6">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <h2 className="flex items-baseline gap-2 text-xl font-semibold tracking-tight">
+          </header> : featured && me && <StudioScenes film={featured} userId={me.user.id}
+            suspended={!!currentFilm || open || trashOpen || !!coverProject || drawerOpen || !!deleting || !!term}
+            openStudy={index => setStudy({ film: featured, index })} />}
+          <section id="project-list" aria-labelledby="projects-heading">
+            <div className="home-project-toolbar">
+              <h2 id="projects-heading">
                 {tr("proj.title")}
-                {!isError && projects && <span className="text-sm font-normal tabular-nums text-muted-foreground">{projects.length}</span>}
+                {!isError && projects && <span>{projects.length}</span>}
               </h2>
-              <Button onClick={() => setOpen(true)} aria-expanded={open}>
-                <Plus className="h-4 w-4 mr-1" /> {tr("proj.new")}
+              <SearchField
+                id="project-search"
+                label={uiText("account:searchProjects")}
+                value={search}
+                onValueChange={setSearch}
+                placeholder={tr("account:projectSearchHint")}
+                title={tr("account:searchNameOrCode")}
+                className="home-project-search"
+              />
+              <StudioSelect
+                aria-label={uiText("account:sortProjects")}
+                value={sort}
+                onValueChange={setSort}
+                className="home-project-sort"
+              >
+                <option value="newest">{uiText("account:newestCreated")}</option>
+                <option value="name">{uiText("account:byName")}</option>
+              </StudioSelect>
+              <Button className="home-project-trash" variant="ghost" title={tr("trash.title")}
+                aria-label={tr("trash.title")} onClick={() => setTrashOpen(true)}>
+                <Trash2 size={15} aria-hidden /><span>{tr("trash.title")}</span>
+              </Button>
+              <Button className="home-project-create" onClick={() => setOpen(true)} aria-expanded={open}>
+                <Plus size={16} aria-hidden />{tr("proj.new")}
               </Button>
             </div>
 
@@ -348,34 +380,6 @@ export default function Projects() {
               />
             )}
 
-            <div className="home-project-toolbar flex flex-wrap items-center gap-2 border-b pb-4">
-              <SearchField
-                id="project-search"
-                label={uiText("account:searchProjects")}
-                value={search}
-                onValueChange={setSearch}
-                placeholder={
-                  uiText("account:searchNameOrCode")
-                }
-                className="home-project-search w-full sm:w-64"
-              />
-              <StudioSelect
-                aria-label={uiText("account:sortProjects")}
-                value={sort}
-                onValueChange={(selectedValue) => setSort(selectedValue)}
-                className="home-project-sort rounded-lg border bg-card px-3 py-2 text-xs"
-              >
-                <option value="newest">
-                  {uiText("account:newestCreated")}
-                </option>
-                <option value="name">{uiText("account:byName")}</option>
-              </StudioSelect>
-              <Button className="home-project-trash ml-auto" variant="ghost" title={uiText("trash.title")} onClick={() => setTrashOpen(true)}>
-                <Trash2 size={15} />
-                <span>{uiText("trash.title")}</span>
-              </Button>
-            </div>
-
             {isError ? (
               <div role="alert" className="studio-empty">
                 <p>
@@ -387,32 +391,19 @@ export default function Projects() {
                 </Button>
               </div>
             ) : isLoading ? (
-              <div className="workspace-loading-grid" aria-label={tr("common.loading")} aria-busy="true">{[0, 1, 2].map(i => <div key={i} />)}</div>
+              <div className="project-grid" aria-label={tr("common.loading")} aria-busy="true">
+                {[0, 1, 2].map(i => <div className="project-card-cover" key={i} />)}
+              </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="project-grid" data-dense={(projects?.length ?? 0) > 3 || undefined}>
                 {visible.map((p) => (
-                  <article
-                    key={p.id}
-                    className="project-card group relative"
-                    data-project-id={p.id}
-                  >
-                    <div className="flex h-full flex-col">
-                      <ProjectCover key={p.cover_blob_hash || "jacket"} project={p} label={`${p.name} · ${uiText("account:projectCover")}`} />
-                      <div className="flex flex-1 flex-col gap-2 p-5">
-                        <h2 className="line-clamp-2 break-words text-lg font-semibold [font-family:var(--font-editorial)]">
-                          <Link className="project-card-link" title={p.name} to={projectUrl(p.id)}>{p.name}</Link>
-                        </h2>
-                        {p.description && <p className="line-clamp-2 text-sm leading-5 text-muted-foreground">{p.description}</p>}
-                        <div className="mt-auto flex items-center justify-between gap-2 pt-3 text-xs text-muted-foreground">
-                          <span className="font-medium text-foreground">{uiText("account:openProject")}</span>
-                          <span>
-                            {new Date(p.created_at).toLocaleDateString(
-                              formatLocale(),
-                            )}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
+                  <article key={p.id} className="project-card" data-project-id={p.id}>
+                    <ProjectCover key={p.cover_blob_hash || "landscape"} project={p} landscape={artwork.get(p.id)!} />
+                    <h3>
+                      <Link className="project-card-link" title={p.name + " · " + p.code} to={projectUrl(p.id)}>
+                        {p.name}
+                      </Link>
+                    </h3>
                     {editable.has(p.id) && (
                       <div className="project-card-actions">
                         <ActionMenu label={uiText("account:moreActionsForName", { name: p.name })}>
@@ -426,6 +417,12 @@ export default function Projects() {
                         </ActionMenu>
                       </div>
                     )}
+                    <p className="project-card-info">
+                      <time dateTime={p.created_at}>
+                        {tr("account:projectCreatedOn", { date: new Date(p.created_at).toLocaleDateString(formatLocale()) })}
+                      </time>
+                      {p.description && <span title={p.description}>{p.description}</span>}
+                    </p>
                   </article>
                 ))}
                 {visible.length === 0 && (

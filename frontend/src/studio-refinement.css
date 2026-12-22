@@ -67,9 +67,6 @@
   .workspace-header button[aria-haspopup="menu"] { min-height: 44px; }
   .studio-shell .app-main { overscroll-behavior-y: contain; padding-bottom: env(safe-area-inset-bottom); }
   .studio-shell-content, .home-main { border-radius: 0; }
-  .home-project-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; }
-  .home-project-search { min-width: 0; }
-  .home-project-trash { min-width: 44px; padding-inline: 10px; }
 
   .studio-shell .studio-sidebar {
     background: hsl(var(--surface));
@@ -88,20 +85,6 @@
   .creative-mode, .creative-suggestions button { min-height: 44px; }
   .creative-project { max-width: none; min-width: 0; flex-basis: 100%; order: 1; }
   .creative-project .studio-select-trigger { max-width: none; }
-}
-@media (max-width: 639px) {
-  .home-project-toolbar {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 8px;
-  }
-  .home-project-search {
-    grid-column: 1 / -1;
-    width: 100%;
-  }
-  .home-project-sort {
-    width: 100%;
-  }
 }
 @media (max-width: 639px) {
   .workspace-header {
