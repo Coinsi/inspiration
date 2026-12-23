@@ -141,7 +141,10 @@ def missing_proof(state, verified, action=None):
         return "harness.quoteOnly"
     if needed["project"] > state.get("total_saved", len(state.get("saved_resources", []))):
         return "harness.projectProof"
-    if needed["source"] > len({s["url"] for s in state.get("web_sources", [])}):
+    # Versioned search goals count distinct media and read pages, including
+    # different images hosted by one page. The legacy check counts page URLs.
+    if (not state.get("search_targets")
+            and needed["source"] > len({s["url"] for s in state.get("web_sources", [])})):
         return "harness.sourceProof"
     if action is not None and needed["text"] and _text_count(action) < needed["text"]:
         return "harness.textProof"

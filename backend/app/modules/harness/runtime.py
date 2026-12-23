@@ -38,6 +38,7 @@ from app.modules.harness import (
     research,
     sandbox_execution,
     schemas,
+    search_contract,
     service,
     skill_routing,
     validation_stage,
@@ -279,33 +280,33 @@ def prepare(db, ticket, *, reserve_text=False):
             raise Conflict(msg("harness.theSelectedStepDoesNotBelongToThisTask"))
         dependencies = [found[key] for key in ids]
     context = tool_context(run, ticket, task)
-    names = task.state.get("loaded_tools", task.specification.get("tools", []))
-    if (not names and not research.choosing_source(run, task)
-            and research.focused(run, task) and not task.state.get("steps")
-            and "read" in run.policy["effects"]):
-        # Same permission/contract checks as discovery. These two read-only
-        # schemas save a model round trip, without executing a guessed query.
-        from app.modules.harness.plan_contracts import CONTRACT_VERSION, snapshot
-
-        names = [
-            tool.name for tool, reason in capabilities.tool_index(
-                ctx=ctx, context=context, names=research.READ_TOOLS, read_only=True,
-                allowed=task.specification.get("allowed_tools"),
-            ) if reason is None
-        ]
-        if names:
-            frozen = copy.deepcopy(
-                task.state.get("contract") or task.specification.get("contract", {})
-            )
-            frozen["contract_version"] = CONTRACT_VERSION
-            contracts = frozen.setdefault("tool_contracts", {})
-            for name in names:
-                contracts.setdefault(name, snapshot(capabilities.get_capability(name)))
-            task.state = {**task.state, "loaded_tools": names, "contract": frozen}
     from app.modules.harness.prompt_budget import MAX_TOOLS
     from app.modules.harness.prompt_budget import bounded as bound_request
 
     directory = discovery.index(ctx, context, run, task)
+    names = task.state.get("loaded_tools", task.specification.get("tools", []))
+    # Reuse the authorized menu. Loading a read schema neither runs the tool
+    # nor replaces an explicit selection, a pinned version or a user's scope.
+    suggested = []
+    if "read" in run.policy["effects"] and not research.reviewing(task):
+        if (not names and not research.choosing_source(run, task)
+                and research.focused(run, task) and not task.state.get("steps")):
+            suggested.extend(n for n in directory if n in research.READ_TOOLS)
+        suggested.extend(search_contract.pending_tools(run, task))
+    extra = [
+        name for name in suggested if name not in names and name in directory
+        and directory[name][1] is None and capabilities.policy_for(name).effect == "read"
+    ][:max(0, MAX_TOOLS - len(names))]
+    if extra:
+        from app.modules.harness.plan_contracts import CONTRACT_VERSION, snapshot
+
+        names = [*names, *extra]
+        frozen = copy.deepcopy(task.state.get("contract") or task.specification.get("contract", {}))
+        frozen["contract_version"] = CONTRACT_VERSION
+        contracts = frozen.setdefault("tool_contracts", {})
+        for name in extra:
+            contracts.setdefault(name, snapshot(capabilities.get_capability(name)))
+        task.state = {**task.state, "loaded_tools": names, "contract": frozen}
     skills, skill_trace = skill_routing.resolve(context, directory, task.state, task.goal)
     route_changed = bool(skill_trace and skill_trace != task.state.get("skill_routing"))
     if route_changed:
@@ -373,6 +374,8 @@ def prepare(db, ticket, *, reserve_text=False):
         and not research.reviewing(task)
     ):
         packet["allow_web"] = True
+        if search_contract.enabled(run, task):
+            packet["public_search"] = search_contract.progress(run, task)
         if task.key == "coordinator" and run.context.get("search_focus"):
             packet["search_focus"] = run.context["search_focus"]
         if run.context.get("web_references"):
@@ -383,11 +386,18 @@ def prepare(db, ticket, *, reserve_text=False):
             packet["web_references_only"] = context.input_context.get("web_references_only", False)
         if task.state.get("web_sources"):
             packet["web_evidence"] = [
-                {k: item[k] for k in ("id", "kind", "read", "viewed") if k in item}
+                {k: item[k] for k in ("id", "kind", "read", "viewed", "searched") if k in item}
                 | {"title": item.get("title", "")[:64]}
                 | ({"url": item["url"]} if item.get("read") else {})
                 for item in task.state["web_sources"]
             ]
+    elif research.reviewing(task) and task.state.get("search_targets"):
+        # The read-only book reviewer may preserve validated citations but
+        # cannot use those sources to start a new external request.
+        packet["public_citations"] = [
+            {k: item[k] for k in ("id", "kind", "title", "url") if k in item}
+            for item in task.state.get("web_sources", []) if item.get("cited")
+        ]
     if run.context.get("side_for"):
         packet["main_task"] = run.context["main_snapshot"]
         packet["can_route"] = run.context.get("can_route", False)
@@ -622,6 +632,8 @@ def prepare(db, ticket, *, reserve_text=False):
         "stream_reply": bool(
             run.conversation_id and not task.parent_id and not generation_packet
             and not packet.get("research") and not packet.get("repair_finish")
+            and not packet.get("public_search", {}).get("missing")
+            and not packet.get("public_search", {}).get("minimum")
             and packet.get("turn_intent") not in turn_intent.MEDIA
             and task.specification.get("expected_output") != "artifact"
         ),
@@ -692,6 +704,8 @@ def _request_plan(
     db, ticket, locked, ctx, state, plan, *, compiled_quotes=None, shot_seconds=None
 ):
     run, task, _ = locked
+    if gaps := search_contract.missing(state, search_contract.focus_for(run, task)):
+        raise DecisionCorrection(search_contract.correction(gaps), {"goals": state.get("goals")})
     state["pending_plan"] = plan.model_dump(mode="json")
     if run.conversation_id:
         from app.modules.harness.plan_contracts import proposal_estimate
@@ -772,9 +786,22 @@ def apply_action(db, ticket, action):
             db, ticket, locked=locked, result={"action": action.model_dump(mode="json")}
         )
         return
+    state = copy.deepcopy(locked.task.state)
+    try:
+        _apply_locked_action(db, ticket, locked, action, state)
+    except DecisionCorrection as error:
+        # Even an invalid discovery/argument after a valid declaration cannot
+        # shed that turn's source minimum. Never retain grants or tool results.
+        if state.get("search_targets"):
+            error.detail["search_targets"] = state["search_targets"]
+            if state.get("turn_intent") in ("answer", "draft"):
+                error.detail["search_intent"] = state["turn_intent"]
+        raise
+
+
+def _apply_locked_action(db, ticket, locked, action, state):
     run, task, attempt = locked
     ctx = service.execution_context(db, run)
-    state = copy.deepcopy(task.state)
     from app.modules.harness import checkpoint, guidance, memory, web_tools
 
     web_tools.observe_previews(state, attempt.operation)
@@ -875,8 +902,28 @@ def apply_action(db, ticket, action):
         state.pop(key, None)
     from app.modules.harness import generation_context, media_quote, turn_intent
 
+    search_notice = None
     if not impact and not research.reviewing(task):
-        if problem := turn_intent.observe(run, task, state, action):
+        if problem := search_contract.observe(run, task, state, action):
+            raise DecisionCorrection(msg(problem), {"goals": state.get("goals")})
+        problem = turn_intent.observe(run, task, state, action)
+        focus = search_contract.focus_for(run, task)
+        if state.get("search_targets") and search_contract.starts_work(action, COMPILED_PLANS):
+            if gaps := search_contract.missing(state, focus):
+                raise DecisionCorrection(search_contract.correction(gaps), {
+                    "goals": state.get("goals"),
+                    "requested_medium": state.get("turn_intent"),
+                })
+            if (turn_intent.deciding(run, task)
+                    and state.get("turn_intent") not in {*turn_intent.MEDIA, "project"}):
+                problem = "web.searchOnly"
+        if isinstance(action, schemas.FinishAction) and turn_intent.deciding(run, task):
+            if stop := search_contract.stop_action(state, focus, action, run=run):
+                action = stop
+                if isinstance(stop, schemas.FinishAction):
+                    search_notice = stop
+                problem = None
+        if problem:
             # A premature finish cannot erase the chosen medium on the next
             # decision. The type is not a generation grant or an approved plan.
             keep = (
@@ -964,7 +1011,7 @@ def apply_action(db, ticket, action):
             action = preflight
         fingerprint = hashlib.sha256(
             json.dumps(action.model_dump(
-                mode="json", exclude={"message", "intent"}
+                mode="json", exclude={"message", "intent", "search"}
             ), sort_keys=True).encode()
         ).hexdigest()
         if sum(s.get("fingerprint") == fingerprint for s in state.get("steps", [])[-3:]) >= 3:
@@ -1148,7 +1195,7 @@ def apply_action(db, ticket, action):
             elif action.tool.startswith("web."):
                 from app.modules.harness import web_tools
 
-                context.input_context["online"] = web_tools.inputs(run, task)
+                context.input_context["online"] = web_tools.inputs(run, task, state=state)
             elif action.tool == media_plan.TOOL and state.get("outline"):
                 from app.modules.harness import video_timing
 
@@ -1481,13 +1528,35 @@ def apply_action(db, ticket, action):
             raise DecisionCorrection(msg("harness.quoteOnly"))
         if kernel.pending_lookup(state):
             raise DecisionCorrection(msg("harness.lookupReceiptRequired"))
-        checked = research.check_finish(db, ctx, run, task, state, action)
+        if (not search_notice and state.get("search_targets") and not research.reviewing(task)
+                and (state.get("research")
+                     or run.context.get("reading_thread", {}).get("origin") == "current")):
+            # A later book review cannot return to public search. Resolve missing
+            # evidence while discovery is still available to the coordinator.
+            focus = search_contract.focus_for(run, task)
+            if problem := web_tools.check_answer(state, action.message, focus):
+                raise DecisionCorrection(search_contract.feedback(state, focus, problem), {
+                    "goals": state.get("goals"),
+                })
+        checked = search_notice or research.check_finish(db, ctx, run, task, state, action)
         if checked is None:
             # Keep the first draft private. The persisted state schedules a
             # further search or review under the existing budget and lease.
             attempt.operation = {**attempt.operation, "phase": "reading_check"}
             service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)
             return
+        if (
+            checked is not action and not search_notice and state.get("search_targets")
+            and state.get("reading_view", {}).get("status") == "insufficient"
+            and not search_contract.depends_on_search(state)
+            and not search_contract.missing(state, search_contract.focus_for(run, task), cited=True)
+        ):
+            # The reader replaced an unsupported draft with a server notice.
+            # Keep the already validated cards in the source gallery. Never
+            # require that fixed notice to repeat the model's Markdown or hints.
+            search_notice = checked = schemas.FinishAction(
+                kind="finish", message=str(msg("web.partialProject")), basis="insufficient",
+            )
         action = checked
         expected = task.specification.get("expected_output", "reply")
         from app.modules.harness import saved_resources
@@ -1541,9 +1610,10 @@ def apply_action(db, ticket, action):
             }
             service.finish_attempt(db, ticket, locked=locked, status="validating_job", state=state)
             return
-        problem = turn_intent.missing_proof(state, verified, action)
-        focus = run.context.get("search_focus") if task.key == "coordinator" else None
-        if expected == "reply" and not problem:
+        focus = search_contract.focus_for(run, task)
+        # Only a server-authored shortfall notice may replace the model draft.
+        problem = None if search_notice else turn_intent.missing_proof(state, verified, action)
+        if expected == "reply" and not problem and not search_notice:
             problem = web_tools.check_answer(state, action.message, focus)
         if (
             not problem and expected == "reply" and task.key == "coordinator"
@@ -1560,7 +1630,7 @@ def apply_action(db, ticket, action):
                 and not turn_intent.required(state, {"project", "quote"})
             ) else None
             if not notice:
-                raise DecisionCorrection(msg(problem), {
+                raise DecisionCorrection(search_contract.feedback(state, focus, problem), {
                     "goals": state.get("goals"),
                     "required_proof": state.get("turn_intent"),
                     **({"search_focus": focus} if focus else {}),
@@ -1719,7 +1789,10 @@ def _execute_attempt(ticket, sessions=None):
 
             deciding = True
             stream = prepared.get("stream_reply") and not kernel.pending_lookup(prepared["packet"])
-            preview = writer(sessions, ticket, min_interval=0.4) if stream else None
+            preview = writer(
+                sessions, ticket, min_interval=0.4,
+                require_search=prepared["packet"].get("public_search", {}).get("decide", False),
+            ) if stream else None
             # Leave room to commit the decision or schedule recovery before
             # the activity's heartbeat and execution budget expire.
             with progress(preview, min_interval=0.06, deadline=deadline - 30):
@@ -1823,6 +1896,10 @@ def _execute_attempt(ticket, sessions=None):
                         "project", "quote",
                     }:
                         state.setdefault("turn_intent", exc.detail["required_proof"])
+                    if isinstance(exc, DecisionCorrection) and exc.detail.get("search_targets"):
+                        state["search_targets"] = exc.detail["search_targets"]
+                        if exc.detail.get("search_intent"):
+                            state.setdefault("turn_intent", exc.detail["search_intent"])
                     if isinstance(exc, DecisionCorrection) and exc.detail.get("goals"):
                         # The rejected action was rolled back. Keep its accepted
                         # deliverables across retries, but never its permissions.

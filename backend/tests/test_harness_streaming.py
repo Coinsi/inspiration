@@ -117,6 +117,26 @@ def test_preview_only_exposes_top_level_reply_not_tool_arguments():
     assert preview('{"kind":"finish","message":"a\\u4f60') == "a你"
 
 
+@pytest.mark.parametrize("fields", [
+    '"kind":"finish","search":{}',
+    '"kind":"finish","intent":"answer","search":{}',
+    '"search":{ },"kind":"finish","intent":"draft"',
+    '"kind":"finish","search":{},"intent":"answer"',
+    '"intent":"draft","search":{},"kind":"finish"',
+])
+def test_ordinary_reply_streams_with_explicit_no_search(fields):
+    raw = "{" + fields + ',"message":"继续写'
+    assert preview(raw, require_search=True) == "继续写"
+    assert preview(raw) == "继续写"
+    assert not preview(raw + '"}', require_search=True)
+
+
+def test_stream_withholds_missing_or_nonempty_search_decisions():
+    assert not preview('{"kind":"finish","message":"没有声明', require_search=True)
+    for decision in ('{"video":1}', '{"web":2}', 'null'):
+        assert not preview('{"kind":"finish","search":' + decision + ',"message":"尚未查证')
+
+
 def test_request_budget_preserves_decisions_and_never_mutates_original():
     packet = {
         "context": {"facts": {"user_decision": ["keep this"]}, "history": ["x" * 100000]},

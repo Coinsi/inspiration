@@ -225,6 +225,10 @@ class Goal(Strict):
     count: int = Field(default=1, ge=1, le=256, strict=True)
 
 
+SearchKind = Literal["web", "image", "video"]
+SearchCount = Annotated[int, Field(ge=1, le=24, strict=True)]
+
+
 class TurnAction(Strict):
     # The coordinator describes the deliverable of this turn alongside its
     # ordinary next action. Old clients, saved actions and child jobs omit it.
@@ -232,6 +236,18 @@ class TurnAction(Strict):
         default=None, exclude_if=lambda value: value is None
     )
     goals: list[Goal] = Field(default_factory=list, max_length=12, exclude_if=lambda v: not v)
+    # Omission is distinct from explicitly deciding that public search is unnecessary.
+    # The field never enters a tool's arguments, a permission or an old fingerprint.
+    search: dict[SearchKind, SearchCount] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
+
+    @field_validator("search")
+    @classmethod
+    def bounded_search(cls, value):
+        if value and sum(value.values()) > 24:
+            raise ValueError("At most 24 distinct public sources per turn")
+        return value
 
 
 class ToolAction(TurnAction):

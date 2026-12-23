@@ -13,14 +13,20 @@ log = logging.getLogger(__name__)
 
 _KIND = r'"kind"\s*:\s*"finish"\s*,\s*'
 _INTENT = r'"intent"\s*:\s*"(?:answer|draft)"\s*,\s*'
-PREFIX = re.compile(
-    rf'^\s*\{{\s*(?:{_KIND}(?:{_INTENT})?|{_INTENT}{_KIND})'
-    r'"message"\s*:\s*"((?:[^"\\]|\\.)*)'
+_NONE = r'"search"\s*:\s*\{\s*\}\s*,\s*'
+_PREFIX = rf'(?:{_KIND}(?:{_INTENT})?|{_INTENT}{_KIND})'
+_MESSAGE = r'"message"\s*:\s*"((?:[^"\\]|\\.)*)'
+PREFIX = re.compile(rf'^\s*\{{\s*{_PREFIX}' + _MESSAGE)
+# Allow only the exact no-search decision, in any position before the text.
+# Never stream the model's speculative answer before a public search.
+NO_SEARCH = re.compile(
+    rf'^\s*\{{\s*(?:{_NONE}{_PREFIX}|{_PREFIX}{_NONE}'
+    rf'|{_KIND}{_NONE}{_INTENT}|{_INTENT}{_NONE}{_KIND})' + _MESSAGE
 )
 
 
-def preview(raw):
-    match = PREFIX.match(raw)
+def preview(raw, *, require_search=False):
+    match = NO_SEARCH.match(raw) or (not require_search and PREFIX.match(raw))
     if not match or (match.end() < len(raw) and raw[match.end()] == '"'):
         # A closed JSON string is the complete proposal. Only the committed
         # finish may display it, after result checks and the final state change.
@@ -123,7 +129,7 @@ def _statement():
     )
 
 
-def writer(sessions, ticket, *, min_interval=0):
+def writer(sessions, ticket, *, min_interval=0, require_search=False):
     bound = {
         "live_run_id": uuid.UUID(ticket["run_id"]),
         "live_task_id": uuid.UUID(ticket["task_id"]),
@@ -139,7 +145,7 @@ def writer(sessions, ticket, *, min_interval=0):
         now = time.monotonic()
         if len(raw) > 96000 or last_at is not None and now - last_at < min_interval:
             return
-        text = preview(raw)
+        text = preview(raw, require_search=require_search)
         if not text or text == last or "\0" in text:
             return
         if first_at is None:

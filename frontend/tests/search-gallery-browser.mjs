@@ -41,6 +41,10 @@ try {
     if(path === '/works') return ok([]);
     if(path === '/workbench/references' || path === '/attachments') return ok({items:[],has_more:false});
     if(path === '/conversations') return ok([conversation]);
+    if(path === '/production/runs/run') return ok({
+      id:'run', goal:conversation.messages[0].content, engine:'mock', status:'running',
+      revision:7, event_sequence:1, policy:{budget_points:0}, tasks:[],
+    });
     if(path === '/conversations/chat/messages' && route.request().method()==='POST'){
       sends.push(route.request().postDataJSON());
       return ok(conversation);
@@ -124,6 +128,29 @@ try {
   await group.locator('a.search-picture').waitFor();
   assert.equal(await group.locator('iframe').count(),0);
   assert.equal(await group.locator('a.search-picture').getAttribute('href'),sources[2].url);
+  const result = conversation.messages[1];
+  result.content = '没有找到可核实的视频。';
+  result.context.production.web_sources = [{...sources[0], cited:false, searched:true}];
+  result.context.production.web_progress = { video:{target:1,found:0} };
+  await page.reload();
+  await page.getByText(result.content).first().waitFor();
+  assert.equal(await page.locator('.search-gallery').count(),0);
+  result.status = 'running';
+  result.content = '';
+  result.progress = [{id:'coordinator', role:'coordinator', status:'running'}];
+  result.context.production.status = 'running';
+  result.context.production.activity = {count:2, recent:[
+    {id:'r1',tool:'web.search',outcome:'succeeded',started_at:now},
+    {id:'r2',tool:'web.image_search',outcome:'succeeded',started_at:now},
+  ]};
+  result.context.production.web_progress = {web:{target:1,found:3},image:{target:2,found:1},video:{target:1,found:0}};
+  await page.reload();
+  const proof = page.locator('.continuity-proof summary').filter({hasText:'视频 0/1'});
+  await proof.waitFor();
+  assert.match(await proof.innerText(), /已读网页 1\/1 · 图片 1\/2 · 视频 0\/1/);
+  assert.ok(await proof.evaluate(el=>el.scrollWidth <= el.parentElement.clientWidth + 1));
+  assert.equal(await page.getByText('已提交，等待开始').count(),0);
+  await page.screenshot({path:resolve(out,'mobile-progress.png')});
   assert.deepEqual(errors,[]);
   console.log('PASS: search galleries, responsive layout, verified previews, opt-in playback, citation reuse and one-turn search');
 } finally { await close(); }

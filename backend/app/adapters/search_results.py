@@ -55,6 +55,9 @@ def collect(queries, kind, limit):
             continue
         providers.append(provider)
         for rank, raw in enumerate(results):
+            # Never relabel a typed result from another vertical as evidence.
+            if raw.get("kind", kind) != kind or (kind == "image" and not raw.get("image_url")):
+                continue
             item = dict(raw, kind=kind)
             item.setdefault("id", public_web.source_id(item["url"], kind, item.get("image_url")))
             key = public_web.canonical(item.get("image_url") or item["url"])

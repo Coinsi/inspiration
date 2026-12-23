@@ -307,16 +307,21 @@ def review_tools(task):
 
 
 def choosing_source(run, task):
-    # An inferred mention of a screenplay is not a request to read this project's
-    # copy. Give the planner the full directory before narrowing to a local reader.
+    # A historical book or inferred mention must not narrow discovery before
+    # the model can choose public, personal, or project sources for this turn.
+    from app.modules.harness import search_contract
+
     thread = thread_for(run, task)
-    return bool(
-        run.context.get("drive_access") and thread and thread["origin"] != "current"
-        and not task.state.get("research") and (
-            not task.state.get("steps")
-            or any(t.startswith("cloud.") for t in task.state.get("loaded_tools", []))
-        )
-    )
+    if not thread or thread["origin"] == "current" or task.state.get("research"):
+        return False
+    if search_contract.enabled(run, task) and (
+        "search_targets" not in task.state or task.state["search_targets"]
+    ):
+        return True
+    return bool(run.context.get("drive_access") and (
+        not task.state.get("steps")
+        or any(t.startswith("cloud.") for t in task.state.get("loaded_tools", []))
+    ))
 
 
 def focused(run, task):
@@ -810,6 +815,12 @@ def check_finish(db, ctx, run, task, state, action):
     thread = thread_for(run, task) or {}
     work = state.get("research", {})
     lookup_gap = _needs_evidence(state)
+    if (state.get("search_targets") and not work and not lookup_gap
+            and thread.get("origin") in {"history", "project"}):
+        # A public search can close a stale reading suggestion. An explicitly
+        # attached book or actual project reads still need local verification.
+        _publish(run, task, state, "closed")
+        return action
     # A mode describes how to read a source, not whether the user still
     # means that source. Only a historical hint can be dismissed this way.
     if (

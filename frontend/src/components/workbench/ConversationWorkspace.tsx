@@ -2051,7 +2051,8 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                     open: () => setLibrary({ mode: "files", item }),
                   }))}
                   gallery={run?.web_sources?.length ? {
-                    sources: run.web_sources, previewBase: base + "/" + selected + "/messages/" + m.id + "/previews",
+                    sources: run.web_sources, progress: run.web_progress,
+                    previewBase: base + "/" + selected + "/messages/" + m.id + "/previews",
                     select: busy || blocked || continuing || detail.data?.archived || m.status !== "completed" ? undefined : item => {
                       if (webRefs.length >= 4 && !webRefs.some(ref => ref.source_id === item.id)) {
                         setComposerNotice(uiText("workbench:search.limit")); return;

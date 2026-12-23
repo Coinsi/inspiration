@@ -1,4 +1,5 @@
 export type SearchFocus = "web" | "image" | "video";
+export type SearchProgress = Partial<Record<SearchFocus, { target: number; found: number }>>;
 export type WebSource = {
   id?: string;
   url: string;
@@ -12,6 +13,7 @@ export type WebSource = {
   retrieved_at?: string;
   read?: boolean;
   viewed?: boolean;
+  searched?: boolean;
   cited?: boolean;
 };
 
@@ -25,10 +27,11 @@ export function safeSource(value: string) {
   } catch { /* A stale or invalid source stays text-only. */ }
 }
 
-export function visualSources(sources: WebSource[]) {
+export function visualSources(sources: WebSource[], progress?: SearchProgress) {
   return sources.filter((item): item is SearchResult =>
     (item.kind === "video" || item.kind === "image") && /^w[a-f0-9]{10}$/.test(item.id || "") &&
-    !!safeSource(item.url));
+    !!safeSource(item.url) &&
+    (!progress || !!item.cited || (!!progress[item.kind]?.found && !!item.searched)));
 }
 
 // Player URLs come only from known watch-page IDs. Never trust provider HTML,

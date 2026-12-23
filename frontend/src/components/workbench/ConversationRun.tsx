@@ -108,6 +108,7 @@ export type ChatRun = Partial<AgentOptions> & {
   library_draft?: { kind: "prompt" | "fragment" | "skill"; title: string; description: string };
   document_reads?: { id: string; name: string; length: number; read_chars: number }[];
   web_sources?: import("./search-media").WebSource[];
+  web_progress?: import("./search-media").SearchProgress;
   matched_skills?: {id:string; revision:number; name:string}[];
   queued_goals?: string[];
   goals?: { outcome: string; proof: string; count: number; deferred: boolean }[];

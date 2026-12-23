@@ -151,7 +151,14 @@ export function RunEvidence({run, cite}:{run:ChatRun; cite?:(document:CloudDocum
   const files = run.connected_sources || [];
   const media = files.filter(file=>file.kind!=="text");
   const cited = sources.filter(s => s.cited).length;
-  if (!media.length && !documents.length && !sources.length && !matches.length && !pending.length && goals.length<2) return null;
+  const searching = run.web_progress && ["running", "queued"].includes(run.status)
+    ? (["web", "image", "video"] as const).flatMap(kind => {
+      const item = run.web_progress?.[kind];
+      if (!item) return [];
+      const { target, found } = item;
+      return [copy("search." + kind, { count: Math.min(found, target), target })];
+    }).join(" · ") : "";
+  if (!searching && !media.length && !documents.length && !sources.length && !matches.length && !pending.length && goals.length<2) return null;
   return <div className="continuity-proof">
     {goals.length>1 && <details>
       <summary><ListChecks size={14}/>{copy("goals")} · {goals.length}</summary>
@@ -189,10 +196,13 @@ export function RunEvidence({run, cite}:{run:ChatRun; cite?:(document:CloudDocum
       <summary><BookOpenCheck size={14}/>{message("account:drive.imported",{count:media.length})}</summary>
       <ul>{media.map(file=><li key={file.id}>{message(driveNames[file.provider])} · {file.name}</li>)}</ul>
     </details>}
+    {searching && !sources.length && <div role="status" className="flex items-center gap-1.5 py-1">
+      <Globe2 size={14}/>{searching}
+    </div>}
     {!!sources.length && <details>
-      <summary><Globe2 size={14}/>{cited && cited < sources.length
+      <summary><Globe2 size={14}/>{searching || (cited && cited < sources.length
         ? copy("sourceStats",{count:sources.length,cited})
-        : copy("source",{count:sources.length})}</summary>
+        : copy("source",{count:sources.length}))}</summary>
       <div className="continuity-links">
         {sources.map((s,index)=>{
           let host:string;

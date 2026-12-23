@@ -403,7 +403,7 @@ def create_run(db, ctx, data):
             run.context = {**run.context, "quote_only": True}
             output["allowed_tools"] = list(media_quote.READ_TOOLS)
         elif data.conversation_id and not output:
-            run.context = {**run.context, "turn_intent_version": 1}
+            run.context = {**run.context, "turn_intent_version": 1, "search_contract_version": 1}
         add_plan(
             db,
             run,
@@ -852,7 +852,21 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 # approved plan, a fixed file requirement or a quote-only cap.
                 intent = task.state.pop("turn_intent", None)
                 previous = task.state.pop("goals", None)
-                if previous or intent:
+                search = task.state.pop("search_targets", None)
+                if search is not None:
+                    task.state["previous_search"] = search
+                    task.state.pop("search_no_match", None)
+                    # The user may now be asking about a different subject of
+                    # the same kind. Keep locators, never stale search credit.
+                    for key in ("search_attempts", "search_errors", "web_previews", "web_document"):
+                        task.state.pop(key, None)
+                    if task.state.get("web_sources"):
+                        task.state["web_sources"] = [
+                            {k: v for k, v in source.items()
+                             if k not in ("read", "viewed", "searched", "cited")}
+                            for source in task.state["web_sources"]
+                        ]
+                if previous or intent or search:
                     # Only an authenticated reply at a waiting-input boundary
                     # can reopen the goals. Preserve them as context, not grants.
                     task.state["previous_goals"] = previous or []

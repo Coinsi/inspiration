@@ -325,11 +325,12 @@ def test_web_read_sources_and_cached_find_survive_restarts(studio, monkeypatch):
     author.action(
         kind="tool",
         goals=[{"outcome": "核实", "proof": "source"}],
+        search={"web": 1},
         tool="capabilities.discover",
         arguments={"names": ["web.search", "web.read", "web.find"]},
     )
     for tool, args in (
-        ("web.search", {"query": "Python"}),
+        ("web.search", {"query": "Python", "read_top": 0}),
         ("web.read", {"url": url}),
         ("web.find", {"text": "中文"}),
     ):
@@ -363,6 +364,7 @@ def test_empty_web_result_withholds_unsupported_draft(studio, monkeypatch, enabl
             kind="tool",
             tool="capabilities.discover",
             goals=goals,
+            search={"web": 1},
             arguments={"names": ["web.search"]},
         )
         author.action(kind="tool", tool="web.search", arguments={"query": "example"})
@@ -405,9 +407,14 @@ def test_research_quote_and_create_can_be_combined_without_granting_spend(studio
         "search",
         lambda *a: ("test", [{"url": "https://www.python.org/", "title": "example"}]),
     )
+    monkeypatch.setattr(
+        public_web, "read",
+        lambda url: {"url": url, "title": "example", "text": "Ferry timetable", "truncated": False},
+    )
     task_id = author.action(
         kind="tool",
         tool="capabilities.discover",
+        search={"web": 1},
         goals=[
             {"outcome": "查资料", "proof": "source"},
             {"outcome": "先报价", "proof": "quote"},

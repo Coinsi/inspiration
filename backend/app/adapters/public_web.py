@@ -328,6 +328,17 @@ def _results(items, limit, images, *, videos=False):
         except (KeyError, ValueError, TypeError):
             continue
         key = canonical(image or url)
+        if videos and not key.startswith(("youtube:", "bilibili:")):
+            # Aggregators may mix non-video categories or channel/search pages
+            # into video results. Those are not evidence of an individual clip.
+            parsed = urlsplit(url)
+            host = (parsed.hostname or "").removeprefix("www.")
+            if (item.get("category") in ("images", "news", "general")
+                    or host in ("space.bilibili.com", "search.bilibili.com")
+                    or host in ("youtube.com", "m.youtube.com") and parsed.path.startswith(
+                        ("/channel/", "/user/", "/@", "/results", "/playlist")
+                    )):
+                continue
         if key in seen:
             continue
         seen.add(key)

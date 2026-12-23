@@ -4,11 +4,12 @@ import { fetchApi, getToken } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { Modal } from "@/components/ui/modal";
 import { ProseMedia, type MediaMark } from "@/components/ui/response-markdown";
-import { playerSource, safeSource, visualSources, type SearchResult, type WebSource } from "./search-media";
+import { playerSource, safeSource, visualSources, type SearchProgress, type SearchResult, type WebSource } from "./search-media";
 import "./search-gallery.css";
 
 export type GalleryContext = {
   sources: WebSource[];
+  progress?: SearchProgress;
   previewBase: string;
   select?: (source: SearchResult) => void;
 };
@@ -135,7 +136,7 @@ export function SearchGallery({ ctx, children, complete }: {
   }, []);
   const { t } = useI18n();
   if (!ctx) return <>{children}</>;
-  const media = visualSources(ctx.sources);
+  const media = visualSources(ctx.sources, ctx.progress);
   const items = new Map(media.map(item => [item.id, item]));
   const inline = (marks: MediaMark[], title?: ReactNode) => {
     const seen = new Set<string>();

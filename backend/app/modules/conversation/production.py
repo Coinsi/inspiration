@@ -995,7 +995,7 @@ def _progress_job(task, task_jobs, published):
 
 
 def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
-    from app.modules.harness import authoring, cloud_tools, web_tools
+    from app.modules.harness import authoring, cloud_tools, search_contract, web_tools
     from app.modules.harness import guidance as inbox
     from app.modules.harness.checkpoint import validation_progress
 
@@ -1293,6 +1293,9 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
                 sources := [s for t in rows for s in t.state.get("connected_sources", [])]
             ) else {}),
             "web_sources": web_tools.summary(rows),
+            **({"web_progress": search_progress} if (
+                search_progress := search_contract.public_progress(run, rows)
+            ) else {}),
             "revision": run.revision,
             "status": run.status,
             "is_current": True,

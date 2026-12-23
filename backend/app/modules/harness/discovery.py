@@ -14,6 +14,12 @@ MAX_QUERY = 160
 # Examples are retrieval metadata, never intent or authority. Extensions remain
 # searchable by their own description, group, name and declared output.
 _HINTS = {
+    "web.search": "搜索公开网页、最新报道、资料、教程和原文。web research news articles",
+    "web.image_search": "找网上已有图片、剧照、海报和构图参考。find reference images photos stills",
+    "web.video_search": "找网上已有视频、实拍片段、运镜示例和短片。find videos clips footage",
+    "web.read": "阅读公开链接的网页正文。read public page",
+    "web.find": "在已读网页内查找原文。find in page",
+    "web.view": "查看检索图片和视频封面。inspect images and video thumbnails",
     "cloud.search": "在飞书云文档、百度网盘或 Google Drive 搜索个人文件。find drive files",
     "cloud.open": "打开已查到的文档原文、图片、视频或音频。open drive file",
     "media.quote": "估价、询价、只报价，核对一批生成任务的积分，不提交。quote price",

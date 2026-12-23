@@ -40,6 +40,17 @@ test("only recognized HTTPS watch pages become opt-in players", () => {
   ]) assert.equal(playerSource(value), undefined);
 });
 
+test("an unrelated image or an old pinned video cannot stand in for a requested clip", () => {
+  const progress = { video: { target: 2, found: 1 } };
+  const image = { ...item, kind: "image", searched: true, id: "w1111111111" };
+  const fresh = { ...item, searched: true, id: "w2222222222" };
+  const cited = { ...image, cited: true, id: "w3333333333" };
+  assert.deepEqual(visualSources([image, item], progress), []);
+  assert.deepEqual(visualSources([image, item, fresh, cited], progress), [fresh, cited]);
+  assert.deepEqual(visualSources([image, item]), [image, item]);
+  assert.deepEqual(visualSources([fresh], {video:{target:1,found:0}}), []);
+});
+
 test("copy exports original links, never private preview URLs or fabricated ids", () => {
   const sources = [item, { ...item, kind:"web" }, { ...item, id:"invalid" }, { ...item, url:"data:x" }];
   assert.deepEqual(visualSources(sources), [item]);

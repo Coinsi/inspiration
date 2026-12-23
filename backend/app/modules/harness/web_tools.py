@@ -12,10 +12,12 @@ from app.adapters import public_web, search_results
 from app.core.config import settings
 from app.core.errors import CapabilityUnsupported, Forbidden
 from app.core.localization import label_ref, msg
+from app.modules.harness import search_contract
+from app.modules.harness.search_contract import MAX_CALLS
 from app.modules.tools import capabilities, registry
 
 INSTRUCTIONS = """
-联网可用。用户要求查网、最新事实或外部参考时，首个动作声明 goals 的 proof="source"。
+联网可用。用户要求查网、最新事实或外部参考时，使用公开来源。多目标时联网核查填 proof="source"。
 用 capabilities.discover 加载搜索工具。
 可选 web.search（网页）、web.image_search（图片）、web.video_search（视频）。
 search_focus 是用户本次指定的检索类型，必须执行。
@@ -35,7 +37,6 @@ web.read 读取用户给出的公开 HTTPS 链接或检索来源，web.find 在�
 失败时换角度检索。确无可靠证据时 finish 加 basis="insufficient"，不编造或据此创作。
 """
 TOOLS = {"web.search", "web.image_search", "web.video_search", "web.read", "web.find", "web.view"}
-MAX_CALLS = 16
 
 
 def unavailable_reply(run, state, action):
@@ -104,14 +105,15 @@ def bind_references(db, conversation_id, refs):
     return list(selected.values())
 
 
-def inputs(run, task):
+def inputs(run, task, *, state=None):
     # Keep the original selection reachable even after the rolling evidence window advances.
     entries = {
         item.get("id") or public_web.source_id(item["url"]): item
         for item in [*run.context.get("web_references", []), *task.state.get("web_sources", [])]
     }
     return {
-        "focus": run.context.get("search_focus"),
+        "focus": search_contract.focus_for(run, task),
+        "targets": (state if state is not None else task.state).get("search_targets", {}),
         "requested_urls": [] if not run.context.get("allow_web") else [
             m.rstrip(".,)]。，、？！；）】")
             for m in re.findall(r'https://[^\s<>"\u3000]+', run.goal)[:12]
@@ -144,12 +146,18 @@ def search(context, args, kind):
         raise Forbidden(msg("web.notEnabled"))
     queries = list(dict.fromkeys([args.query, *args.variants]))
     read_count = getattr(args, "read_top", 0)
-    if kind == "web" and online.get("focus") == "web" and "read_top" not in args.model_fields_set:
+    if (
+        kind == "web" and (online.get("focus") == "web" or online.get("targets", {}).get("web"))
+        and "read_top" not in args.model_fields_set
+    ):
         read_count = min(2, args.limit, max(0, MAX_CALLS - online["calls"] - len(queries)))
     cost = len(queries) + read_count
     if online["calls"] + cost > MAX_CALLS:
         raise CapabilityUnsupported(msg("web.limit"))
+    for query in queries:
+        public_web.check_query(query)
     online["cost"] = cost
+    online["attempt"] = kind
     result = search_results.collect(queries, kind, args.limit)
     if kind == "web" and read_count:
         search_results.read_top(result["results"][:read_count])
@@ -188,6 +196,8 @@ def read(db, ctx, context, args):
         raise Forbidden(msg("web.unknownUrl"))
     doc = online.get("document")
     if not doc or url not in (doc["url"], doc.get("requested_url")):
+        if online.get("focus") != "web":
+            online["attempt"] = "web"
         doc = {**public_web.read(url), "requested_url": url}
         # The full bounded page goes to the task checkpoint, not every model packet.
         online["fetched"] = doc
@@ -220,6 +230,12 @@ def find(db, ctx, context, args):
 def track(state, context, receipt):
     online = context.input_context["online"]
     state["web_calls"] = state.get("web_calls", 0) + online.get("cost", 1)
+    if kind := online.get("attempt"):
+        attempts = state.setdefault("search_attempts", {})
+        attempts[kind] = attempts.get(kind, 0) + 1
+        if receipt["status"] != "succeeded":
+            errors = state.setdefault("search_errors", {})
+            errors[kind] = errors.get(kind, 0) + 1
     if receipt["status"] != "succeeded":
         return
     if page := online.get("fetched"):
@@ -230,8 +246,9 @@ def track(state, context, receipt):
         state["web_sources"] = [dict(item) for item in entries]
     if receipt["tool"] == "web.view":
         requested = data["requested_previews"]
-        ordered = sorted(entries, key=lambda item: item.get("id") in requested)
-        state["web_sources"] = [dict(item) for item in ordered[-24:]]
+        state["web_sources"] = search_contract.retain(
+            [dict(item) for item in entries], state, previews=requested
+        )
         state["web_previews"] = requested
         return
     prior = {s.get("id") or public_web.source_id(s["url"]): s for s in entries}
@@ -240,6 +257,8 @@ def track(state, context, receipt):
         key = item.get("id") or public_web.source_id(item["url"])
         if reading:
             for sid, old in prior.items():
+                if old.get("kind", "web") != "web":
+                    continue
                 if {old["url"], old.get("resolved_url")} & {
                     value for value in (item["url"], item.get("requested_url")) if value
                 }:
@@ -258,14 +277,15 @@ def track(state, context, receipt):
         ) if item.get(k)})
         source["id"] = key
         source.setdefault("kind", "web")
-        if reading or item.get("read"):
+        if (item.get("read") or reading and (
+            receipt["tool"] == "web.read" and ("excerpt" not in item or item["excerpt"].strip())
+            or receipt["tool"] == "web.find" and item.get("matches")
+        )):
             source["read"] = True
         if data.get("retrieved_at"):
             source["retrieved_at"] = data["retrieved_at"]
         prior[key] = source
-    # Keep actual evidence in preference to unselected search hits, in retrieval order.
-    keys = sorted(prior, key=lambda k: bool(prior[k].get("read") or prior[k].get("viewed")))[-24:]
-    state["web_sources"] = [s for k, s in prior.items() if k in keys]
+    state["web_sources"] = search_contract.retain(list(prior.values()), state)
 
 
 def summary(tasks):
@@ -308,7 +328,11 @@ _LINK = re.compile(r"(?<!!)\[[^\]\n]{1,400}\]\((https?://(?:[^\s()]|\([^()\s]*\)
 def check_answer(state, message, focus=None):
     """Ground the model's media and citations in actual receipts, never arbitrary embeds."""
     sources = state.get("web_sources", [])
-    needed = any(g["proof"] == "source" and not g.get("deferred") for g in state.get("goals", []))
+    needed = bool(state.get("search_targets")) or any(
+        g["proof"] == "source" and not g.get("deferred") for g in state.get("goals", [])
+    )
+    if search_contract.missing(state, focus):
+        return "web.targetsMissing"
     if focus and not any(s.get("kind") == focus and s.get("searched") for s in sources):
         return "harness.sourceProof"
     ids = set(_MEDIA.findall(message))
@@ -328,8 +352,14 @@ def check_answer(state, message, focus=None):
         return "web.badReference"
     for item in sources:
         item.pop("cited", None)
-        if item.get("id") in ids or item["url"] in links or item.get("resolved_url") in links:
+        # A page may host many photos. Only an exact media identifier selects one.
+        if item.get("id") in ids or (
+            (not state.get("search_targets") or item.get("kind", "web") == "web")
+            and (item["url"] in links or item.get("resolved_url") in links)
+        ):
             item["cited"] = True
+    if search_contract.missing(state, focus, cited=True):
+        return "web.citationsMissing"
     if focus == "web" or (needed and all(s.get("kind") == "web" for s in sources)):
         if not any(
             s.get("read") and s.get("cited") and s.get("kind", "web") == "web" for s in sources
