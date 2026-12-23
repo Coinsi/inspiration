@@ -172,6 +172,7 @@ def begin(run, data, history):
         or data.scope
         or data.references
         or data.attachments
+        or (history.get("cloud_documents") and not history.get("project_files"))
         or run.context.get("quote_only")
         or data.production
     ):
@@ -303,6 +304,19 @@ def review_tools(task):
         return allowed
     reads = REVIEW_TOOLS - {"capabilities.discover"}
     return sorted(reads if allowed is None else reads.intersection(allowed))
+
+
+def choosing_source(run, task):
+    # An inferred mention of a screenplay is not a request to read this project's
+    # copy. Give the planner the full directory before narrowing to a local reader.
+    thread = thread_for(run, task)
+    return bool(
+        run.context.get("drive_access") and thread and thread["origin"] != "current"
+        and not task.state.get("research") and (
+            not task.state.get("steps")
+            or any(t.startswith("cloud.") for t in task.state.get("loaded_tools", []))
+        )
+    )
 
 
 def focused(run, task):

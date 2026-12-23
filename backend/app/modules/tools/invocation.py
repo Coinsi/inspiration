@@ -178,7 +178,9 @@ def invoke(
         # a savepoint cannot enclose those handlers. Their failures require inspection.
         # A worker owns this fresh authorization transaction. Never keep a
         # connection checked out during DNS or external page downloads.
-        if release_for_web and name.startswith("web.") and policy.effect == "read":
+        if release_for_web and policy.effect == "read" and (
+            name.startswith("web.") or name in {"cloud.search", "cloud.open"}
+        ):
             db.commit()
             transaction = nullcontext()
         else:

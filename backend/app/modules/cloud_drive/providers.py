@@ -10,11 +10,14 @@ from typing import Literal
 from urllib.parse import urlencode, urlsplit
 
 import httpx
-from cryptography.fernet import Fernet
+from cryptography.fernet import Fernet, InvalidToken
+from sqlalchemy import select
+from sqlalchemy.orm import undefer
 
 from app.core.config import settings
 from app.core.errors import CapabilityUnsupported, Conflict
 from app.core.localization import msg
+from app.models.cloud_drive import DriveIntegration
 from app.modules.identity.google import pkce_challenge
 
 Provider = Literal["baidu", "feishu", "google"]
@@ -52,16 +55,25 @@ SERVICES = {
 }
 
 
+FEISHU_MCP = "https://mcp.feishu.cn/mcp"
+FEISHU_DOCS = Service(
+    "https://accounts.feishu.cn/oauth/v2/mcp/authorize",
+    "https://accounts.feishu.cn/oauth/v3/token",
+    "mcp-tool:docs:search-doc mcp-tool:docs:fetch-doc offline_access",
+)
+
+
 @dataclass(frozen=True)
 class Client:
     provider: str
     client_id: str
     client_secret: str = field(repr=False)
     callback: str
+    transport: Literal["api", "mcp"] = "api"
 
     @property
     def service(self):
-        return SERVICES[self.provider]
+        return FEISHU_DOCS if self.transport == "mcp" else SERVICES[self.provider]
 
     def authorization(self, state, verifier):
         params = {
@@ -73,6 +85,8 @@ class Client:
         }
         if self.service.pkce:
             params.update(code_challenge=pkce_challenge(verifier), code_challenge_method="S256")
+        if self.transport == "mcp":
+            params["resource"] = FEISHU_MCP
         if self.provider == "google":
             params.update(access_type="offline", prompt="consent")
         return self.service.authorize + "?" + urlencode(params)
@@ -88,12 +102,9 @@ def cipher():
         return None
 
 
-def configured(provider):
-    if provider not in SERVICES or not getattr(settings, f"cloud_{provider}_enabled"):
-        return None
+def public_origin():
+    # Only operator-provided origins. Never derive a redirect URI from a request header.
     public = settings.cloud_drive_origin.strip().rstrip("/")
-    identity = getattr(settings, f"cloud_{provider}_client_id").strip()
-    secret = getattr(settings, f"cloud_{provider}_client_secret").strip()
     try:
         target = urlsplit(public)
         if (
@@ -108,18 +119,60 @@ def configured(provider):
             or "@" in public
             or "\\" in public
             or any(ord(c) < 33 for c in public)
-            or not identity
-            or not secret
-            or not cipher()
         ):
             return None
     except ValueError:
         return None
-    return Client(provider, identity, secret, public + CALLBACK + "/" + provider + "/callback")
+    return public
 
 
-def client_for(provider):
-    client = configured(provider)
+def callback_for(provider):
+    origin = public_origin()
+    return f"{origin}{CALLBACK}/{provider}/callback" if origin else None
+
+
+def overrides(db):
+    if db is None:
+        return {}
+    return {r.provider: r for r in db.scalars(
+        select(DriveIntegration).options(undefer(DriveIntegration.secret))
+        .execution_options(populate_existing=True)
+    )}
+
+
+def secret_for(provider, row):
+    if row is None:
+        return getattr(settings, f"cloud_{provider}_client_secret").strip()
+    if not row.secret or not (box := cipher()):
+        return ""
+    try:
+        value = json.loads(box.decrypt(row.secret))
+        if value[:3] == ["drive-client", provider, row.client_id]:
+            return value[3]
+    except (InvalidToken, ValueError, TypeError, IndexError):
+        pass
+    return ""
+
+
+def configured(provider, db=None, *, rows=None):
+    if provider not in SERVICES:
+        return None
+    row = (rows if rows is not None else overrides(db)).get(provider)
+    enabled = row.enabled if row else getattr(settings, f"cloud_{provider}_enabled")
+    if not enabled or not (callback := callback_for(provider)) or not cipher():
+        return None
+    identity = row.client_id if row else getattr(settings, f"cloud_{provider}_client_id").strip()
+    transport = row.transport if row else "api"
+    secret = secret_for(provider, row)
+    if not identity or not (
+        (transport == "api" and secret) or (transport == "mcp" and provider == "feishu")
+    ):
+        return None
+    return Client(provider, identity, secret, callback, transport)
+
+
+def client_for(provider, db=None):
+    client = configured(provider, db)
     if not client:
         raise CapabilityUnsupported(msg("drive.disabled"))
     return client
@@ -208,7 +261,11 @@ def api(method, url, **kwargs):
 
 
 def exchange(client, *, code=None, verifier=None, refresh=None):
-    fields = {"client_id": client.client_id, "client_secret": client.client_secret}
+    fields = {"client_id": client.client_id}
+    if client.transport == "mcp":
+        fields["resource"] = FEISHU_MCP
+    else:
+        fields["client_secret"] = client.client_secret
     if refresh:
         fields.update(grant_type="refresh_token", refresh_token=refresh)
     else:

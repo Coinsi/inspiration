@@ -33,6 +33,7 @@ from app.models.work import CreativeWork
 from app.modules.admin import (
     accounts,
     cases,
+    connected_apps,
     monitoring,
     project_review,
     recovery,
@@ -47,6 +48,7 @@ router.include_router(project_review.router)
 router.include_router(monitoring.router)
 router.include_router(schedulers.router)
 router.include_router(cases.router)
+router.include_router(connected_apps.router)
 DB = Depends(get_db, scope="function")
 ADMIN = Depends(platform_admin)
 OPS = Depends(operations_member)

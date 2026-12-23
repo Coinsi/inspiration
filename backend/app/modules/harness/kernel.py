@@ -1183,6 +1183,13 @@ available 为实际可用文件的类型和数量。failed_check 为真且已有
             system += ROUTE_RULES
         view = {**view, "main_task": packet["main_task"],
                 "can_route": packet.get("can_route", False)}
+    if packet.get("connected_apps"):
+        from app.modules.harness.connected_apps import INSTRUCTIONS as APP_INSTRUCTIONS
+
+        system += APP_INSTRUCTIONS
+        view = {**view, "connected_apps": packet["connected_apps"]}
+        if packet.get("drive_documents_only"):
+            view["drive_documents_only"] = packet["drive_documents_only"]
     if packet.get("cloud_documents"):
         from app.modules.harness.cloud_tools import INSTRUCTIONS as CLOUD_INSTRUCTIONS
 

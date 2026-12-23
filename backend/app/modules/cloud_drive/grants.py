@@ -6,7 +6,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from cryptography.fernet import InvalidToken
-from sqlalchemy import delete, select, update
+from sqlalchemy import String, and_, column, delete, select, update, values
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import undefer
 
@@ -15,7 +15,7 @@ from app.core.errors import AppError, CapabilityUnsupported, Conflict
 from app.core.localization import msg
 from app.core.security import decode_access_token
 from app.models.auth import RevokedToken
-from app.models.cloud_drive import DriveGrant
+from app.models.cloud_drive import DriveGrant, DriveIntegration
 from app.models.identity import User
 from app.modules.cloud_drive import providers
 from app.modules.identity import google
@@ -51,27 +51,60 @@ def unseal(kind, user_id, encrypted, ttl=None):
         raise Conflict(msg("drive.expired")) from None
 
 
+def _accounts(db, user_id):
+    """One bounded query even for sites with many users. Do not load user tokens."""
+    services = values(column("provider", String(16)), name="services").data(
+        [(name,) for name in providers.SERVICES]
+    )
+    statement = (
+        select(services.c.provider, DriveIntegration, DriveGrant.epoch, DriveGrant.assistant_epoch)
+        .select_from(services)
+        .outerjoin(DriveIntegration, DriveIntegration.provider == services.c.provider)
+        .outerjoin(DriveGrant, and_(
+            DriveGrant.provider == services.c.provider, DriveGrant.user_id == user_id,
+        ))
+        .options(undefer(DriveIntegration.secret))
+        .execution_options(populate_existing=True)
+    )
+    rows = {name: (row, epoch, consent) for name, row, epoch, consent in db.execute(statement)}
+    for name in providers.SERVICES:
+        row, epoch, consent = rows[name]
+        yield name, providers.configured(name, rows={name: row}), epoch, consent
+
+
 def status(db, user):
-    rows = {
-        row.provider: row
-        for row in db.scalars(select(DriveGrant).where(DriveGrant.user_id == user.id))
-    }
     return [
         {
-            "provider": provider,
-            "configured": bool(providers.configured(provider)),
-            "connected": bool(rows.get(provider) and rows[provider].epoch),
+            "provider": name,
+            "configured": bool(client),
+            "transport": client.transport if client else None,
+            "assistant": bool(epoch and consent),
+            "connected": bool(epoch),
         }
-        for provider in providers.SERVICES
+        for name, client, epoch, consent in _accounts(db, user.id)
     ]
+
+
+def assistant_clients(db, user_id):
+    """Snapshot assistant grants, never OAuth tokens, at the start of a chat turn."""
+    if not providers.cipher() or not providers.public_origin():
+        return {}, []
+    access, documents_only = {}, []
+    for name, client, epoch, consent in _accounts(db, user_id):
+        if not client:
+            continue
+        access[name] = str(consent) if epoch and consent else None
+        if client.transport == "mcp":
+            documents_only.append(name)
+    return access, documents_only
 
 
 def _configuration(client):
     return token_hash(f"{client.client_id}|{client.callback}|{client.service.scope}")
 
 
-def start(db, user, provider, bearer):
-    client = providers.client_for(provider)
+def start(db, user, provider, bearer, *, assistant=False, continuation=None, channel=None):
+    client = providers.client_for(provider, db)
     verifier = secrets.token_urlsafe(32)
     state = google.store_transaction(
         db,
@@ -84,6 +117,9 @@ def start(db, user, provider, bearer):
             "session": revocation_key(bearer),
             "expires": decode_access_token(bearer)["exp"],
             "configuration": _configuration(client),
+            "assistant": assistant,
+            "continuation": continuation,
+            "channel": channel,
         },
     )
     # Only the newest tab can finish linking. A cancelled attempt leaves an existing
@@ -126,8 +162,10 @@ def _credential(client, user_id, epoch, tokens):
     )
 
 
-def finish(db, provider, state, verifier, code):
-    client = providers.client_for(provider)
+def finish(db, provider, state, verifier, code, *, linked):
+    from app.modules.cloud_drive import continuations
+
+    client = providers.client_for(provider, db)
     try:
         data = google.consume_transaction(
             db,
@@ -137,22 +175,40 @@ def finish(db, provider, state, verifier, code):
         )
     except google.GoogleAuthError:
         return False
-    if not code or len(code) > 4096 or data["configuration"] != _configuration(client):
+    linked["channel"] = data.get("channel")
+    if data["configuration"] != _configuration(client):
         return False
     user_id, pending = uuid.UUID(data["user_id"]), token_hash(state)
     conditions = (*_filter(user_id, provider), DriveGrant.pending_hash == pending)
     if not _live(db, user_id, data) or not db.scalar(select(DriveGrant.user_id).where(*conditions)):
+        return False
+    linked["matched"] = True
+    target = data.get("continuation")
+    if target and data.get("assistant") is not True:
+        return False
+    if target:
+        target = continuations.Continuation.model_validate(target)
+        run, _ = continuations.locate(db, user_id, provider, target)
+        linked["destination"] = continuations.destination(run)
+    if not code or len(code) > 4096:
         return False
     db.commit()
     tokens, ttl = providers.exchange(client, code=code, verifier=verifier)
     if not _live(db, user_id, data):
         return False
     epoch = uuid.uuid4()
+    assistant_epoch = uuid.uuid4() if data.get("assistant") else None
+    if _configuration(providers.client_for(provider, db)) != _configuration(client):
+        return False
+    # The user may have stopped, skipped or redirected the task during OAuth.
+    # Lock the original run before the grant and commit access and resumption together.
+    pair = continuations.locate(db, user_id, provider, target) if target else None
     result = db.execute(
         update(DriveGrant)
         .where(*conditions)
         .values(
             epoch=epoch,
+            assistant_epoch=assistant_epoch,
             credentials=_credential(client, user_id, epoch, tokens),
             expires_at=now() + timedelta(seconds=ttl),
             pending_hash=None,
@@ -160,6 +216,8 @@ def finish(db, provider, state, verifier, code):
             lease_until=None,
         )
     )
+    if result.rowcount == 1 and pair:
+        continuations.release(db, pair, assistant_epoch)
     return result.rowcount == 1
 
 
@@ -168,22 +226,23 @@ def disconnect(db, user, provider):
     db.execute(delete(DriveGrant).where(*_filter(user.id, provider)))
 
 
-def check(db, user_id, provider, epoch):
-    providers.client_for(provider)
+def check(db, user_id, provider, epoch, *, assistant=None):
+    providers.client_for(provider, db)
     if not db.scalar(
         select(DriveGrant.user_id)
         .where(
             *_filter(user_id, provider),
             DriveGrant.epoch == epoch,
+            *([DriveGrant.assistant_epoch == assistant] if assistant else []),
         )
         .with_for_update(read=True)
     ):
         raise providers.Reconnect()
 
 
-def access(db, user_id, provider, *, expected=None):
+def access(db, user_id, provider, *, expected=None, assistant=None, client=None):
     """Commit before provider I/O. Rotate once across all API processes, fail closed on races."""
-    client = providers.client_for(provider)
+    client = client or providers.client_for(provider, db)
     filters = _filter(user_id, provider)
     row = db.scalar(
         select(DriveGrant)
@@ -193,6 +252,8 @@ def access(db, user_id, provider, *, expected=None):
         .with_for_update()
     )
     if not row or not row.epoch or (expected and str(row.epoch) != str(expected)):
+        raise providers.Reconnect()
+    if assistant and row.assistant_epoch != assistant:
         raise providers.Reconnect()
     epoch = row.epoch
     try:
@@ -219,6 +280,7 @@ def access(db, user_id, provider, *, expected=None):
                 .where(*owned)
                 .values(
                     epoch=None,
+                    assistant_epoch=None,
                     credentials=None,
                     expires_at=None,
                     lease_id=None,
@@ -242,4 +304,8 @@ def access(db, user_id, provider, *, expected=None):
     db.commit()
     if result.rowcount != 1:
         raise providers.Reconnect()
+    # Refresh can outlive a permission change. Keep the rotated manual credential,
+    # but do not start a file request with a revoked assistant grant.
+    check(db, user_id, provider, epoch, assistant=assistant)
+    db.commit()
     return tokens["access"], epoch

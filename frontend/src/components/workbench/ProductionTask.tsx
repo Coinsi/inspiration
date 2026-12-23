@@ -986,7 +986,7 @@ export function ProductionTask({
                       onClick={() => send("resume_receipt", [task.id])}>
                       <RotateCcw size={14} />{uiText("workbench:reReceiveResults")}</button>
                   )}
-                  {task.status === "waiting_input" && (
+                  {task.status === "waiting_input" && !projection?.questions?.some(q=>q.task_id===task.id && q.connection) && (
                     <button
                       type="button"
                       disabled={update.isPending}
@@ -1155,7 +1155,7 @@ export function ProductionTask({
       data-status={run.status}
       aria-busy={update.isPending}
     >
-      {compact && (!statusCovered || actionable.length > 0) && run.status !== "succeeded" && <div className="production-brief" data-stage={brief.status} data-issue={issue || undefined}>
+      {compact && !projection?.questions?.some(q=>q.connection) && (!statusCovered || actionable.length > 0) && run.status !== "succeeded" && <div className="production-brief" data-stage={brief.status} data-issue={issue || undefined}>
         <button type="button" className="production-brief-toggle" aria-haspopup="dialog" aria-expanded={detailsOpen}
           aria-label={actionable.some(task => task.error?.code === "TECHNICAL_VALIDATION_FAILED") ? uiText("workbench:checkDetails") : undefined}
           title={detailTitle} onClick={() => onDetailsChange?.(true)}>

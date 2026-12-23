@@ -13,6 +13,7 @@ x-app: &app
     DATABASE_URL: postgresql+psycopg://inspiration:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/inspiration
     REDIS_URL: redis://redis:6379/0
     WEB_SEARCH_ENDPOINT: ${WEB_SEARCH_ENDPOINT:-http://search:8080/search}
+    CLOUD_DRIVE_ORIGIN: ${CLOUD_DRIVE_ORIGIN:-https://coinisi.com}
   volumes:
     - app-data:/data
   restart: unless-stopped

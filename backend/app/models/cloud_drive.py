@@ -5,9 +5,11 @@ from datetime import datetime
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     LargeBinary,
     String,
     UniqueConstraint,
@@ -18,6 +20,18 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.models.base import Base, TimestampMixin, uuid_pk
 
 
+class DriveIntegration(Base, TimestampMixin):
+    """Overrides for server-owned clients. Never accept an arbitrary remote endpoint."""
+
+    __tablename__ = "drive_integration"
+    provider: Mapped[str] = mapped_column(String(16), primary_key=True)
+    revision: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    transport: Mapped[str] = mapped_column(String(16), nullable=False, default="api")
+    client_id: Mapped[str] = mapped_column(String(512), nullable=False)
+    secret: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
+
+
 class DriveGrant(Base, TimestampMixin):
     __tablename__ = "drive_grant"
     user_id: Mapped[uuid.UUID] = mapped_column(
@@ -26,6 +40,8 @@ class DriveGrant(Base, TimestampMixin):
     provider: Mapped[str] = mapped_column(String(16), primary_key=True)
     # Epoch changes on successful new consent, never during token rotation.
     epoch: Mapped[uuid.UUID | None] = mapped_column(UUID)
+    # An OAuth grant from a picker is never an assistant grant.
+    assistant_epoch: Mapped[uuid.UUID | None] = mapped_column(UUID)
     credentials: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     pending_hash: Mapped[str | None] = mapped_column(String(64))
@@ -34,7 +50,7 @@ class DriveGrant(Base, TimestampMixin):
 
 
 class DriveDocument(Base, TimestampMixin):
-    """Immutable, explicitly selected plain text. No credentials or provider URLs."""
+    """Immutable, authorized plain text. No credentials or provider URLs."""
 
     __tablename__ = "drive_document"
     id: Mapped[uuid.UUID] = uuid_pk()

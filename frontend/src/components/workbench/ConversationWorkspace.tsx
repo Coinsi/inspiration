@@ -1,5 +1,5 @@
 import type { SearchFocus, SourceSelection } from "./search-media";
-import { CloudChips, CloudPicker, type CloudDocument } from "@/components/CloudDrives";
+import { CloudChips, CloudPicker, ConnectApp, type CloudDocument } from "@/components/CloudDrives";
 import { SearchTurn } from "./SearchTurn";
 import { FilmReel } from "@/components/film/FilmReel";
 import { replyTimeFormatter } from "./reply-time";
@@ -726,7 +726,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
   }, [latestRun, producer, messages]);
   const continuing = latestRun ?? null;
   const directQuestion = continuing?.direct_request && continuing.status === "needs_attention" &&
-    continuing.questions?.length === 1 && !continuing.questions[0].requires_confirmation;
+    continuing.questions?.length === 1 && !continuing.questions[0].requires_confirmation && !continuing.questions[0].connection;
   const asking = messages.some(m => m.context.production?.side_for === continuing?.run_id &&
     !!continuing && ["running","queued"].includes(m.status));
   useEffect(()=>setFollowAction("interact"),[continuing?.run_id]);
@@ -1349,7 +1349,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     side.main_revision === continuing.revision && !continuing.guidance &&
     !detail.data?.archived && latest?.status === "completed" && lastUser?.content.trim() &&
     lastUser.ordinal + 1 === latest.ordinal && lastUser.content.length <= 8000 &&
-    !continuing.questions?.some(q => q.requires_confirmation) &&
+    !continuing.questions?.some(q => q.requires_confirmation || q.connection) &&
     (!continuing.questions?.length || side.main_event === continuing.event_sequence)
     ? () => {
       const questionId = continuing.questions?.length === 1 ? continuing.questions[0].task_id : undefined;
@@ -1925,8 +1925,10 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
               </ul>}
               {taskHref && !jobId && <Link className="generation-task-link" to={taskHref}>{uiText("workbench:viewTaskRecords")}</Link>}
             </>;
-            const standardReply = m.context.system_media_reply === true;
             const run = m.role === "assistant" ? m.context.production : undefined;
+            const standardReply = m.context.system_media_reply === true || (currentRun && !detail.data?.archived &&
+              run?.status==="needs_attention" && run.questions?.length===1 &&
+              !!run.questions[0].connection && m.content===run.questions[0].message);
             const thinking = !!(visible && currentRun && run && ["running", "queued"].includes(run.status) && !m.content &&
               !brief && !m.context.media && !mediaWaiting && !run.outline &&
               m.progress.length === 1 && m.progress[0].role === "coordinator" &&
@@ -2088,7 +2090,8 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
               )}
               {m.role === "assistant" && (
                 <>
-                  {run && <RunEvidence run={run}/>}
+                  {run && <RunEvidence run={run}
+                    cite={busy || blocked || continuing || detail.data?.archived ? undefined : citeDocument}/>}
                   {run?.library_draft && m.content && m.status==="completed" &&
                     <Button variant="outline" size="sm" className="max-w-full mt-3"
                       onClick={()=>setSaveDraft({...run.library_draft,body:m.content})}>
@@ -2096,6 +2099,10 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                     </Button>}
                   <FileChips output files={run?.saved_resources} open={item => setLibrary({ mode: "files", item })} />
                   {canDecide && run && <>
+                    {run.status==="needs_attention" && run.questions?.map(question=>question.connection &&
+                      <ConnectApp key={question.connection.request_id} taskId={question.task_id} runId={run.run_id}
+                        request={question.connection} disabled={disableDecision} refresh={()=>void refresh()}
+                        inspect={()=>setDetailsId(m.id)}/>)}
                     <PlanDecision key={run.run_id + "." + run.revision} hidden={detailsOpen} projectId={projectId} run={run} providers={providers.data} disabled={disableDecision}
                       onRestore={restore => decide({ run, action: "restore_image", restore })}
                       onDecide={(budget, maskId, assembly, inputChange) => decide({ run, action: "approve_plan", budget, maskId, assembly, inputChange })} />

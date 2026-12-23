@@ -17,6 +17,7 @@ import {
   Newspaper,
   LayoutDashboard,
   Server,
+  Plug,
   Settings2,
   ShieldCheck,
   Users,
@@ -50,6 +51,7 @@ const getEntries = localizedData(() => ([
   ["/admin/creative", uiText("workbench:creative.admin"), Store],
   ["/admin/blog", uiText("administration:blogPost"), Newspaper],
   ["/admin/system", uiText("administration:systemStatus"), Settings2],
+  ["/admin/connections", uiText("account:drive.title"), Plug],
   ["/admin/audit", uiText("administration:operationRecord"), ShieldCheck],
 ] as const));
 

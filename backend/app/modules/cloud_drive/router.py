@@ -1,5 +1,6 @@
 """Browser-bound, read-only personal cloud connectors."""
 
+import json
 import logging
 import secrets
 import uuid
@@ -9,16 +10,18 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import HTMLResponse
 from fastapi.security import HTTPAuthorizationCredentials
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.auth_controls import limit_auth
 from app.core.database import get_db
 from app.core.deps import ProjectContext, _bearer, get_current_user, require_action
-from app.core.errors import AppError
+from app.core.errors import AppError, Forbidden
 from app.core.localization import msg, render_labels
+from app.models.cloud_drive import DriveGrant
 from app.models.identity import User
-from app.modules.cloud_drive import files, grants, imports, providers
+from app.modules.cloud_drive import continuations, files, grants, imports, providers
 from app.modules.cloud_drive.providers import Provider
 
 router = APIRouter(tags=["personal-cloud-storage"])
@@ -48,6 +51,19 @@ class Browse(BaseModel):
     folder: str | None = Field(default=None, max_length=8192)
 
 
+class Link(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    assistant: StrictBool = False
+    channel: uuid.UUID | None = None
+    continuation: continuations.Continuation | None = None
+
+
+class Access(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    assistant: StrictBool
+    continuation: continuations.Continuation | None = None
+
+
 class Import(BaseModel):
     model_config = ConfigDict(extra="forbid")
     ticket: str = Field(min_length=32, max_length=8192)
@@ -68,10 +84,20 @@ def authorize(
     user: Owner,
     db: DB,
     cred: Annotated[HTTPAuthorizationCredentials, Depends(_bearer)],
+    data: Link | None = None,
 ):
-    providers.client_for(provider)
+    data = data or Link()
+    if data.continuation:
+        if not data.assistant:
+            raise Forbidden(msg("drive.consentRequired"))
+        continuations.locate(db, user.id, provider, data.continuation)
     limit_auth(db, request, "drive_" + str(user.id))
-    url, browser = grants.start(db, user, provider, cred.credentials)
+    url, browser = grants.start(
+        db, user, provider, cred.credentials,
+        assistant=data.assistant,
+        channel=str(data.channel) if data.channel else None,
+        continuation=data.continuation.model_dump(mode="json") if data.continuation else None,
+    )
     response.set_cookie(
         _TOKEN + provider,
         browser,
@@ -88,6 +114,8 @@ def authorize(
 @router.get("/cloud/oauth/{provider}/callback", include_in_schema=False)
 def callback(provider: Provider, request: Request, db: DB):
     success = False
+    linked = {}
+    destination = "/projects?account=drives"
     try:
         query = request.query_params
         success = grants.finish(
@@ -96,20 +124,28 @@ def callback(provider: Provider, request: Request, db: DB):
             query.get("state", ""),
             request.cookies.get(_TOKEN + provider, ""),
             "" if query.get("error") else query.get("code", ""),
+            linked=linked,
         )
         db.commit()
     except AppError:
+        success = False
         db.rollback()
+    destination = linked.get("destination", destination)
+    channel = "inspiration-drive"
+    if linked.get("channel"):
+        channel += "-" + str(uuid.UUID(linked["channel"]))
     # No provider text, state, code, credentials, external URLs or analytics in the response.
     nonce = secrets.token_urlsafe(24)
     message = escape(render_labels(msg("drive.linked" if success else "drive.linkFailed")))
+    target = json.dumps(destination)
     result = HTMLResponse(
         '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
         f"<title>{message}</title><p>{message}</p>"
-        f'<script nonce="{nonce}">history.replaceState(null,"","/projects?account=drives");'
-        'if ("BroadcastChannel" in window) { const c = new BroadcastChannel("inspiration-drive");'
+        f'<script nonce="{nonce}">history.replaceState(null,"",{target});'
+        'if ("BroadcastChannel" in window) { const c = new BroadcastChannel('
+        f'{json.dumps(channel)});'
         f'c.postMessage("{("linked" if success else "failed")}");c.close();}}'
-        'window.close();setTimeout(()=>location.replace("/projects?account=drives"),300);</script>',
+        f'window.close();setTimeout(()=>location.replace({target}),300);</script>',
         headers={
             "Cache-Control": "no-store",
             "Referrer-Policy": "no-referrer",
@@ -119,8 +155,34 @@ def callback(provider: Provider, request: Request, db: DB):
             ),
         },
     )
-    result.delete_cookie(_TOKEN + provider, secure=True, httponly=True, samesite="lax", path="/")
+    if linked.get("matched"):
+        # A stale callback from a different tab must not clear the active browser cookie.
+        result.delete_cookie(
+            _TOKEN + provider, secure=True, httponly=True, samesite="lax", path="/",
+        )
     return result
+
+
+@router.put("/me/drives/{provider}/assistant", status_code=204)
+def set_access(provider: Provider, data: Access, db: DB, user: Owner):
+    pair = (
+        continuations.locate(db, user.id, provider, data.continuation)
+        if data.continuation else None
+    )
+    if pair and not data.assistant:
+        continuations.release(db, pair, None)
+        return
+    if data.assistant:
+        providers.client_for(provider, db)
+    row = db.scalar(select(DriveGrant).where(
+        DriveGrant.user_id == user.id, DriveGrant.provider == provider,
+    ).with_for_update())
+    if not row or not row.epoch:
+        raise providers.Reconnect()
+    row.assistant_epoch = (row.assistant_epoch or uuid.uuid4()) if data.assistant else None
+    row.pending_hash = None
+    if pair:
+        continuations.release(db, pair, row.assistant_epoch)
 
 
 @router.delete("/me/drives/{provider}", status_code=204)

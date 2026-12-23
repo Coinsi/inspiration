@@ -97,7 +97,9 @@ export type ChatRun = Partial<AgentOptions> & {
   followup_route?: "answer" | "reply" | "append" | "adjust" | "stale";
   main_revision?: number;
   main_event?: number;
-  questions?: {task_id:string; message:string; requires_confirmation?:boolean; image_choices?:string[]}[];
+  questions?: {task_id:string; message:string; requires_confirmation?:boolean; image_choices?:string[];
+    connection?:import("../CloudDrives").ConnectionRequest}[];
+  connected_sources?: import("../CloudDrives").ConnectedSource[];
   direct_request?: boolean;
   automation?: GenerationConsent | null;
   automation_revoked?: boolean;

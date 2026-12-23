@@ -82,6 +82,12 @@ def planning_inputs(run, task):
         and ref.get("start_ms") is None and ref.get("end_ms") is None
         and (str(ref["id"]), ref.get("expected_blob_hash")) in selections
     ]
+    sources = (getattr(task, "state", None) or {}).get("connected_sources", [])
+    imported = {s["id"] for s in sources if s.get("kind") in {"image", "video", "audio"}}
+    added.extend(
+        ref for ref in pins if ref["kind"] == "attachment"
+        and _key(ref) not in bound and ref["id"] in imported
+    )
     return [*added, *fixed], True
 
 

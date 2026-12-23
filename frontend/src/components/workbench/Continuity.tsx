@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { driveNames, type CloudDocument } from "../CloudDrives";
 import { ArrowUp, ArrowUpRight, BookOpenCheck, CheckCircle2, CircleAlert, CircleGauge, Globe2, ListChecks, Plus, Search, Sparkles, X } from "lucide-react";
 import { message, formatLocale } from "@/lib/localization";
 import { useI18n } from "@/lib/i18n";
@@ -55,6 +56,7 @@ function taskLabel(source: Producer) {
     return copy(run.plan_estimate?.status === "estimated" && run.plan_estimate.input_review
       ? "reviewImages" : "plan");
   }
+  if (run.status === "needs_attention" && run.questions?.some(q=>q.connection)) return message("account:drive.waiting");
   if (run.status === "needs_attention" && run.questions?.length) return message("workbench:awaitingYourReply");
   const projection = snapshot(run, source.progress, undefined, outputs);
   const brief = projection && productionBriefStatus(projection);
@@ -128,7 +130,7 @@ export function RunBar({ run, source, disabled, action, setAction, progress, exp
 }) {
   if (!run) return null;
   const options:Followup[] = run.direct_request ? ["interact","ask"] : ["interact","ask","guidance","append"];
-  const canReply = run.questions?.length === 1 && !run.questions[0].requires_confirmation;
+  const canReply = run.questions?.length === 1 && !run.questions[0].requires_confirmation && !run.questions[0].connection;
   if (canReply) options.push("respond");
   return <div className="continuity-bar">
     {run && <>
@@ -141,13 +143,15 @@ export function RunBar({ run, source, disabled, action, setAction, progress, exp
   </div>;
 }
 
-export function RunEvidence({run}:{run:ChatRun}) {
+export function RunEvidence({run, cite}:{run:ChatRun; cite?:(document:CloudDocument)=>void}) {
   const sources=[...(run.web_sources||[])].sort((a,b) =>
     Number(!!b.cited)-Number(!!a.cited) || Number(!!b.read)-Number(!!a.read));
   const goals=run.goals||[], pending=run.queued_goals||[], matches=run.matched_skills||[];
   const documents = run.document_reads ?? [];
+  const files = run.connected_sources || [];
+  const media = files.filter(file=>file.kind!=="text");
   const cited = sources.filter(s => s.cited).length;
-  if (!documents.length && !sources.length && !matches.length && !pending.length && goals.length<2) return null;
+  if (!media.length && !documents.length && !sources.length && !matches.length && !pending.length && goals.length<2) return null;
   return <div className="continuity-proof">
     {goals.length>1 && <details>
       <summary><ListChecks size={14}/>{copy("goals")} · {goals.length}</summary>
@@ -160,12 +164,30 @@ export function RunEvidence({run}:{run:ChatRun}) {
       <ul>{matches.map((s,i)=><li key={i}>{s.name} · v{s.revision}</li>)}</ul></details>}
     {!!documents.length && <details>
       <summary><BookOpenCheck size={14}/>{copy("documents", {count:documents.length})}</summary>
-      <ul>{documents.map(doc => <li key={doc.id}>{doc.name} · {doc.read_chars
-        ? copy("readChars", {
-            read:doc.read_chars.toLocaleString(formatLocale()),
-            length:doc.length.toLocaleString(formatLocale()),
-          })
-        : copy("unread")}</li>)}</ul>
+      <ul>{documents.map(doc => {
+        const source = files.find(file=>file.id===doc.id);
+        const modified = source?.modified_at && new Date(source.modified_at);
+        return <li key={doc.id}>
+          {source && message(driveNames[source.provider])+" · "}{doc.name} · {doc.read_chars
+            ? copy("readChars", {
+                read:doc.read_chars.toLocaleString(formatLocale()),
+                length:doc.length.toLocaleString(formatLocale()),
+              })
+            : copy("unread")}
+          {modified && Number.isFinite(modified.valueOf()) && <> · {modified.toLocaleString(formatLocale(),{
+            dateStyle:"medium",timeStyle:"short",
+          })}</>}
+          {source && cite && <button type="button" className="drive-cite"
+            aria-label={message("workbench:search.use",{title:doc.name})}
+            onClick={()=>cite({id:doc.id,name:doc.name,provider:source.provider,length:doc.length})}>
+            <Plus size={13}/>{message("account:drive.cite")}
+          </button>}
+        </li>;
+      })}</ul>
+    </details>}
+    {!!media.length && <details>
+      <summary><BookOpenCheck size={14}/>{message("account:drive.imported",{count:media.length})}</summary>
+      <ul>{media.map(file=><li key={file.id}>{message(driveNames[file.provider])} · {file.name}</li>)}</ul>
     </details>}
     {!!sources.length && <details>
       <summary><Globe2 size={14}/>{cited && cited < sources.length

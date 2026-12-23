@@ -37,6 +37,7 @@ const AdminQuotas = lazy(() => import("@/pages/admin/Quotas"));
 const AdminSystem = lazy(() => import("@/pages/admin/System"));
 const AdminAudit = lazy(() => import("@/pages/admin/Audit"));
 const AdminBilling = lazy(() => import("@/pages/admin/Billing"));
+const AdminConnections = lazy(() => import("@/pages/admin/Connections"));
 
 const AssetDetail = lazy(() => import("@/pages/AssetDetail"));
 const Assets = lazy(() => import("@/pages/Assets"));
@@ -152,6 +153,7 @@ export default function App() {
             <Route path="projects" element={<AdminProjects />} />
             <Route path="quotas" element={<AdminQuotas />} />
             <Route path="billing" element={<AdminBilling />} />
+            <Route path="connections" element={<AdminConnections />} />
             <Route path="system" element={<AdminSystem />} />
             <Route path="audit" element={<AdminAudit />} />
             <Route path="website" element={<WebsiteAdmin />} />

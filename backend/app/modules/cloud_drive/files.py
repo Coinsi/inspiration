@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import time
+from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from urllib.parse import quote, urljoin, urlsplit
 
@@ -35,7 +36,22 @@ def _headers(access):
     return {"Authorization": "Bearer " + access}
 
 
-def _entry(file_id, name, *, size=None, mode="file", version="", folder=None):
+def _modified(value):
+    if not value:
+        return None
+    try:
+        if str(value).isdigit():
+            raw = int(value)
+            return datetime.fromtimestamp(raw / 1000 if raw >= 10**12 else raw, UTC).isoformat()
+        instant = datetime.fromisoformat(str(value))
+        if instant.tzinfo:
+            return instant.astimezone(UTC).isoformat()
+    except (ValueError, TypeError, OverflowError, OSError):
+        pass
+    return None
+
+
+def _entry(file_id, name, *, size=None, mode="file", version="", folder=None, modified=None):
     name = " ".join(str(name or "").replace("\\", "/").rsplit("/", 1)[-1].split())[:255]
     if not name or not file_id or not SAFE_ID.fullmatch(str(file_id)):
         return None
@@ -43,7 +59,7 @@ def _entry(file_id, name, *, size=None, mode="file", version="", folder=None):
     kind = "unsupported"
     if mode == "folder":
         kind = "folder"
-    elif mode in {"docx", "google_doc"} or (mode == "file" and ext in TEXT):
+    elif mode in {"docx", "google_doc", "mcp_doc"} or (mode == "file" and ext in TEXT):
         kind = "text"
     elif mode == "file":
         kind = next((key for key, formats in EXTENSIONS.items() if ext in formats), kind)
@@ -61,6 +77,7 @@ def _entry(file_id, name, *, size=None, mode="file", version="", folder=None):
         "size_bytes": size,
         "version": str(version or "")[:128],
         "folder": folder,
+        "modified_at": _modified(modified),
     }
 
 
@@ -80,7 +97,10 @@ def _google(access, query, folder, cursor):
         params={
             "q": " and ".join(clauses),
             "pageSize": PAGE_SIZE,
-            "fields": "nextPageToken,files(id,name,mimeType,size,version,capabilities/canDownload)",
+            "fields": (
+                "nextPageToken,files(id,name,mimeType,size,version,modifiedTime,"
+                "capabilities/canDownload)"
+            ),
             "orderBy": "folder,modifiedTime desc",
             "supportsAllDrives": "true",
             "includeItemsFromAllDrives": "true",
@@ -103,6 +123,7 @@ def _google(access, query, folder, cursor):
                 mode=mode,
                 size=row.get("size"),
                 version=row.get("version"),
+                modified=row.get("modifiedTime"),
             )
         )
     return items, raw.get("nextPageToken")
@@ -127,6 +148,7 @@ def _baidu(access, query, folder, cursor):
                 size=row.get("size"),
                 version=row.get("md5") or row.get("server_mtime"),
                 folder=row.get("path") if directory else None,
+                modified=row.get("server_mtime"),
             )
         )
     more = str(raw.get("has_more", int(len(items) >= PAGE_SIZE))).lower() in {"true", "1"}
@@ -159,7 +181,10 @@ def _feishu(access, query, folder, cursor):
             # that hint for format detection, never as a download URL.
             if mode == "doc" and "/docx/" in str(row.get("url", "")):
                 mode = "docx"
-            items.append(_entry(row.get("docs_token"), row.get("title"), mode=mode))
+            items.append(_entry(
+                row.get("docs_token"), row.get("title"), mode=mode,
+                modified=row.get("edit_time") or row.get("modified_time"),
+            ))
         return items, offset + len(rows) if data.get("has_more") and rows else None
     data = providers.api(
         "GET",
@@ -177,10 +202,32 @@ def _feishu(access, query, folder, cursor):
             row.get("name"),
             mode=row.get("type"),
             version=row.get("modified_time"),
+            modified=row.get("modified_time"),
         )
         for row in data.get("files") or []
     ]
     return items, data.get("next_page_token") if data.get("has_more") else None
+
+
+def _versions(access, entries):
+    """One batch for a Feishu search page. Missing metadata never implies 'latest'."""
+    docs = {e["remote"]: e for e in entries if e and e["mode"] in ("docx", "file")
+            and not e["modified_at"]}
+    if not docs:
+        return
+    try:
+        data = providers.api(
+            "POST", FEISHU + "/drive/v1/metas/batch_query", headers=_headers(access),
+            json={"request_docs": [
+                {"doc_token": key, "doc_type": item["mode"]} for key, item in docs.items()
+            ]},
+        )
+    except CapabilityUnsupported:
+        return
+    for meta in data.get("data", {}).get("metas", []):
+        if entry := docs.get(meta.get("doc_token")):
+            entry["modified_at"] = _modified(meta.get("latest_modify_time"))
+            entry["version"] = entry["modified_at"] or ""
 
 
 _ADAPTERS = {"google": _google, "baidu": _baidu, "feishu": _feishu}
@@ -205,7 +252,7 @@ def fingerprint(provider, epoch, entry):
     ).hexdigest()
 
 
-def listing(db, user_id, provider, args):
+def listing(db, user_id, provider, args, *, assistant=None):
     folder = expected = cursor = None
     if args.folder:
         expected, selected = resolve(user_id, provider, args.folder, folder=True)
@@ -224,18 +271,29 @@ def listing(db, user_id, provider, args):
         ):
             raise Conflict(msg("drive.expired"))
         expected = epoch
-    access, epoch = grants.access(db, user_id, provider, expected=expected)
+    client = providers.client_for(provider, db)
+    access, epoch = grants.access(
+        db, user_id, provider, expected=expected, assistant=assistant, client=client,
+    )
     try:
-        entries, next_page = _ADAPTERS[provider](access, args.query, folder, cursor)
+        if client.transport == "mcp":
+            from app.modules.cloud_drive import feishu_mcp
+
+            entries, next_page = feishu_mcp.search(access, args.query, folder, cursor)
+        else:
+            entries, next_page = _ADAPTERS[provider](access, args.query, folder, cursor)
+            if provider == "feishu" and assistant and args.query:
+                _versions(access, entries)
     except (KeyError, ValueError, TypeError, AttributeError):
         raise CapabilityUnsupported(msg("drive.unavailable")) from None
-    grants.check(db, user_id, provider, epoch)
+    grants.check(db, user_id, provider, epoch, assistant=assistant)
     return {
         "items": [
             {
                 "name": entry["name"],
                 "size_bytes": entry["size_bytes"],
                 "kind": entry["kind"],
+                "modified_at": entry.get("modified_at"),
                 "ticket": _issue(user_id, provider, epoch, entry),
             }
             for entry in entries[:PAGE_SIZE]
@@ -320,6 +378,11 @@ def transfer(provider, access, item, destination):
     limit = {"text": providers.MAX_DOCUMENT, "image": MAX_IMAGE_BYTES}.get(
         item["kind"], providers.MAX_MEDIA
     )
+    if provider == "feishu" and item["mode"] == "mcp_doc":
+        from app.modules.cloud_drive import feishu_mcp
+
+        destination.write(feishu_mcp.fetch(access, item["remote"]))
+        return
     if provider == "feishu" and item["mode"] == "docx":
         data = providers.api(
             "GET",

@@ -1,0 +1,36 @@
+.connection-services article {
+  display: grid; grid-template-columns: auto minmax(145px, 1fr) minmax(160px, .8fr) minmax(84px, .4fr) auto;
+  gap: 16px; align-items: center; padding: 22px;
+}
+.connection-services article + article { border-top: 1px solid hsl(var(--border)); }
+.connection-services h2 { font-size: 16px; font-weight: 600; }
+.connection-service p, .connection-count, .connection-state, .connection-editor :is(p,summary,code) {
+  font-size: 13px; color: hsl(var(--muted)); line-height: 1.6;
+}
+.connection-state, .connection-saved, .connection-editor a { display: flex; align-items: center; gap: 6px; }
+.connection-state::before { content:""; width: 7px; height: 7px; background: currentColor; border-radius: 50%; }
+.connection-state[data-enabled="true"], .connection-saved, .connection-editor a, .connection-editor [role="status"] { color: hsl(var(--accent)); }
+.connection-saved { margin-bottom: 14px; font-size: 14px; }
+.connection-editor { display: grid; gap: 17px; font-size: 14px; }
+.connection-field { display: grid; gap: 7px; }
+.connection-editor > *, .connection-field input, .connection-field-title { min-width: 0; }
+.connection-field-title, .connection-footer, .connection-grant { display: flex; align-items: center; gap: 10px; }
+.connection-field-title { justify-content: space-between; }
+.connection-field-title a { font-size: 13px; }
+.connection-field-title a:hover { text-decoration: underline; }
+.connection-grant { align-items: flex-start; padding-block: 4px; }
+.connection-grant svg { flex-shrink: 0; color: hsl(var(--accent)); }
+.connection-grant strong { font-weight: 600; }
+.connection-grant p { margin-top: 5px; }
+.connection-editor [role="alert"] { color: hsl(var(--danger)); }
+.connection-editor summary { cursor: pointer; }
+.connection-editor code { display: block; padding: 10px 0; overflow-wrap: anywhere; }
+.connection-footer { padding-top: 16px; border-top: 1px solid hsl(var(--border)); flex-wrap: wrap; }
+.connection-footer > :first-child { margin-right: auto; }
+@media (max-width: 840px) {
+  .connection-services article { grid-template-columns: 38px 1fr auto; gap: 10px; padding-inline: 14px; }
+  .connection-service { grid-column: 2; }
+  .connection-count { grid-column: 2 / -1; grid-row: 2; }
+  .connection-state { grid-column: 2; grid-row: 3; }
+  .connection-services article > button { grid-row: 1; grid-column: 3; }
+}

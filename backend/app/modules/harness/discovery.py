@@ -14,6 +14,8 @@ MAX_QUERY = 160
 # Examples are retrieval metadata, never intent or authority. Extensions remain
 # searchable by their own description, group, name and declared output.
 _HINTS = {
+    "cloud.search": "在飞书云文档、百度网盘或 Google Drive 搜索个人文件。find drive files",
+    "cloud.open": "打开已查到的文档原文、图片、视频或音频。open drive file",
     "media.quote": "估价、询价、只报价，核对一批生成任务的积分，不提交。quote price",
     "media.plan": "规划图片、视频或音频的生成批次，交用户审核方案。generation plan",
     "media.models": "核对模型输入、参考素材和规格限制。model capabilities",

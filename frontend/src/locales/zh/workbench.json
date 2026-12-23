@@ -1,4 +1,6 @@
 {
+  "run.cloud.search": "搜索已连接的应用",
+  "run.cloud.open": "读取云端文件",
   "memory.original": "查看原对话",
   "memory.synonyms": "如 配乐，BGM，soundtrack",
   "memory.termsInvalid": "最多 5 个词，用逗号分隔。每个词 2–32 个字符。",

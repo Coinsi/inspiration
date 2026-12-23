@@ -603,6 +603,16 @@ def start(db, ctx, conversation, message, data, history):
             }
             from app.modules.harness import research
 
+            if not (side or data.media or data.production):
+                from app.modules.cloud_drive.grants import assistant_clients
+
+                clients, documents_only = assistant_clients(db, ctx.user.id)
+                if clients:
+                    run.context = {
+                        **run.context,
+                        "drive_access": clients,
+                        "drive_documents_only": documents_only,
+                    }
             if not side and (not data.media or contextual_media):
                 from app.modules.harness.chat_inputs import remember
 
@@ -1019,6 +1029,8 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "task_id": str(t.id),
             "message": t.state.get("question") or label_ref("conversation.moreInformation"),
             **({"image_choices": t.state["image_choices"]} if t.state.get("image_choices") else {}),
+            **({"connection": t.state["connection_request"]}
+               if t.state.get("connection_request") else {}),
             "guidance_id": t.state.get("guidance_id"),
             "requires_confirmation": bool(t.state.get("guidance_confirmation")),
         }
@@ -1277,6 +1289,9 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
             "queued_goals": [t.goal[:180] for t in rows if t.state.get("appended")
                              and t.status in {"blocked", "queued"}],
             **cloud_tools.summary(run.context.get("cloud_documents"), rows),
+            **({"connected_sources": sources} if (
+                sources := [s for t in rows for s in t.state.get("connected_sources", [])]
+            ) else {}),
             "web_sources": web_tools.summary(rows),
             "revision": run.revision,
             "status": run.status,

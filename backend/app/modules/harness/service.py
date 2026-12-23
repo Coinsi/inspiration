@@ -130,8 +130,9 @@ def _view_state(task):
     # Existing clients read this key. Never resurrect a JSON snapshot left by
     # an older worker after a retry or interrupted stream.
     state = task.state
-    if "model_preview" in state:
-        state = {k: v for k, v in state.items() if k != "model_preview"}
+    private = {"model_preview", "drive_handles", "connection_action"}
+    if private.intersection(state):
+        state = {k: v for k, v in state.items() if k not in private}
     if task.status == "running" and task.model_preview:
         return {**state, "model_preview": task.model_preview}
     return state
@@ -831,6 +832,14 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             raise Conflict(msg('harness.noStepsToWaitForResponse'))
         for task in targets:
             state = dict(task.state)
+            if pending := state.pop("connection_request", None):
+                # A text reply never acts as OAuth consent. Invalidate the old callback.
+                state.pop("connection_action", None)
+                state.pop("question", None)
+                run.context = {**run.context, "drive_access": {
+                    k: v for k, v in run.context.get("drive_access", {}).items()
+                    if k != pending["provider"]
+                }}
             # A later clarification supplements rather than erases earlier
             # user choices. Keep only authenticated answers to this task.
             if run.conversation_id and state.get("answer"):

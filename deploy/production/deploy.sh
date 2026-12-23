@@ -90,6 +90,14 @@ if [[ "$schema_changed" == true ]]; then
 fi
 "${compose[@]}" "${profile[@]}" up -d --wait --wait-timeout 240
 "${compose[@]}" exec -T api python -c "from app.core.crypto import encrypt,decrypt; assert decrypt(encrypt('deployment-check')) == 'deployment-check'"
+"${compose[@]}" exec -T api python - <<'PY'
+from app.core.database import SessionLocal
+from app.modules.cloud_drive.providers import SERVICES, cipher, configured, overrides, public_origin
+with SessionLocal() as db:
+    rows = overrides(db)
+    print("Drive admin ready:", bool(public_origin() and cipher()))
+    print("Configured personal drive providers:", sum(bool(configured(p, rows=rows)) for p in SERVICES))
+PY
 if [[ "$previous_search" != "$("${compose[@]}" ps -q search)" ]]; then
     # Test from the actual API network, once per search service revision. Use
     # public sample terms only, no user input, model calls or paid providers.
@@ -99,8 +107,6 @@ from app.adapters.public_web import search
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models.creative import Resource
-from app.modules.cloud_drive.providers import SERVICES, configured
-print("Configured personal drive providers:", sum(bool(configured(p)) for p in SERVICES))
 with SessionLocal() as session:
     count = session.scalar(select(func.count()).select_from(Resource).where(Resource.official))
     print("Creative catalogue ready, official entries:", count)

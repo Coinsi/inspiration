@@ -122,19 +122,23 @@ def _media(db, ctx, filename, path, key, fingerprint):
         attachments.cleanup_staging(attachment_id)
 
 
-def import_file(db, ctx, provider, data):
-    providers.client_for(provider)
+def import_file(db, ctx, provider, data, *, assistant=None):
+    client = providers.client_for(provider, db)
     user_id, project_id = ctx.user.id, ctx.project.id
     expected, entry = files.resolve(user_id, provider, data.ticket)
     fingerprint = files.fingerprint(provider, expected, entry)
     document = entry["kind"] == "text"
     if previous := _previous(db, user_id, project_id, data.request_key, fingerprint, document):
+        if assistant:
+            grants.check(db, user_id, provider, uuid.UUID(expected), assistant=assistant)
         return previous
     if not _TRANSFERS.acquire(blocking=False):
         raise Conflict(msg("drive.busy"))
     path = None
     try:
-        access, epoch = grants.access(db, user_id, provider, expected=expected)
+        access, epoch = grants.access(
+            db, user_id, provider, expected=expected, assistant=assistant, client=client
+        )
         limit = providers.MAX_DOCUMENT if document else providers.MAX_MEDIA
         upload_budget.check_space(min(entry.get("size_bytes") or limit, limit))
         # Text never needs plaintext staging. Keep media on the same filesystem as
@@ -150,7 +154,7 @@ def import_file(db, ctx, provider, data):
                 path = Path(stream.name)
                 files.transfer(provider, access, entry, stream)
         # Recheck the live grant and membership after I/O before publishing anything.
-        grants.check(db, user_id, provider, epoch)
+        grants.check(db, user_id, provider, epoch, assistant=assistant)
         live = current_project_context(db, project_id, user_id)
         if not live:
             raise Forbidden(msg("drive.expired"))

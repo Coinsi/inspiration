@@ -130,6 +130,13 @@ def pending_origin(state):
         return "credit_retry"
     if not pending or state.get("pending_model_context") or state.get("pending_memory_versions"):
         return None
+    if "connection_retry" in state:
+        if (
+            pending.get("kind") != "tool" or pending.get("tool") != "cloud.search"
+            or registry.fingerprint(pending) != state["connection_retry"]
+        ):
+            raise Conflict(msg("harness.decisionChanged"))
+        return "connection"
     if _receipt_control(state, pending):
         return "receipt_control"
     if outline := state.get("outline"):

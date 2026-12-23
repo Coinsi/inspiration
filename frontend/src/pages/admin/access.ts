@@ -9,7 +9,7 @@ export function useAdminAccess() {
   const finance = superAdmin || role === "finance";
   function visible(path: string) {
     if (["/admin/website", "/admin/blog", "/admin/creative"].includes(path)) return operate || role === "editor";
-    if (["/admin/projects", "/admin/billing"].includes(path)) return superAdmin;
+    if (["/admin/projects", "/admin/billing", "/admin/connections"].includes(path)) return superAdmin;
     if (
       [
         "/admin/models",

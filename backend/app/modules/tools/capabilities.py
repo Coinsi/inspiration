@@ -159,6 +159,11 @@ def _unavailable(name, policy, ctx, context):
     elif context is not None:
         if name == "cloud.read" and not context.input_context.get("cloud_documents"):
             reason = render_labels(msg("drive.noDocument"))
+        elif name in {"cloud.search", "cloud.open"} and not (
+            context.input_context.get("drive_access")
+            and context.input_context.get("conversation_id")
+        ):
+            reason = render_labels(msg("drive.disabled"))
         elif name.startswith("web."):
             from app.core.config import settings
 

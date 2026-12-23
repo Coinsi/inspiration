@@ -148,7 +148,7 @@ def authorize_generation(run, pending, accepted, grant):
 
 def tool_context(run, grants=None, *, task=None):
     from app.core.config import settings
-    from app.modules.harness import file_pins
+    from app.modules.harness import connected_apps, file_pins
 
     root_scope = run.context.get("scope") or []
     selected = (grants or {}).get("scope")
@@ -166,8 +166,9 @@ def tool_context(run, grants=None, *, task=None):
             file_pins.READS: (getattr(task, "state", None) or {}).get(file_pins.READS, {}),
             "narrowed_scope": bool(root_scope and effective != root_scope),
             "use_memory": bool(run.conversation_id and run.context.get("use_memory")),
+            "drive_access": connected_apps.scope(run, task),
             "allow_web": bool(
-                run.conversation_id
+                run.conversation_id and not run.context.get("private_drive")
                 and (run.context.get("allow_web") or run.context.get("web_references"))
                 and settings.web_research_enabled
             ),

@@ -1,4 +1,6 @@
 {
+  "run.cloud.search": "Search connected apps",
+  "run.cloud.open": "Open a cloud file",
   "memory.original": "Open source conversation",
   "memory.synonyms": "e.g. BGM, music, soundtrack",
   "memory.termsInvalid": "Up to 5 comma-separated terms of 2–32 characters each.",

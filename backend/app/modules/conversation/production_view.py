@@ -66,6 +66,8 @@ _STATE = (
     "matched_skills",
     "web_sources",
     "cloud_reads",
+    "connection_request",
+    "connected_sources",
     "appended",
     "checkpoint",
 )

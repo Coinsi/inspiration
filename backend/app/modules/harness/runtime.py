@@ -280,7 +280,8 @@ def prepare(db, ticket, *, reserve_text=False):
         dependencies = [found[key] for key in ids]
     context = tool_context(run, ticket, task)
     names = task.state.get("loaded_tools", task.specification.get("tools", []))
-    if (not names and research.focused(run, task) and not task.state.get("steps")
+    if (not names and not research.choosing_source(run, task)
+            and research.focused(run, task) and not task.state.get("steps")
             and "read" in run.policy["effects"]):
         # Same permission/contract checks as discovery. These two read-only
         # schemas save a model round trip, without executing a guessed query.
@@ -352,6 +353,12 @@ def prepare(db, ticket, *, reserve_text=False):
         packet["earlier_messages"] = "production.read_history"
     if run.context.get("quote_only"):
         packet["quote_only"] = True
+    if access := context.input_context.get("drive_access"):
+        packet["connected_apps"] = {
+            name: "ready" if consent else "connect" for name, consent in access.items()
+        }
+        if docs_only := [p for p in run.context.get("drive_documents_only", []) if p in access]:
+            packet["drive_documents_only"] = docs_only
     if (
         context.input_context.get("cloud_documents") and task.role != "impact"
         and not research.reviewing(task)
@@ -410,7 +417,9 @@ def prepare(db, ticket, *, reserve_text=False):
         book_reading.attach(
             db, locked, packet, reading["books"], focused=research.focused(run, task)
         )
-    if investigation := research.packet_for(run, task):
+    if not research.choosing_source(run, task) and (
+        investigation := research.packet_for(run, task)
+    ):
         # Recheck cached evidence before reusing it, including after resumption.
         research.prepare_evidence(db, ctx, task.state.get("research", {}), investigation)
         packet["research"] = investigation
@@ -575,6 +584,16 @@ def prepare(db, ticket, *, reserve_text=False):
         current = [ref for ref in current if not (
             ref["kind"] == "generation" and ref["id"] in generated
         )]
+    if task.state.get("connected_sources"):
+        # A connected file may be a reference for video generation even on a text
+        # planner. Never claim pixels were seen or let optional previews break it.
+        visual = {
+            s["id"] for s in task.state["connected_sources"]
+            if s["kind"] in {"image", "video"}
+        }
+        room = modalities.get("max_images", 0) - sum(r["id"] not in visual for r in current)
+        include = [r["id"] for r in current if r["id"] in visual][:max(room, 0)]
+        current = [r for r in current if r["id"] not in visual or r["id"] in include]
     if generation_packet:
         current = (
             [
@@ -762,7 +781,8 @@ def apply_action(db, ticket, action):
     from app.modules.tools.registry import fingerprint as digest
 
     origin = attempt.operation.get("origin")
-    if origin in {"credit_retry", "receipt_control", "outline_read", "assembly", "delivery"}:
+    if origin in {"credit_retry", "receipt_control", "outline_read", "assembly", "delivery",
+                  "connection"}:
         if checkpoint.pending_origin(state) != origin:
             raise Conflict(msg("harness.decisionChanged"))
         pending = kernel.ACTION.validate_python(state["pending_action"])
@@ -848,7 +868,7 @@ def apply_action(db, ticket, action):
     corrections = state.get("decision_retries", 0)
     for key in (
         "pending_action", "pending_memory_versions", "pending_model_context",
-        "pending_retry", "authorized_receipt_job_id", "pending_delivery",
+        "pending_retry", "authorized_receipt_job_id", "pending_delivery", "connection_retry",
         "decision_feedback", "decision_retries", "model_service_retries", "repair_finish",
         "retry_after", "model_waits",
     ):
@@ -1146,13 +1166,19 @@ def apply_action(db, ticket, action):
                 allowed_effects=allowed_effects,
                 allow_charges=context.input_context["execution"]["generation_authorized"],
                 invocation_id=ticket["attempt_id"],
-                **({"release_for_web": True} if action.tool.startswith("web.") else {}),
+                **({"release_for_web": True} if (
+                    action.tool.startswith("web.") or action.tool in {"cloud.search", "cloud.open"}
+                ) else {}),
             ).model_dump(mode="json")
             # A cancel/replan can arrive during execution; keep the receipt as a
             # late attempt without publishing it into the current task state.
             locked = _get_locked(db, ticket)
             if not locked:
-                service.finish_attempt(db, ticket, locked=locked, result=_trim_receipt(receipt))
+                late = _trim_receipt(receipt)
+                if action.tool in {"cloud.search", "cloud.open", "cloud.read"}:
+                    # A canceled turn may retain the operation status but no late private data.
+                    late = {"tool": action.tool, "status": receipt["status"], "discarded": True}
+                service.finish_attempt(db, ticket, locked=locked, result=late)
                 return
             research.observe(run, task, state, receipt, action.arguments)
             if action.tool in skill_routing.READERS:
@@ -1167,6 +1193,16 @@ def apply_action(db, ticket, action):
                 from app.modules.harness import web_tools
 
                 web_tools.track(state, context, receipt)
+            if action.tool in {"cloud.search", "cloud.open"}:
+                from app.modules.harness import connected_apps
+
+                if (
+                    run.context.get("reading_thread", {}).get("origin") in {"project", "history"}
+                    and not state.get("research")
+                ):
+                    run.context = {k: v for k, v in run.context.items() if k != "reading_thread"}
+                if connected_apps.track(db, locked, state, receipt, context, action, ticket):
+                    return
             if action.tool == "cloud.read":
                 from app.modules.harness import cloud_tools
 
@@ -1511,7 +1547,7 @@ def apply_action(db, ticket, action):
             problem = web_tools.check_answer(state, action.message, focus)
         if (
             not problem and expected == "reply" and task.key == "coordinator"
-            and run.context.get("cloud_documents")
+            and (run.context.get("cloud_documents") or state.get("drive_content_requested"))
             and action.basis not in ("insufficient", "unrelated")
             and not any(v["read_chars"] for v in state.get("cloud_reads", {}).values())
         ):

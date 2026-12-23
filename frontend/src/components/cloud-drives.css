@@ -34,9 +34,44 @@ button.drive-account-row:hover { background: hsl(var(--fg) / .05); }
 .drive-list small { font-size: 12px; color: hsl(var(--muted)); }
 .drive-list :is(svg,small) { flex-shrink: 0; }
 .drive-actions { border-top: 1px solid hsl(var(--border)); justify-content: space-between; padding-top: 14px; margin-top: 10px; }
-@media (max-width: 540px) {
+.drive-cite {
+  display: inline-flex; align-items: center; gap: 2px; color: hsl(var(--accent));
+  vertical-align: middle; padding: 3px 6px; margin-inline-start: 5px; border-radius: 6px;
+}
+.drive-cite:hover { background: hsl(var(--accent) / .08); }
+.drive-account-setting { flex-wrap: wrap; }
+.drive-account-actions, .drive-picker-link, .drive-request-actions {
+  display: flex; align-items: center; gap: 6px;
+}
+.drive-picker-link { font-size: 14px; color: hsl(var(--accent)); }
+.drive-permission { max-width: 100%; }
+.drive-permission .studio-select-trigger { min-height: 32px; font-size: 13px; }
+.drive-request {
+  display: flex; gap: 14px; align-items: flex-start; max-width: 500px; margin: 14px 0;
+  background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 16px;
+  padding: 18px; line-height: 1.55; scroll-margin-block: 72px;
+}
+.drive-request-content { min-width: 0; flex: 1; }
+.drive-request strong { display: block; font-size: 16px; font-weight: 600; }
+.drive-request p { margin: 6px 0; font-size: 14px; }
+.drive-request-query {
+  display: block; font-size: 14px; margin-top: 5px; overflow-wrap: anywhere;
+  color: hsl(var(--accent)); grid-column: 1 / -1;
+}
+.drive-request p:not(.drive-failure) { color: hsl(var(--muted)); }
+.drive-request-actions { margin-top: 14px; gap: 8px; flex-wrap: wrap; }
+.drive-request-details { margin-inline-start: auto; color: hsl(var(--muted)); font-size: 13px; padding: 6px 0; }
+.drive-request-details:hover { color: hsl(var(--fg)); text-decoration: underline; }
+@media (max-width: 650px) {
   .drive-account-row { gap: 8px; }
   .drive-account-row button { padding-inline: 6px; }
-  .drive-actions { flex-wrap: wrap; }
+  .drive-permission { flex-basis: 100%; order: 1; padding-inline-start: 46px; }
+  .drive-permission .studio-select-trigger { width: 100%; }
   .drive-info small { font-size: 12px; }
+  .drive-actions { flex-wrap: wrap; }
+  .drive-request { padding: 14px; display: grid; gap: 4px 10px; grid-template-columns: 32px 1fr; align-items: center; }
+  .drive-request .drive-icon { width: 32px; height: 32px; }
+  .drive-request-content { display: contents; }
+  .drive-request p, .drive-request-actions { grid-column: 1 / -1; }
+  .drive-request-actions { margin-top: 5px; }
 }
