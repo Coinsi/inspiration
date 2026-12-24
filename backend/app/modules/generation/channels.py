@@ -299,8 +299,25 @@ def profile(db, project_id, model_id):
     return row
 
 
+def catalog_modality(kind, name, config, capabilities):
+    """Legacy connections predate the modality field, even after channel import."""
+    if kind == "llm":
+        return "text"
+    if config.get("modality") in ("image", "video", "audio"):
+        return config["modality"]
+    types = PROTOCOLS.get(config.get("protocol") or name, {}).get("types", [])
+    if len(types) == 1:
+        return types[0]
+    supported = (capabilities or {}).get("modalities")
+    if isinstance(supported, list) and len(supported) == 1 and supported[0] in (
+        "image", "video", "audio"
+    ):
+        return supported[0]
+    return None  # Older multi-output connections must retain all their picker modes.
+
+
 def profile_modality(row):
-    return row.config.get("modality") or ("text" if row.kind == "llm" else "image")
+    return catalog_modality(row.kind, row.provider_name, row.config, row.capabilities) or "image"
 
 
 def video_profile(config, endpoint):
@@ -686,7 +703,7 @@ def save_models(db, ctx, channel_id, models, *, model_id=None):
                         model.revision += 1
             for other in defaults:
                 if (
-                    other.id != row.id and other.config.get("modality") == data.modality
+                    other.id != row.id and profile_modality(other) == data.modality
                     and other.config.get("is_default")
                 ):
                     other.config = {
@@ -710,7 +727,7 @@ def _write_model(db, ctx, ch, row, data, *, editing):
     if data.audience is not None:
         row.audience = audience_value(db, ctx.project.id, data.audience)
     old_name = row.config.get("display_name", row.provider_name)
-    old_modality = row.config.get("modality")
+    old_modality = profile_modality(row) if editing else None
     same_model = (
         row.config.get("model") == data.model
         and row.config.get("protocol") == data.protocol
@@ -827,7 +844,7 @@ def import_legacy(db, ctx):
             "channel_id": str(ch.id),
             "protocol": row.provider_name,
             "display_name": row.config.get("model") or row.provider_name,
-            "revision": 1,
+            "revision": row.config.get("revision", 1) + 1,
         }
         row.endpoint, row.credentials_encrypted = None, None
         count += 1
@@ -889,7 +906,7 @@ def provider_view(db, row, *, directory=None):
         config=r.config,
         enabled=r.enabled and not missing_connection_settings(r),
         endpoint=r.endpoint,
-        display_name=row.config.get("display_name", row.provider_name),
+        display_name=row.config.get("display_name") or row.config.get("model") or row.provider_name,
         channel_name=r.channel_name,
     )
     return result

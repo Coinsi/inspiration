@@ -379,14 +379,15 @@ class ClearDefaultIn(BaseModel):
 
 
 def clear_profile_defaults(db, project_id, modality):
+    from app.modules.generation.channels import profile_modality
+
     for profile in db.scalars(
         select(ProviderConfig).where(
             ProviderConfig.project_id == project_id,
             ProviderConfig.config["is_default"].as_boolean().is_(True),
         )
     ):
-        kind = profile.config.get("modality", "text" if profile.kind == "llm" else "image")
-        if kind == modality and profile.config.get("is_default"):
+        if profile_modality(profile) == modality and profile.config.get("is_default"):
             profile.config = {
                 **profile.config,
                 "is_default": False,

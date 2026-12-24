@@ -54,6 +54,69 @@ def visible(client, base):
     ]
 
 
+def test_legacy_models_can_be_managed_before_and_after_channel_import(studio):
+    client, _, ids = studio
+    base = project(ids)
+    types = {"gpt_image": "image", "openai_video": "video", "cloud_llm": "text"}
+    for name, mode in types.items():
+        response = client.put(
+            base + "/providers",
+            json={
+                "provider_name": name,
+                "kind": "llm" if mode == "text" else "generation",
+                "endpoint": "https://old.example/v1",
+                "token": "legacy-token",
+                "config": {"model": "old-" + mode},
+            },
+        )
+        assert response.status_code == 200, response.text
+
+    previous = client.get(base + MANAGE).json()["items"][0]
+    edited = client.put(
+        base + "/providers",
+        json={
+            "provider_name": previous["provider"],
+            "kind": "llm" if previous["modality"] == "text" else "generation",
+            "endpoint": "https://old.example/v1",
+            "config": {"model": "renamed", "revision": previous["revision"]},
+        },
+    )
+    assert edited.status_code == 200, edited.text
+    change(client, base, previous, "disable", 409)
+
+    revision = 0
+    for migrated in (False, True):
+        models = client.get(base + MANAGE)
+        assert "legacy-token" not in models.text and "old.example" not in models.text
+        assert {r["provider"]: r["modality"] for r in models.json()["items"]} == types
+        for row in models.json()["items"]:
+            assert bool(row["channel_id"]) == migrated
+            change(client, base, row, "disable")
+            prefs = client.get(PREFS, params={"project_id": ids["project"]}).json()["items"]
+            assert row["provider"] not in {p["provider_name"] for p in prefs}
+            change(client, base, item(client, base, row), "enable")
+            change(client, base, item(client, base, row), "default")
+            body = {
+                "project_id": ids["project"],
+                "provider": row["provider"],
+                "action": "default",
+                "revision": revision,
+            }
+            result = client.post(PREFS, json=body)
+            assert result.status_code == 200, result.text
+            revision = result.json()["revision"]
+        assert all(r["is_default"] for r in client.get(base + MANAGE).json()["items"])
+        prefs = client.get(PREFS, params={"project_id": ids["project"]}).json()["items"]
+        assert {p["provider_name"]: p["config"].get("modality", "text") for p in prefs} == types
+        assert {p["display_name"] for p in prefs} == {m["name"] for m in models.json()["items"]}
+        assert all(p["config"].get("personal_default") for p in prefs)
+        assert all(p["config"].get("personal_default") for p in visible(client, base))
+        if not migrated:
+            before_import = item(client, base, models.json()["items"][0])
+            assert client.post(base + "/model-channels/import-legacy").json()["imported"] == 3
+            change(client, base, before_import, "disable", 409)
+
+
 def test_manage_toggles_and_defaults_without_route_or_connection_writes(studio):
     client, sessions, ids = studio
     cid = shared(client, sessions, ids)

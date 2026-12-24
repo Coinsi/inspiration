@@ -44,9 +44,11 @@ def _revision(row):
 
 
 def _modality(row):
+    from app.modules.generation.channels import profile_modality
+
     if isinstance(row, CreativeModel):
         return row.modality
-    return row.config.get("modality") or ("text" if row.kind == "llm" else "image")
+    return profile_modality(row)
 
 
 def _default(row):
@@ -87,17 +89,17 @@ def _directory(db, scope, directory, models):
     for row in directory.profiles.values():
         ch = directory.channel(row)
         data = public.get(row.provider_name)
-        if not data or not ch:
+        if not data or (not ch and row.config.get("channel_id")):
             continue
         cfg = data["config"]
         profiles[row.id] = {
             **_entry(row, data["display_name"], "profile"),
             "provider": row.provider_name,
             "model": cfg.get("model"),
-            "channel": ch.name,
-            "channel_id": ch.id,
-            "channel_revision": ch.revision,
-            "channel_enabled": ch.enabled,
+            "channel": ch.name if ch else row.provider_name,
+            "channel_id": ch.id if ch else None,
+            "channel_revision": ch.revision if ch else None,
+            "channel_enabled": ch.enabled if ch else None,
             "brand": access.brand(cfg),
             "price": cfg.get("price"),
             "available": data["enabled"] and bool(data.get("catalog_capabilities")),
@@ -162,7 +164,15 @@ def _validate_activation(row, channel):
     # as the connection editor, without re-saving the model or credentials.
     from app.modules.generation import channels
 
+    standalone = channel is None
+    if standalone:
+        # No migration or credential copy is needed to manage an older project.
+        channel = ModelChannel(endpoint=row.endpoint or "")
     values = channels.public_model(row, channel.endpoint)
+    if standalone and row.kind == "llm":
+        values["protocol"] = "cloud_llm"
+    if values["modality"] != "text" and "input_capabilities" not in row.config:
+        values.pop("input_capabilities", None)
     values.update(enabled=True, is_default=False, parameters=values["configured_parameters"])
     try:
         data = channels.ModelIn.model_validate(
@@ -185,7 +195,9 @@ def change(db, ctx, data):
         "profile": directory.profiles,
     }
     row = lookup[data.source].get(data.id)
-    if not row or (data.source == "profile" and not directory.channel(row)):
+    if not row or (
+        data.source == "profile" and row.config.get("channel_id") and not directory.channel(row)
+    ):
         raise NotFound(msg("generation.theModelDoesNotExist"))
     if data.revision != _revision(row):
         raise Conflict(msg("generation.theModelHasBeenModifiedPleaseReadTheContent"))

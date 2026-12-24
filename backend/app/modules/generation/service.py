@@ -35,11 +35,15 @@ def configure_provider(
     db: Session, ctx: ProjectContext, data: schemas.ProviderConfigIn
 ) -> ProviderConfig:
     from app.core.errors import Conflict
+    from app.modules.generation.model_scope import lock_model_scope
 
     if data.provider_name.startswith("platform_"):
         raise Conflict(msg('generation.thePlatformModelIsManagedByThePlatformAdministrator'))
     if any(k in data.config for k in ("channel_id", "protocol", "modality")):
         raise Conflict(msg('generation.pleaseSaveTheChannelModelThroughModelManagement'))
+    # Older direct connections also appear in model management. Serialize a
+    # connection edit with row actions and invalidate their previous revisions.
+    lock_model_scope(db, ctx.project.id)
     pc = db.scalar(
         select(ProviderConfig).where(
             ProviderConfig.project_id == ctx.project.id,
@@ -48,13 +52,14 @@ def configure_provider(
     )
     if pc is not None and pc.config.get("channel_id"):
         raise Conflict(msg('generation.theConfigurationHasBeenMigratedPleaseEditItIn'))
+    revision = pc.config.get("revision", 1) + 1 if pc is not None else 1
     if pc is None:
         pc = ProviderConfig(project_id=ctx.project.id, provider_name=data.provider_name)
         db.add(pc)
     pc.kind = data.kind
     pc.enabled = data.enabled
     pc.endpoint = data.endpoint
-    pc.config = data.config
+    pc.config = {**data.config, "revision": revision}
     pc.capabilities = data.capabilities
     if data.token is not None:
         pc.credentials_encrypted = encrypt(data.token)
@@ -173,7 +178,9 @@ def list_providers(db: Session, project_id, user_id=None, *, include_disabled=Fa
         item["config"].pop("channel_id", None)
         item["config"].pop("workspace_id", None)
         result.append(item)
-    return model_access.apply_preferences(result, user, project_id, include_disabled=include_disabled)
+    return model_access.apply_preferences(
+        result, user, project_id, include_disabled=include_disabled
+    )
 
 
 # ── 配额 ──
@@ -316,7 +323,13 @@ def get_member_quota(db: Session, project_id: uuid.UUID, user_id: uuid.UUID) -> 
 
 # ── 供应商实例 ──
 def _provider_instance(
-    db: Session, project_id: uuid.UUID, name: str, snapshot=None, user_id=None, *, receipt_only=False
+    db: Session,
+    project_id: uuid.UUID,
+    name: str,
+    snapshot=None,
+    user_id=None,
+    *,
+    receipt_only=False,
 ):
     from app.modules.generation import model_access
     from app.modules.generation.personal import PREFIX as PERSONAL
