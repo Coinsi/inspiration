@@ -6,7 +6,7 @@ export function modelConfigRoot(projectId: string) {
 
 export function modelConfigQueryKey(key: string, projectId: string) {
   // Shared defaults/capabilities can affect every open project.
-  return projectId === "platform" ? [key] : [key, projectId];
+  return projectId === "platform" || key === "model-preferences" ? [key] : [key, projectId];
 }
 
 export type ModelVerification = { status: string; message?: string };

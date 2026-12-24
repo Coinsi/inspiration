@@ -8,11 +8,28 @@ from app.core.database import get_db
 from app.core.deps import ProjectContext, require_action
 from app.core.localization import display, render_labels
 from app.modules.generation import model_catalog as catalog
+from app.modules.generation import model_management
 
 
 def create_router(prefix, manage):
     router = APIRouter(prefix=prefix, tags=["creative-models"])
     MANAGE = manage
+    context = Depends(manage)
+    database = Depends(get_db, scope="function")
+
+    @router.get("/management")
+    def management(
+        ctx: ProjectContext = context, db: Session = database
+    ):
+        return model_management.listing(db, ctx)
+
+    @router.post("/management")
+    def change(
+        data: model_management.Change,
+        ctx: ProjectContext = context,
+        db: Session = database,
+    ):
+        return model_management.change(db, ctx, data)
 
     @router.get("")
     def listing(

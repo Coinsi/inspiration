@@ -373,6 +373,7 @@ def text_config(db, name, user_id, *, for_request):
     if for_request:
         validate_endpoint(db, row.endpoint, row, resolve=True)
     return SimpleNamespace(
+        provider_name=provider_name(row.id, key),
         endpoint=row.endpoint,
         credentials_encrypted=row.credentials_encrypted,
         config=profile(spec),
@@ -398,7 +399,7 @@ def quote_services(db, user_id, names):
     return {r.id: r for r in rows}
 
 
-def resolve(db, name, user_id, snapshot=None, *, quote_rows=None):
+def resolve(db, name, user_id, snapshot=None, *, quote_rows=None, receipt_only=False):
     ident, key = provider_key(name)
     if quote_rows is None:
         row = owned(db, user_id, ident, lock=True)
@@ -412,6 +413,10 @@ def resolve(db, name, user_id, snapshot=None, *, quote_rows=None):
         raise CapabilityUnsupported(
             msg("generation.thisPersonalServiceOrModelHasBeenDeactivatedPlease")
         )
+    if not receipt_only:
+        from app.modules.generation import model_access
+
+        model_access.check_choice(model_access.actor(db, user_id), provider_name(row.id, key))
     if not row.endpoint or not row.credentials_encrypted:
         raise CapabilityUnsupported(
             msg("generation.personalModelConnectionIsPendingConfigurationPleaseSaveThe")
@@ -434,9 +439,13 @@ def resolve(db, name, user_id, snapshot=None, *, quote_rows=None):
 
 
 class PersonalProvider:
-    def __init__(self, db, name, user_id, snapshot=None, *, quote_rows=None):
+    def __init__(
+        self, db, name, user_id, snapshot=None, *, quote_rows=None, receipt_only=False
+    ):
         self.db, self.name, self.user_id = db, name, user_id
-        self.row, self.key = resolve(db, name, user_id, snapshot, quote_rows=quote_rows)
+        self.row, self.key = resolve(
+            db, name, user_id, snapshot, quote_rows=quote_rows, receipt_only=receipt_only
+        )
         self.revision = self.row.revision
         self.endpoint = self.row.endpoint
         self.config = (snapshot or {}).get("model_profile") or profile(

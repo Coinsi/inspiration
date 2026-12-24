@@ -15,7 +15,7 @@ export function CanvasModelSelect({ providers, generate, update, disabled, child
 }) {
   const { t: uiText } = useI18n();
   const { request_type: modality, provider } = generate;
-  const models = generationModels(providers, modality, modality !== "audio" || provider === "mock", provider);
+  const models = generationModels(providers, modality, modality !== "audio" || provider === "mock");
   const defaultProvider = defaultCreationProvider(providers, modality);
   return <GenerationModelSelect
     label={uiText("canvas:createModel")}

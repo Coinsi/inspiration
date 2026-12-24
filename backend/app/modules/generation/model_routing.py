@@ -92,9 +92,10 @@ def retry_allowed(job):
 
 def quote_providers(db, project_id, user_id, names, *, direct_snapshots=None):
     """Load only requested profiles and routes for this plan. No credentials decrypted."""
-    from app.modules.generation import channels, personal, service
+    from app.modules.generation import channels, model_access, personal, service
 
     names = list(dict.fromkeys(names))
+    user = model_access.actor(db, user_id)
     personal_rows = personal.quote_services(
         db, user_id, (key for key in names if key.startswith(personal.PREFIX))
     )
@@ -130,6 +131,7 @@ def quote_providers(db, project_id, user_id, names, *, direct_snapshots=None):
             provider_names=keys,
         )
         profiles = {row.provider_name: row for row in directory.profiles.values()}
+        model_access.check_profiles(db, user, scope, [profiles[k] for k in keys if k in profiles])
         for name in keys:
             profile = profiles.get(name)
             live = channels.resolved(db, profile, directory=directory) if profile else None
@@ -142,7 +144,9 @@ def quote_providers(db, project_id, user_id, names, *, direct_snapshots=None):
         for name, ident in bindings.items():
             row = models[ident]
             if row.project_id == scope:
-                result[name] = RoutedProvider(db, project_id, name, quote_source=(row, directory))
+                result[name] = RoutedProvider(
+                    db, project_id, name, quote_source=(row, directory), user_id=user_id
+                )
     for name in names:
         if name.startswith(personal.PREFIX):
             result[name] = personal.PersonalProvider(db, name, user_id, quote_rows=personal_rows)
@@ -150,7 +154,10 @@ def quote_providers(db, project_id, user_id, names, *, direct_snapshots=None):
 
 
 class RoutedProvider(GenerationProvider):
-    def __init__(self, db, project_id, name, snapshot=None, *, quote_source=None):
+    def __init__(
+        self, db, project_id, name, snapshot=None, *, quote_source=None, user_id=None,
+        receipt_only=False,
+    ):
         self.db, self.project_id, self.name = db, project_id, name
         if quote_source is None:
             self.row = catalog.get_model(db, project_id, name, allow_global=True)
@@ -158,6 +165,21 @@ class RoutedProvider(GenerationProvider):
         else:
             self.row, self._directory = quote_source
         self.plan = copy.deepcopy((snapshot or {}).get("routing"))
+        if not receipt_only:
+            from app.modules.generation import model_access
+
+            routes = self.row.definition.get("routes", [])
+            if self._directory is None:
+                self._directory = catalog.RouteDirectory(
+                    db, self.row.project_id, routes
+                )
+            model_access.check_route(model_access.actor(db, user_id), self.row, self._directory)
+            if self.plan:
+                active_ids = {r["profile_id"] for r in routes if r.get("enabled", True)}
+                if not self.row.enabled or any(
+                    r["profile_id"] not in active_ids for r in self.plan["candidates"]
+                ):
+                    raise CapabilityUnsupported(msg("generation.modelUnavailable"))
         self.job_id = None
         self.active = None
         self.actual_route = None
@@ -252,9 +274,18 @@ class RoutedProvider(GenerationProvider):
             )
         config = frozen_config(route["model_profile"])
         if not resume and (p.config.get("revision", 1) != config.get("revision", 1)):
-            raise CapabilityUnsupported(
-                msg("generation.theRouteModelConfigurationHasBeenModifiedPleaseResubmit")
-            )
+            from app.modules.generation.channels import video_profile
+
+            # Audience was checked above. Changing a default cannot invalidate
+            # an already queued request with an identical execution profile.
+            current = video_profile(p.config, ch.endpoint)
+            ignored = {"is_default", "revision"}
+            if {k: v for k, v in current.items() if k not in ignored} != {
+                k: v for k, v in config.items() if k not in ignored
+            }:
+                raise CapabilityUnsupported(
+                    msg("generation.theRouteModelConfigurationHasBeenModifiedPleaseResubmit")
+                )
         return generation_registry.create(
             config["protocol"],
             endpoint=ch.endpoint,

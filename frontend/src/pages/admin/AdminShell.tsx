@@ -37,7 +37,7 @@ import "./operations.css";
 const getEntries = localizedData(() => ([
   ["/admin", uiText("shot.overview"), LayoutDashboard],
   ["/admin/users", uiText("administration:userManagement"), Users],
-  ["/admin/models", uiText("administration:modelServices"), Server],
+  ["/admin/models", uiText("models:manageModels"), Server],
   ["/admin/tasks", uiText("nav.tasks"), Activity],
   ["/admin/agents", uiText("administration:ops.runs"), Workflow],
   ["/admin/cases", uiText("administration:ops.cases"), Inbox],

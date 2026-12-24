@@ -62,19 +62,26 @@ def configure_provider(
     return pc
 
 
-def list_providers(db: Session, project_id: uuid.UUID | None, user_id=None):
+def _scoped_catalog(db, project_id, user, *, directory=None, rows=None, management=False):
     """Read a scope in at most three SELECTs, without opening any provider connections."""
+    from app.modules.generation import model_access
     from app.modules.generation import model_catalog as catalog
     from app.modules.generation.channels import provider_view
 
-    directory = catalog.RouteDirectory(db, project_id)
+    directory = directory or catalog.RouteDirectory(db, project_id)
     creative = [
         (row, catalog.public(db, row, True, directory=directory))
-        for row in catalog.rows(db, project_id)
+        for row in (rows if rows is not None else catalog.rows(db, project_id))
     ]
-    bound = set()
+    bound, private = set(), set()
     logical = []
     for row, info in creative:
+        # Keep a disabled/restricted route's transports out of the picker as well.
+        members = list(model_access.members(row, directory))
+        bound.update(p.id for p in members)
+        if not management and not model_access.route_allowed(user, row, directory):
+            private.update(p.id for p in members)
+            continue
         caps = None
         if info["available"]:
             try:
@@ -86,19 +93,18 @@ def list_providers(db: Session, project_id: uuid.UUID | None, user_id=None):
                         caps = value.model_dump(mode="json")
             except (AppError, ValueError, KeyError, TypeError):
                 pass
-        # Unavailable groups must not hide independently enabled profiles.
-        if caps is not None:
-            bound.update(r["profile_id"] for r in info["routes"] if r["available"])
-        logical.append((row, info, caps))
+        logical.append((row, info, caps, members))
 
     result = []
     for profile in directory.profiles.values():
+        if not management and (profile.id in private or not model_access.allows(user, profile)):
+            continue
         try:
             item = provider_view(db, profile, directory=directory)
         except NotFound:
             # A missing or foreign channel must never resolve via a different scope.
             continue
-        if str(profile.id) in bound:
+        if profile.id in bound:
             item["config"] = {**item["config"], "hidden_from_catalog": True}
         elif item["enabled"]:
             try:
@@ -111,7 +117,12 @@ def list_providers(db: Session, project_id: uuid.UUID | None, user_id=None):
                 # Legacy entries may lack an adapter. Keep them visible for repair.
                 item["catalog_capabilities"] = None
         result.append(item)
-    for row, info, caps in logical:
+    for row, info, caps, members in logical:
+        brands = {model_access.brand(p.config) for p in members}
+        prices = [p.config.get("price") for p in members if p.enabled]
+        price = info["price"] if info["price_policy"] == "unified" else (
+            prices[0] if prices and all(p == prices[0] for p in prices) else None
+        )
         result.append(
             schemas.ProviderConfigOut(
                 id=row.id,
@@ -127,6 +138,11 @@ def list_providers(db: Session, project_id: uuid.UUID | None, user_id=None):
                     "modality": row.modality,
                     "protocol": "routed",
                     **(
+                        {"brand": next(iter(brands))}
+                        if len(brands) == 1 and None not in brands else {}
+                    ),
+                    **({"price": price} if price else {}),
+                    **(
                         {"audio_kind": row.definition.get("audio_kind")}
                         if row.modality == "audio" else {}
                     ),
@@ -140,19 +156,24 @@ def list_providers(db: Session, project_id: uuid.UUID | None, user_id=None):
             result[-1].config["param_schema"] = (caps or {}).get("param_schema", {})
         elif caps:
             result[-1].config["input_capabilities"] = caps
-    from app.modules.generation.personal import providers
-
-    result.extend(providers(db, user_id))
-    if project_id is not None:
-        # Publish only model capabilities. Shared credentials and upstream addresses stay private.
-        for entry in list_providers(db, None):
-            item = entry if isinstance(entry, dict) else entry.model_dump()
-            item["endpoint"] = None
-            item["channel_name"] = "平台提供"
-            item["config"] = {**item["config"], "scope": "platform"}
-            item["config"].pop("channel_id", None)
-            result.append(item)
     return result
+
+
+def list_providers(db: Session, project_id, user_id=None, *, include_disabled=False):
+    from app.modules.generation import model_access, personal
+
+    user = model_access.actor(db, user_id)
+    result = _scoped_catalog(db, project_id, user) if project_id is not None else []
+    result.extend(personal.providers(db, user_id))
+    for entry in _scoped_catalog(db, None, user):
+        item = entry if isinstance(entry, dict) else entry.model_dump()
+        item["endpoint"] = None
+        item["channel_name"] = "平台提供"
+        item["config"] = {**item["config"], "scope": "platform"}
+        item["config"].pop("channel_id", None)
+        item["config"].pop("workspace_id", None)
+        result.append(item)
+    return model_access.apply_preferences(result, user, project_id, include_disabled=include_disabled)
 
 
 # ── 配额 ──
@@ -294,18 +315,23 @@ def get_member_quota(db: Session, project_id: uuid.UUID, user_id: uuid.UUID) -> 
 
 
 # ── 供应商实例 ──
-def _provider_instance(db: Session, project_id: uuid.UUID, name: str, snapshot=None, user_id=None):
+def _provider_instance(
+    db: Session, project_id: uuid.UUID, name: str, snapshot=None, user_id=None, *, receipt_only=False
+):
+    from app.modules.generation import model_access
     from app.modules.generation.personal import PREFIX as PERSONAL
     from app.modules.generation.personal import PersonalProvider
 
     if name.startswith(PERSONAL):
-        return PersonalProvider(db, name, user_id, snapshot)
+        return PersonalProvider(db, name, user_id, snapshot, receipt_only=receipt_only)
     from app.modules.generation.model_catalog import PREFIX
 
     if name.startswith(PREFIX):
         from app.modules.generation.model_routing import RoutedProvider
 
-        return RoutedProvider(db, project_id, name, snapshot)
+        return RoutedProvider(
+            db, project_id, name, snapshot, user_id=user_id, receipt_only=receipt_only
+        )
     pc = db.scalar(
         select(ProviderConfig).where(
             ProviderConfig.project_id == (None if name.startswith("platform_") else project_id),
@@ -314,10 +340,15 @@ def _provider_instance(db: Session, project_id: uuid.UUID, name: str, snapshot=N
     )
     from app.modules.generation.channels import resolved
 
-    return configured_provider(name, pc, resolved(db, pc) if pc is not None else None, snapshot)
+    live = resolved(db, pc) if pc is not None else None
+    # A frozen request is not permission to make a new upstream submission.
+    # A known receipt may still be collected with its original connection.
+    if pc is not None and live.enabled and not receipt_only:
+        model_access.check_profiles(db, model_access.actor(db, user_id), pc.project_id, [pc])
+    return configured_provider(name, pc, live, snapshot, receipt_only=receipt_only)
 
 
-def configured_provider(name, pc, r, snapshot=None, *, inspect_only=False):
+def configured_provider(name, pc, r, snapshot=None, *, inspect_only=False, receipt_only=False):
     """Apply the same protocol constraints for discovery and actual generation."""
     from app.modules.generation.channels import missing_connection_settings, validate_video_route
     from app.modules.generation.minimax_models import H3_PROTOCOL, frozen_config
@@ -330,7 +361,7 @@ def configured_provider(name, pc, r, snapshot=None, *, inspect_only=False):
             raise CapabilityUnsupported(
                 msg("generation.modelConnectionLacksAnAddressOrKeyPleaseReconnect")
             )
-        if not r.enabled or pc.kind != "generation":
+        if (not r.enabled and not receipt_only) or pc.kind != "generation":
             raise CapabilityUnsupported(msg('generation.thisServiceProviderHasBeenDeactivated'))
         config = (snapshot or {}).get("model_profile") or r.config
         if config.get("channel_id") != pc.config.get("channel_id"):

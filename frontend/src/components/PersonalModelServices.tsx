@@ -9,6 +9,8 @@ import { useAuth } from "@/lib/auth";
 import type { Catalog } from "./ModelChannels";
 import type { CreationMode } from "./workbench/ConversationMedia";
 import { ProviderWorkspace } from "./ProviderWorkspace";
+import { MyModels } from "./MyModels";
+import "./model-settings.css";
 import { Button } from "./ui/button";
 import "./personal-model-services.css";
 
@@ -21,13 +23,23 @@ export function PersonalModelServices({
 }: Props) {
   const { t: uiText } = useI18n();
   const { me } = useAuth();
+  const [connections, setConnections] = useState(!!initialPurpose);
   const canImport =
     projectId &&
     me?.memberships.some(
       (m) => m.project_id === projectId && m.role === "admin",
     );
   return (
-    <section className="personal-services" aria-label={uiText("models:myModelService")}>
+    <section className="personal-services" aria-label={uiText("models:myModels")}>
+      <div className="model-personal-tabs">
+        <button type="button" aria-pressed={!connections} onClick={() => setConnections(false)}>
+          {uiText("models:availableModels")}
+        </button>
+        <button type="button" aria-pressed={connections} onClick={() => setConnections(true)}>
+          <KeyRound size={14}/>{uiText("models:personalChannels")}
+        </button>
+      </div>
+      {!connections ? <MyModels projectId={projectId} /> : <>
       <header className="personal-scope">
         <KeyRound size={16} aria-hidden="true" />
         <p>{uiText("models:personalConnectionIsOnlyAvailableToYouAllProjects")}</p>
@@ -41,6 +53,7 @@ export function PersonalModelServices({
         syncPurpose={inProjectSettings}
         initialPurpose={initialPurpose}
       />
+      </>}
     </section>
   );
 }
@@ -74,6 +87,7 @@ function ProjectImports({
         [
           "personal-model-channels",
           "personal-model-services",
+          "model-preferences",
           "providers",
           "capabilities",
         ].map((key) => qc.invalidateQueries({ queryKey: [key] })),

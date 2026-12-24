@@ -19,6 +19,7 @@ from app.core.errors import CapabilityUnsupported, Conflict, NotFound, ProviderE
 from app.core.localization import display, label_ref, msg, render_labels
 from app.models.generation import CreativeModel, GenerationJob, ModelChannel, ProviderConfig
 from app.modules.generation import minimax_models, model_capabilities
+from app.modules.generation.model_access import Audience, audience_value
 from app.modules.generation.model_catalog import Price
 from app.modules.generation.model_scope import lock_model_scope
 from app.modules.harness.kernel_modalities import InputCapabilities
@@ -159,6 +160,7 @@ class ModelIn(BaseModel):
     modality: Literal["image", "video", "text", "audio"]
     enabled: bool = True
     is_default: bool = False
+    audience: Audience | None = None
     revision: int | None = None
     request_id: uuid.UUID | None = None
     input_capabilities: InputCapabilities | None = None
@@ -633,6 +635,7 @@ def save_models(db, ctx, channel_id, models, *, model_id=None):
         row for row in existing
         if row.project_id == ctx.project.id and row.config.get("is_default")
     ]
+    routed_defaults = None
     result = []
     for data in models:
         if data.protocol != "mock" and not ch.endpoint:
@@ -669,6 +672,18 @@ def save_models(db, ctx, channel_id, models, *, model_id=None):
                 raise CapabilityUnsupported(
                     msg("generation.theDefaultModelAndItsChannelsMustBeEnabled")
                 )
+            if not row.config.get("is_default"):
+                if routed_defaults is None:
+                    routed_defaults = list(db.scalars(
+                        select(CreativeModel).where(
+                            CreativeModel.project_id == ctx.project.id,
+                            CreativeModel.definition["is_default"].as_boolean().is_(True),
+                        )
+                    ))
+                for model in routed_defaults:
+                    if model.modality == data.modality and model.definition.get("is_default"):
+                        model.definition = {**model.definition, "is_default": False}
+                        model.revision += 1
             for other in defaults:
                 if (
                     other.id != row.id and other.config.get("modality") == data.modality
@@ -692,6 +707,8 @@ def save_model(db, ctx, channel_id, data, model_id=None):
 
 
 def _write_model(db, ctx, ch, row, data, *, editing):
+    if data.audience is not None:
+        row.audience = audience_value(db, ctx.project.id, data.audience)
     old_name = row.config.get("display_name", row.provider_name)
     old_modality = row.config.get("modality")
     same_model = (
@@ -720,7 +737,10 @@ def _write_model(db, ctx, ch, row, data, *, editing):
         )
         if data.modality == "text"
         else None,
-        "is_default": data.is_default,
+        "is_default": data.is_default or (
+            editing and data.enabled and data.modality != "text"
+            and old_modality == data.modality and bool(row.config.get("is_default"))
+        ),
         "revision": row.config.get("revision", 0) + 1,
         "max_reference_images": data.max_reference_images,
         "max_reference_videos": data.max_reference_videos,
@@ -883,8 +903,10 @@ def selected_llm(
         from app.modules.generation.personal import text_config
 
         return text_config(db, name, user_id, for_request=for_request)
+    from app.modules.generation import model_access
     from app.modules.generation import model_catalog as catalog
 
+    user = model_access.actor(db, user_id)
     directory = None
     if name.startswith(catalog.PREFIX):
         try:
@@ -895,20 +917,19 @@ def selected_llm(
         if model.modality != "text" or not model.enabled:
             raise CapabilityUnsupported(msg('generation.pleaseSelectTheEnabledTextModel'))
         routes = model.definition.get("routes", [])
+        directory = catalog.RouteDirectory(db, model.project_id, routes, kind="llm")
+        model_access.check_route(user, model, directory)
         if pinned_profile_id is not None:
-            # A resumed decision can use only its confirmed route. Check the
-            # logical model and read just that profile and its owning channel.
+            # A resumed decision can use only its confirmed route.
             route = next((r for r in routes if r.get("profile_id") == pinned_profile_id), None)
             if not route:
                 raise CapabilityUnsupported(msg("generation.pleaseSelectTheEnabledTextModel"))
-            directory = catalog.RouteDirectory(db, model.project_id, [route], kind="llm")
             row, _, reason = catalog.route_profile(
                 db, model.project_id, route, directory=directory
             )
             if reason or not row or row.config.get("modality") != "text":
                 raise CapabilityUnsupported(msg("generation.pleaseSelectTheEnabledTextModel"))
         else:
-            directory = catalog.RouteDirectory(db, model.project_id, routes, kind="llm")
             candidates, _ = catalog.all_candidates(db, model, directory=directory)
             if not candidates:
                 raise CapabilityUnsupported(
@@ -924,6 +945,8 @@ def selected_llm(
         )
     if not row or row.kind != "llm":
         raise NotFound(msg('generation.theTextModelDoesNotBelongToTheCurrentProject'))
+    if directory is None:
+        model_access.check_profiles(db, user, row.project_id, [row])
     value = resolved(db, row, directory=directory)
     if not value.enabled or not value.endpoint or not value.credentials_encrypted:
         raise CapabilityUnsupported(msg('generation.theSelectedTextModelHasNotBeenConnectedOrHas'))
@@ -936,44 +959,92 @@ def validate_text_override(db, ctx, name):
         selected_llm(db, ctx.project.id, name, user_id=ctx.user.id, for_request=False)
 
 
-def llm_config(db, project_id):
+def llm_config(db, project_id, user_id=None, *, for_request=True):
+    from app.core.errors import Forbidden
+    from app.modules.generation import model_access
     from app.modules.generation import model_catalog as catalog
 
-    model = db.scalar(
+    user = model_access.actor(db, user_id)
+    prefs = model_access.prefs(user)
+    if project_id is not None:
+        for scope in (project_id, None):
+            preferred = prefs.get("defaults", {}).get(model_access.default_key("text", scope))
+            if not preferred:
+                continue
+            try:
+                result = selected_llm(db, project_id, preferred, user_id, for_request=for_request)
+            except (NotFound, Forbidden, CapabilityUnsupported):
+                continue
+            if preferred.startswith(catalog.PREFIX):
+                result.logical_selector = preferred
+            return result
+
+    # A project connection without a default should not silently override a
+    # platform preset displayed by the composer. Resolve each scope at most once.
+    fallback = None
+    configured = False
+    for scope in ((project_id, None) if project_id is not None else (None,)):
+        result, is_default, present = _scope_text_model(db, scope, user)
+        configured |= present
+        if is_default:
+            return result
+        fallback = fallback or result
+    if fallback:
+        return fallback
+    if configured:
+        raise CapabilityUnsupported(
+            msg("generation.theProjectTextModelOrChannelHasBeenDisabledPlease")
+        )
+    return None
+
+
+def _scope_text_model(db, project_id, user):
+    from app.modules.generation import model_access
+    from app.modules.generation import model_catalog as catalog
+
+    models = list(db.scalars(
         select(CreativeModel)
         .where(
             CreativeModel.project_id == project_id,
             CreativeModel.modality == "text",
-            CreativeModel.definition.contains({"is_default": True}),
         )
         .order_by(CreativeModel.created_at, CreativeModel.id)
-        .limit(1)
+    ))
+    directory = catalog.RouteDirectory(db, project_id, kind="llm")
+    disabled = set(model_access.prefs(user).get("disabled", ()))
+    bound = {p.id for m in models for p in model_access.members(m, directory)}
+    direct_default = any(
+        p.id not in bound and p.enabled and p.config.get("is_default")
+        and model_access.choice_key(p.provider_name, project_id) not in disabled
+        and model_access.allows(user, p)
+        and (not p.config.get("channel_id") or (
+            (ch := directory.channel(p)) is not None and ch.enabled
+        ))
+        for p in directory.profiles.values()
     )
-    if model:
-        if not model.enabled:
-            raise CapabilityUnsupported(
-                msg("generation.theDefaultTextModelHasBeenDisabledPleaseAdjustIt")
-            )
-        directory = catalog.RouteDirectory(
-            db, model.project_id, model.definition.get("routes", []), kind="llm"
-        )
+    for model in sorted(models, key=lambda m: not m.definition.get("is_default")):
+        if (not model.enabled
+                or model_access.choice_key(catalog.PREFIX + model.id.hex, project_id) in disabled
+                or not model_access.route_allowed(user, model, directory)):
+            continue
+        if not model.definition.get("is_default") and direct_default:
+            continue
         candidates, _ = catalog.all_candidates(db, model, directory=directory)
         if not candidates:
-            raise CapabilityUnsupported(
-                msg("generation.theDefaultTextModelDoesNotHaveAnyAvailable")
-            )
+            continue
         selected = catalog.ordered(candidates)[0]
         row = directory.profiles[uuid.UUID(selected["profile_id"])]
         value = resolved(db, row, directory=directory)
         # The default can itself be a weighted route. A subsequent request
         # must still verify membership in that original logical model.
         value.logical_selector = catalog.PREFIX + str(model.id)
-        return value
-    directory = catalog.RouteDirectory(db, project_id, kind="llm")
+        return value, bool(model.definition.get("is_default")), True
     rows = list(directory.profiles.values())
     rows.sort(key=lambda p: not p.config.get("is_default", False))
     for row in rows:
-        if not row.enabled:
+        if (not row.enabled or row.id in bound
+                or model_access.choice_key(row.provider_name, project_id) in disabled
+                or not model_access.allows(user, row)):
             continue
         r = resolved(db, row, directory=directory)
         if r.enabled:
@@ -981,12 +1052,8 @@ def llm_config(db, project_id):
                 raise CapabilityUnsupported(
                     msg("generation.theChannelForTheDefaultTextModelIsMissing")
                 )
-            return r
-    if any(row.config.get("channel_id") for row in rows):
-        raise CapabilityUnsupported(
-            msg("generation.theProjectTextModelOrChannelHasBeenDisabledPlease")
-        )
-    return llm_config(db, None) if project_id is not None else None
+            return r, bool(row.config.get("is_default")), True
+    return None, False, bool(models) or any(row.config.get("channel_id") for row in rows)
 
 
 def model_snapshot(db, project_id, name):

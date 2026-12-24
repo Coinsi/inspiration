@@ -819,7 +819,7 @@ def _llm_config(db: Session, project_id: uuid.UUID, model_provider=None, user_id
 
     if model_provider:
         return selected_llm(db, project_id, model_provider, user_id=user_id)
-    return llm_config(db, project_id)
+    return llm_config(db, project_id, user_id)
 
 
 def _strategy(db: Session, project_id: uuid.UUID, name: str | None, model_provider=None, user_id=None):

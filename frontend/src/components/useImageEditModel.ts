@@ -14,7 +14,7 @@ export function useImageEditModel(projectId: string, initial: string, feature: "
     queryKey: ["providers", projectId],
     queryFn: () => api.get<ProviderConfig[]>(`/projects/${projectId}/providers`),
   });
-  const models = generationModels(directory.data, "image", false, initial);
+  const models = generationModels(directory.data, "image");
   const defaultProvider = directory.data ? models.find(m => m.config.is_default)?.provider_name || "" : undefined;
   const value = choice ?? (initial !== defaultProvider && models.some(m => m.provider_name === initial) ? initial : "");
   const provider = value || defaultProvider || "";

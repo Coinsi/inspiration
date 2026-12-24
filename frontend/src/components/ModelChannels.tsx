@@ -43,6 +43,7 @@ import { EditorFrame } from "./ModelEditorFrame";
 import { ModelCapabilitySummary, ReferenceLimitField, useModelGuide } from "./ModelCapabilitySummary";
 import { CreativeModels, PriceFields, type ModelPrice } from "./CreativeModels";
 import { DefaultModels } from "./DefaultModels";
+import { everyone, ModelAudience } from "./ModelAudience";
 import "./model-settings.css";
 import {
   inputLimits,
@@ -144,19 +145,19 @@ export function ModelChannels({
           <button
             aria-pressed={tab === "personal"}
             onClick={() => setTab("personal")}
-          >{uiText("models:myModelService")}</button>
+          >{uiText("models:myModels")}</button>
         )}
         <button
           aria-pressed={tab === "defaults"}
           onClick={() => setTab("defaults")}
         >
-          {platform ? uiText("models:globalDefaultModel") : uiText("models:defaultModelModelchannels")}
+          {platform ? uiText("models:catalogTitle") : uiText("models:projectManagement")}
         </button>
         <button
           aria-pressed={tab === "services"}
           onClick={() => setTab("services")}
         >
-          {platform ? uiText("models:globalModelService") : uiText("models:projectSpecificServices")}
+          {platform ? uiText("models:channelManagement") : uiText("models:projectSpecificServices")}
         </button>
         <button
           aria-pressed={tab === "advanced"}
@@ -248,6 +249,8 @@ export function ChannelsPane({
     for (const key of [
       "model-channels",
       "creative-models",
+      "model-management",
+      "model-preferences",
       "providers",
       "capabilities",
     ])
@@ -778,6 +781,8 @@ export function ModelEditor({
     model?.price || { mode: "unconfigured", amount: "0" },
   );
   const configured = model ?? suggestion;
+  const [audience, setAudience] = useState(everyone);
+  const chooseAccess = !model && base.startsWith("/admin/models/");
   const suggestedModality =
     defaults?.modality || initialModality || modelSuggestion(initialCode).modality;
   const initialRoute = defaults ?? routes?.find(route => route.modality === suggestedModality);
@@ -907,7 +912,8 @@ export function ModelEditor({
     : badOption ? uiText("models:editor.checkField", { field: paramNames[badOption] ?? badOption })
     : adaptiveOnly ? uiText("models:chooseFixedRatio")
     : invalidLimits || badInputs ? uiText("models:editor.checkLimits") : "";
-  const canSave = !!guide && !optionProblem && !duplicate && !wrongPurpose &&
+  const canSave = (audience.mode !== "selected" || audience.users.length > 0) &&
+    !!guide && !optionProblem && !duplicate && !wrongPurpose &&
     !!name.trim() && !!code.trim() && !!modality && validProtocol;
   const save = useMutation({
     mutationFn: () => {
@@ -925,6 +931,7 @@ export function ModelEditor({
             : "openai",
         modality,
         enabled,
+        ...(chooseAccess && { audience }),
         is_default: !personal && modality === "text" && channel.enabled && enabled && isDefault,
         revision: model?.revision,
         request_id: requestId,
@@ -1189,6 +1196,10 @@ export function ModelEditor({
               </Accordion.Item>
             )}
           </Accordion.Root>}
+          {chooseAccess && <ModelAudience value={audience} onChange={next => {
+            setDirty(true);
+            setAudience(next);
+          }} />}
           <div className="model-state-options">
             <label className="model-switch">
               <span>{uiText("models:enableModelModelchannels")}</span>

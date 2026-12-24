@@ -1,5 +1,6 @@
 import { message as uiText } from "./localization";
 import type { ProviderConfig } from "./api";
+import { modelDisplayName } from "./model-presentation";
 
 export const offlineGenerationModel: ProviderConfig = {
   id: "mock", provider_name: "mock", get display_name() { return uiText("models:mockOfflineTesting"); },
@@ -7,10 +8,10 @@ export const offlineGenerationModel: ProviderConfig = {
   config: {}, capabilities: { modalities: ["image", "video"] },
 };
 
-export function generationModels(providers: ProviderConfig[] | undefined, modality: string, includeMock = false, currentProvider?: string) {
+export function generationModels(providers: ProviderConfig[] | undefined, modality: string, includeMock = false) {
   const models = (providers ?? []).filter(p => {
     if (p.kind !== "generation" || !p.enabled || p.provider_name === "mock") return false;
-    if (p.config.hidden_from_catalog && p.provider_name !== currentProvider) return false;
+    if (p.config.hidden_from_catalog) return false;
     if (p.config.modality) return p.config.modality === modality;
     // Older connections expose their media types in capabilities instead of config.
     const modalities = p.capabilities?.modalities;
@@ -35,8 +36,6 @@ export function creationProviderLabel(
 ) {
   if (name === "mock") return uiText("models:offlineTest");
   const model = providers?.find((p) => p.provider_name === name);
-  return (
-    model?.display_name ||
-    (name.startsWith("creative_") ? uiText("models:creativeModelConfigurationUnavailable") : name)
-  );
+  if (model) return modelDisplayName(model);
+  return name.startsWith("creative_") ? uiText("models:creativeModelConfigurationUnavailable") : name;
 }

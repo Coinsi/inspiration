@@ -10,8 +10,7 @@ export default function ModelAdmin() {
   return (
     <>
       <Heading
-        title={uiText("administration:globalModelConfiguration")}
-        description={uiText("administration:theUnifiedConfigurationPlatformProvidesTextImageAndVideo")}
+        title={uiText("models:manageModels")}
       />
       <ModelChannels projectId="platform" />
     </>

@@ -4,10 +4,11 @@ import { api, type ProviderConfig } from "./api";
 
 export function textModelDirectory(providers: ProviderConfig[] = []) {
   const models = providers.filter(model => model.enabled && model.kind === "llm" && !model.config.hidden_from_catalog);
-  const projectHasText = providers.some(model => model.kind === "llm" && !model.config.scope);
-  const defaults = models.filter(model => model.config.is_default &&
-    (projectHasText ? !model.config.scope : model.config.scope === "platform"));
-  return { models, defaultProvider: defaults.length === 1 ? defaults[0].provider_name : undefined };
+  const selected = models.find(model => model.config.personal_default);
+  if (selected) return { models, defaultProvider: selected.provider_name };
+  const defaults = models.filter(model => model.config.is_default);
+  const preset = defaults.find(model => !model.config.scope) ?? defaults.find(model => model.config.scope === "platform");
+  return { models, defaultProvider: preset?.provider_name };
 }
 
 /** Keep an override local to the current creative object. An empty value lets the server resolve the default. */

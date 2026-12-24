@@ -113,7 +113,7 @@ def resolve_cloud_input(
                     db, live.project.id, name, user_id=live.user.id, for_request=for_request, **pin
                 )
                 if name
-                else channels.llm_config(db, live.project.id)
+                else channels.llm_config(db, live.project.id, live.user.id, for_request=for_request)
             )
         except Exception as exc:
             from app.core.errors import AppError
@@ -145,7 +145,7 @@ def resolve_cloud_input(
     else:
         profile = {
             "kind": "personal"
-            if (provider or "").startswith("personal_")
+            if (provider or getattr(pc, "provider_name", "") or "").startswith("personal_")
             else "platform"
             if getattr(pc, "provider_name", "").startswith("platform_")
             else "project",

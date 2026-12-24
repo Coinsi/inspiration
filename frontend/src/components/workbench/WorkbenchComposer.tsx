@@ -199,7 +199,7 @@ export function WorkbenchComposer({ projectId }: { projectId: string }) {
     () => [
       ...(providers.data || []).filter(
         (p) =>
-          !p.config.hidden_from_catalog &&
+          p.enabled && !p.config.hidden_from_catalog &&
           (mode === "text"
             ? p.kind === "llm"
             : p.kind === "generation" &&

@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_project_context, require_action
+from app.core.permissions import can
 from app.models.generation import GenerationJob
 from app.modules.generation import jobs, schemas, service, shot_batches
 from app.modules.generation.adoption import Adopt, Selection
@@ -233,9 +234,13 @@ def list_providers(
     ctx: ProjectContext = Depends(get_project_context),
     db: Session = Depends(get_db, scope="function"),
 ):
+    # Some historic memberships use a role no longer offered in the UI. They
+    # can still browse active models, but cannot see administrative entries.
+    manage = can(ctx.membership.role, "provider.manage")
     return [
         schemas.ProviderConfigOut.model_validate(p)
         for p in service.list_providers(db, ctx.project.id, user_id=ctx.user.id)
+        if manage or (p["enabled"] and not p["config"].get("hidden_from_catalog"))
     ]
 
 

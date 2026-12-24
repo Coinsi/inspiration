@@ -156,10 +156,11 @@ export function ProviderWorkspace({
         ? [
             "personal-model-channels",
             "personal-model-services",
+            "model-preferences",
             "providers",
             "capabilities",
           ]
-        : ["model-channels", "creative-models", "providers", "capabilities"]
+        : ["model-channels", "creative-models", "providers", "capabilities", "model-preferences", "model-management"]
       ).map((key) => qc.invalidateQueries({ queryKey: [key] })),
     );
   };

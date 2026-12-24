@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EditorFrame } from "./ModelEditorFrame";
 import "./creative-models.css";
+import { everyone, ModelAudience } from "./ModelAudience";
 
 export type ModelPrice = {
   mode: "unconfigured" | "per_request" | "per_second";
@@ -142,7 +143,7 @@ export function CreativeModels({
     [search, setSearch] = useState(""),
     [notice, setNotice] = useState("");
   const refresh = async () => {
-    for (const key of ["creative-models", "providers", "capabilities"])
+    for (const key of ["creative-models", "model-channels", "model-management", "model-preferences", "providers", "capabilities"])
       await qc.invalidateQueries({ queryKey: modelConfigQueryKey(key, projectId) });
   };
   const adopt = useMutation({
@@ -363,6 +364,9 @@ function CreativeEditor({
   const formId = useId();
   const [name, setName] = useState(model?.name || ""),
     [description, setDescription] = useState(model?.description || "");
+  const [audience, setAudience] = useState(everyone);
+  const chooseAccess = !model && root === "/admin/models";
+  const missingUsers = audience.mode === "selected" && !audience.users.length;
   const [modality, setModality] = useState(model?.modality || "video"),
     [enabled, setEnabled] = useState(model?.enabled ?? true),
     [isDefault, setDefault] = useState(model?.is_default ?? false);
@@ -397,6 +401,7 @@ function CreativeEditor({
         modality,
         enabled,
         is_default: enabled && isDefault,
+        ...(chooseAccess && { audience }),
         routes,
         price_policy: policy,
         price: modality === "text" ? emptyPrice : price,
@@ -416,7 +421,7 @@ function CreativeEditor({
       dirty={dirty}
       busy={save.isPending}
       feedback={save.error && <p role="alert" className="text-danger">{save.error.message}</p>}
-      actions={<Button type="submit" form={formId} disabled={save.isPending || !name.trim() || !routes.length}>
+      actions={<Button type="submit" form={formId} disabled={save.isPending || !name.trim() || !routes.length || missingUsers}>
         {save.isPending ? uiText("common:saving") : uiText("models:saveTheCreationModel")}
       </Button>}
     >
@@ -424,7 +429,7 @@ function CreativeEditor({
         onChange={() => setDirty(true)}
         onSubmit={(e) => {
           e.preventDefault();
-          save.mutate();
+          if (!missingUsers) save.mutate();
         }}
       >
         <fieldset className="model-form" disabled={save.isPending}>
@@ -568,6 +573,10 @@ function CreativeEditor({
               )}
             </>
           )}
+          {chooseAccess && <ModelAudience value={audience} onChange={next => {
+            setDirty(true);
+            setAudience(next);
+          }} />}
           <div className="model-state-options">
             <label className="model-switch">
               <span>{uiText("models:enableCreationModel")}</span>

@@ -206,7 +206,7 @@ def capability_guide(
 
 
 def write_model(db, row, key, data, *, editing):
-    if data.is_default or data.price.mode != "unconfigured":
+    if data.is_default or data.price.mode != "unconfigured" or data.audience is not None:
         raise CapabilityUnsupported(msg('generation.theIndividualModelDoesNotSetTheDefaultProject'))
     previous = row.models.get(key)
     if editing:

@@ -54,6 +54,8 @@ class ProviderConfig(Base, TimestampMixin):
     endpoint: Mapped[str | None] = mapped_column(String(512))
     credentials_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
     config: Mapped[dict] = mapped_column(JSONB, default=dict)
+    # Kept out of adapter configuration, job snapshots and public model metadata.
+    audience: Mapped[dict | None] = mapped_column(JSONB)
 
     __table_args__ = (
         UniqueConstraint("project_id", "provider_name", name="uq_provider"),
@@ -79,6 +81,7 @@ class CreativeModel(Base, TimestampMixin):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     revision: Mapped[int] = mapped_column(Integer, default=1)
     definition: Mapped[dict] = mapped_column(JSONB, default=dict)
+    audience: Mapped[dict | None] = mapped_column(JSONB)
 
     __table_args__ = (Index("ix_creative_model_project", "project_id"),)
 

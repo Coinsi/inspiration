@@ -14,7 +14,11 @@ export function audioPurpose(model?: ProviderConfig) {
 }
 
 export function modelDisplayName(model: ProviderConfig) {
-  return model.display_name || String(model.config.model || model.provider_name);
+  const name = model.display_name || String(model.config.model || model.provider_name);
+  if (/^happywan(?:-prime(?:-us)?)?$/i.test(name)) {
+    return name.toLowerCase().replace("happywan", "HappyWan").replace("-prime", " Prime").replace("-us", " US");
+  }
+  return name;
 }
 
 /** Only public presentation fields. Model-specific options may contain private inputs. */
@@ -33,6 +37,8 @@ export function generationSettings(params: unknown, options?: { proposal: boolea
 export function modelFamily(model: ProviderConfig) {
   if (model.provider_name === "mock") return "development";
   const text = [model.config.model, model.display_name, model.provider_name].filter(Boolean).join(" ").toLowerCase();
+  if (model.config.brand === "bailian" || model.config.protocol === "happywan_video" ||
+      /\bhappy[\s-]?wan\b/i.test(text)) return "bailian";
   if (/seedance|seedream|doubao|即梦/.test(text)) return "volcengine";
   if (/minimax|hailuo|海螺/.test(text)) return "MiniMax";
   if (/\bwan[\s\d.-]|通义万相/.test(text)) return "Wan";
@@ -47,11 +53,20 @@ export function modelFamily(model: ProviderConfig) {
   if (/\bgrok|\bxai\b/.test(text)) return "xAI";
   if (/recraft/.test(text)) return "Recraft";
   if (/runway/.test(text)) return "Runway";
+  if (model.config.scope === "platform" || model.config.scope === "personal") return "other";
   return model.channel_name || "project";
+}
+
+export function modelScopeLabel(model: ProviderConfig, locale: Lang = currentLanguage()) {
+  if (model.config.scope === "platform") return uiText("models:scopePlatform", { lng: locale });
+  if (model.config.scope === "personal") return uiText("models:scopePersonal", { lng: locale });
+  return uiText("workbench:projectServices", { lng: locale });
 }
 
 export function modelSourceLabel(model: ProviderConfig, locale: Lang = currentLanguage()) {
   if (model.provider_name === "mock") return uiText("models:local", { lng: locale });
+  if (model.config.scope === "platform") return modelScopeLabel(model, locale);
+  if (model.config.scope === "personal" && !model.channel_name) return modelScopeLabel(model, locale);
   if (model.channel_name) return model.channel_name;
   const routes = model.config.route_count;
   if (typeof routes === "number")
@@ -62,14 +77,17 @@ export function modelSourceLabel(model: ProviderConfig, locale: Lang = currentLa
 
 export function modelRate(model: ProviderConfig, locale: Lang = currentLanguage()) {
   const price = model.config.price as { mode?: string; amount?: number } | undefined;
-  if (typeof price?.amount !== "number" || !Number.isFinite(price.amount) || price.amount < 0) return;
-  if (price.mode === "per_second") return uiText("models:amountCreditsS", { amount: price.amount, lng: locale });
-  if (price.mode === "per_request") return uiText("models:amountCreditsResult", { amount: price.amount, lng: locale });
+  const amount = Number(price?.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return;
+  if (price?.mode === "per_second") return uiText("models:amountCreditsS", { amount, lng: locale });
+  if (price?.mode === "per_request") return uiText("models:amountCreditsResult", { amount, lng: locale });
 }
 
 export function modelFamilyLabel(model: ProviderConfig) {
   const family = modelFamily(model);
   switch (family) {
+    case "bailian": return uiText("models:bailianBrand");
+    case "other": return uiText("models:otherModels");
     case "development": return uiText("models:development");
     case "volcengine": return uiText("models:volcengine");
     case "project": return uiText("models:projectModels");

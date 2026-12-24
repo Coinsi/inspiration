@@ -16,6 +16,7 @@ from app.core import audit
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.core.localization import display, msg
 from app.models.generation import CreativeModel, ModelChannel, ProviderConfig
+from app.modules.generation.model_access import Audience, audience_value
 from app.modules.generation.model_scope import lock_model_scope
 
 PREFIX = "creative_"
@@ -58,6 +59,7 @@ class CreativeModelIn(BaseModel):
     description: str = Field(default="", max_length=500)
     modality: Literal["image", "video", "text", "audio"]
     enabled: bool = True
+    audience: Audience | None = None
     is_default: bool = False
     revision: int | None = None
     request_id: uuid.UUID | None = None
@@ -278,6 +280,8 @@ def save(db, ctx, data, model_id=None):
     directory = RouteDirectory(db, ctx.project.id, [r.model_dump() for r in data.routes])
     models = rows(db, ctx.project.id) if data.is_default else []
     row = write_model(db, ctx, data, row, directory, models)
+    if data.is_default:
+        clear_profile_defaults(db, ctx.project.id, data.modality)
     db.flush()
     return row
 
@@ -314,10 +318,12 @@ def write_model(db, ctx, data, row, directory, models):
             ):
                 other.definition = {**other.definition, "is_default": False}
                 other.revision += 1
+    if data.audience is not None:
+        row.audience = audience_value(db, ctx.project.id, data.audience)
     row.name, row.modality, row.enabled = data.name, data.modality, data.enabled
     row.revision += 1
     row.definition = data.model_dump(
-        mode="json", exclude={"name", "modality", "enabled", "revision", "request_id"}
+        mode="json", exclude={"name", "modality", "enabled", "revision", "request_id", "audience"}
     )
     if audio_kinds:
         row.definition = {**row.definition, "audio_kind": audio_kinds.pop()}
@@ -372,15 +378,12 @@ class ClearDefaultIn(BaseModel):
     modality: Literal["text", "image", "video", "audio"]
 
 
-def clear_default(db, ctx, modality):
-    """Clear both routed and legacy defaults without disabling any model."""
-    lock_model_scope(db, ctx.project.id)
-    for row in rows(db, ctx.project.id):
-        if row.modality == modality and row.definition.get("is_default"):
-            row.definition = {**row.definition, "is_default": False}
-            row.revision += 1
+def clear_profile_defaults(db, project_id, modality):
     for profile in db.scalars(
-        select(ProviderConfig).where(ProviderConfig.project_id == ctx.project.id)
+        select(ProviderConfig).where(
+            ProviderConfig.project_id == project_id,
+            ProviderConfig.config["is_default"].as_boolean().is_(True),
+        )
     ):
         kind = profile.config.get("modality", "text" if profile.kind == "llm" else "image")
         if kind == modality and profile.config.get("is_default"):
@@ -389,6 +392,16 @@ def clear_default(db, ctx, modality):
                 "is_default": False,
                 "revision": profile.config.get("revision", 0) + 1,
             }
+
+
+def clear_default(db, ctx, modality):
+    """Clear both routed and legacy defaults without disabling any model."""
+    lock_model_scope(db, ctx.project.id)
+    for row in rows(db, ctx.project.id):
+        if row.modality == modality and row.definition.get("is_default"):
+            row.definition = {**row.definition, "is_default": False}
+            row.revision += 1
+    clear_profile_defaults(db, ctx.project.id, modality)
     audit.record(
         db,
         action="model.default.clear",

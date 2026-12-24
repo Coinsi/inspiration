@@ -50,6 +50,8 @@ class User(Base, TimestampMixin):
         Integer, default=0, server_default="0", nullable=False
     )
     assistant_defaults: Mapped[dict | None] = mapped_column(JSONB, deferred=True)
+    # Fetched along with the authenticated user, without an extra query per model.
+    model_preferences: Mapped[dict | None] = mapped_column(JSONB)
 
 
 class UserIdentity(Base, TimestampMixin):

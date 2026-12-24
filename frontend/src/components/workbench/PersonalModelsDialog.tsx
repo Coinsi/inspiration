@@ -15,7 +15,7 @@ type Props = { projectId: string; purpose: CreationMode; onClose: () => void };
 export function PersonalModelsDialog({ projectId, purpose, onClose }: Props) {
   const { t: uiText } = useI18n();
   return (
-    <Modal open onClose={onClose} title={uiText("workbench:myModelService")} width={1080}>
+    <Modal open onClose={onClose} title={uiText("models:myModels")} width={1080}>
       <Suspense fallback={<p role="status">{uiText("workbench:loadingModelServices")}</p>}>
         <Services projectId={projectId} initialPurpose={purpose} />
       </Suspense>

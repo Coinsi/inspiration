@@ -987,7 +987,8 @@ def execute(db, job_id, *, receipt_only=False):
                 if snap.get("mask"):
                     materialized_mask = materialized.pop()
             provider = _provider_instance(
-                db, project_id, provider_name, snap, user_id=user_id
+                db, project_id, provider_name, snap, user_id=user_id,
+                receipt_only=receipt_only or bool(routing.get("resume")),
             )
             if hasattr(provider, "bind_job"):
                 provider.bind_job(job_id)

@@ -13,7 +13,7 @@ import {
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, ChevronRight, Settings2 } from "lucide-react";
 import type { ProviderConfig } from "@/lib/api";
-import { audioPurpose, modelDisplayName, modelFamily as family, modelFamilyLabel, modelRate as price, modelSourceLabel } from "@/lib/model-presentation";
+import { audioPurpose, modelDisplayName, modelFamily as family, modelFamilyLabel, modelRate as price, modelScopeLabel, modelSourceLabel } from "@/lib/model-presentation";
 import { ModelBrandIcon } from "./ModelBrandIcon";
 import { ComposerModelHint, ComposerModelOptionDetails } from "./ComposerModelInfo";
 import type { CreationMode } from "./ConversationMedia";
@@ -63,14 +63,14 @@ export function ComposerModelPicker({
   const triggerLabel =
     selectedLabel &&
     brand &&
-    !["development", "project"].includes(brand) &&
+    !["development", "project", "other"].includes(brand) &&
     !selectedLabel.toLowerCase().includes(brand.toLowerCase())
       ? `${modelFamilyLabel(selected!)} · ${selectedLabel}`
       : selectedLabel;
   const query = search.trim().toLowerCase();
   const visibleLabel = loading ? uiText("workbench:readingModel") : selectedLabel || (value ? uiText("workbench:modelIsUnavailablePleaseSelectAgain") : uiText("workbench:chooseModel"));
   const visible = models.filter((m) =>
-    `${m.provider_name} ${m.display_name || ""} ${m.channel_name || ""} ${m.config.model || ""} ${family(m)} ${mode === "audio" ? audioPurpose(m) : ""}`
+    `${m.provider_name} ${m.display_name || ""} ${m.channel_name || ""} ${m.config.model || ""} ${family(m)} ${modelFamilyLabel(m)} ${mode === "audio" ? audioPurpose(m) : ""}`
       .toLowerCase()
       .includes(query),
   );
@@ -301,12 +301,7 @@ export function ComposerModelPicker({
                           </span>
                           <span>
                             <strong>{modelFamilyLabel(items[0])}</strong>
-                            <small>{uiText("workbench:lengthModels", { length: items.length })}{name === "development"
-                                ? uiText("workbench:localVerification")
-                                : items.some((m) => m.config.scope === "personal")
-                                  ? uiText("workbench:myServiceProjectService")
-                                  : uiText("workbench:projectServices")}
-                            </small>
+                            <small>{uiText("models:catalogCount", { total: items.length })}</small>
                           </span>
                           <ChevronRight size={16} />
                         </button>
@@ -345,8 +340,9 @@ export function ComposerModelPicker({
                           {model.enabled && <ComposerModelOptionDetails projectId={projectId}
                             model={model} mode={mode} current={model.provider_name === value} />}
                           <span className="composer-model-origin">
-                            {modelSourceLabel(model) || uiText("workbench:projectServices")}
-                            {model.config.is_default ? (model.config.scope === "platform" ? uiText("workbench:platformDefault") : uiText("workbench:projectDefault")) : ""}
+                            {modelSourceLabel(model) || modelScopeLabel(model)}
+                            {model.config.personal_default ? uiText("models:personalDefaultSuffix") :
+                              model.config.is_default ? (model.config.scope === "platform" ? uiText("workbench:platformDefault") : uiText("workbench:projectDefault")) : ""}
                             {model.config.scope === "personal"
                               ? ` · ${verificationLabel(model.config.verification as { status: string })}`
                               : ""}

@@ -305,6 +305,7 @@
   "generation.thisModelHasNotYetEnabledReferenceImagesOr": "This model has not yet enabled reference images or videos. Please confirm the channel capabilities and configure the upper limit for reference materials.",
   "generation.thisSupplierOnlyAcceptsPublicHttpsReferenceMaterialLinks": "This supplier only accepts public HTTPS reference material links and does not support direct file uploads. The platform must configure a public access point for reference materials or submit materials through a deployed HTTPS site; the materials can be stored locally.",
   "generation.toEnableTheModelYouNeedAtLeastOne": "To enable the model, you need at least one enabled line.",
+  "generation.modelAudience": "Choose a valid audience and accounts.",
   "generation.unconfiguredCredits": "Internal credits have not been configured. The provider’s invoice determines the actual cost.",
   "generation.unconfiguredPrice": "Pricing has not been configured. The provider’s invoice determines the actual cost.",
   "generation.useTheApiKeyOfTencentCloudTokenhubHunyuan": "Use the API Key of Tencent Cloud TokenHub. Hunyuan Video 1.5 supports text or a first-frame image.",

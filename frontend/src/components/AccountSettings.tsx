@@ -168,7 +168,7 @@ function SettingsContent({
   const tabs = [
     {
       key: "models",
-      label: uiText("account:modelServices"),
+      label: uiText("models:myModels"),
       icon: KeyRound,
     },
     { key: "assistant", label: uiText("workbench:settingsTitle"), icon: SlidersHorizontal },
