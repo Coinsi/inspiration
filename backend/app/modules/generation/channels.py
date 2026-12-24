@@ -317,7 +317,10 @@ def catalog_modality(kind, name, config, capabilities):
 
 
 def profile_modality(row):
-    return catalog_modality(row.kind, row.provider_name, row.config, row.capabilities) or "image"
+    # Personal service views carry the explicit modality, but no legacy capabilities.
+    return catalog_modality(
+        row.kind, row.provider_name, row.config, getattr(row, "capabilities", None)
+    ) or "image"
 
 
 def video_profile(config, endpoint):
