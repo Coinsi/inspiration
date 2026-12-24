@@ -6,6 +6,7 @@ import json
 import time
 import uuid
 from dataclasses import dataclass, field
+from functools import partial
 
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import and_, func, select, true
@@ -35,6 +36,7 @@ class StreamState:
     versions: tuple | None = None
     resync_at: float = 0
     anchor: uuid.UUID | None = None
+    finished: bool = False
 
 
 def _encode(value):
@@ -103,9 +105,40 @@ def _changes(db, conversation, state, stamp):
     return _encode({**jsonable_encoder(data), "messages": payload})
 
 
+def authorized_project(credentials, project_id, *columns):
+    """Every stream poll rechecks the same identity and project in the data query."""
+    user_id, payload = verified_identity(credentials)
+    query = (
+        select(User, revoked_token(credentials.credentials), Project.id, *columns)
+        .select_from(User)
+        .outerjoin(
+            Membership,
+            and_(Membership.project_id == project_id, Membership.user_id == User.id),
+        )
+        .outerjoin(
+            Project, and_(Project.id == Membership.project_id, Project.deleted_at.is_(None))
+        )
+        .options(load_only(User.id, User.auth_version, User.is_active))
+        .where(User.id == user_id)
+    )
+    return query, payload
+
+
+def checked_row(db, query, payload):
+    row = db.execute(query).one_or_none()
+    if not row:
+        raise Unauthorized(msg("core.userDoesNotExistOrHasBeenDisabled"))
+    user, revoked, project, *values = row
+    if revoked:
+        raise Unauthorized(msg("core.loginFailedPleaseTryAgain"))
+    validate_user_session(user, payload)
+    if not project:
+        raise Forbidden(msg("core.theItemDoesNotExistOrIsNotAccessible"))
+    return values
+
+
 def _probe(db, credentials, project_id, conversation_id, keys=None, anchor=None):
     """Authorize and version a bounded window in one read, including idle polls."""
-    user_id, payload = verified_identity(credentials)
     page = (
         select(ConversationMessage.id, ConversationMessage.updated_at, ConversationMessage.ordinal)
         .where(ConversationMessage.conversation_id == Conversation.id)
@@ -125,19 +158,15 @@ def _probe(db, credentials, project_id, conversation_id, keys=None, anchor=None)
         func.array_agg(aggregate_order_by(page.c.id, order)).label("ids"),
         func.array_agg(aggregate_order_by(page.c.updated_at, order)).label("versions"),
     ).lateral()
-    checks = live_sources.versions(keys, user_id, project_id, conversation_id) if keys else ()
-    row = db.execute(
-        select(User, revoked_token(credentials.credentials), Project.id, Conversation,
-               stamp.c.ids, stamp.c.versions, Membership.role, *checks)
-        .select_from(User)
-        .outerjoin(
-            Membership,
-            and_(Membership.project_id == project_id, Membership.user_id == User.id),
+    query, payload = authorized_project(
+        credentials, project_id, Conversation, stamp.c.ids, stamp.c.versions, Membership.role
+    )
+    if keys:
+        query = query.add_columns(
+            *live_sources.versions(keys, uuid.UUID(payload["sub"]), project_id, conversation_id)
         )
-        .outerjoin(
-            Project, and_(Project.id == Membership.project_id, Project.deleted_at.is_(None))
-        )
-        .outerjoin(
+    query = (
+        query.outerjoin(
             Conversation,
             and_(
                 Conversation.project_id == Project.id, Conversation.created_by == User.id,
@@ -145,17 +174,8 @@ def _probe(db, credentials, project_id, conversation_id, keys=None, anchor=None)
             ),
         )
         .outerjoin(stamp, true())
-        .options(load_only(User.id, User.auth_version, User.is_active))
-        .where(User.id == user_id)
-    ).one_or_none()
-    if not row:
-        raise Unauthorized(msg("core.userDoesNotExistOrHasBeenDisabled"))
-    user, revoked, project, conversation, ids, versions, *checks = row
-    if revoked:
-        raise Unauthorized(msg("core.loginFailedPleaseTryAgain"))
-    validate_user_session(user, payload)
-    if not project:
-        raise Forbidden(msg("core.theItemDoesNotExistOrIsNotAccessible"))
+    )
+    conversation, ids, versions, *checks = checked_row(db, query, payload)
     if not conversation:
         raise NotFound(msg("conversation.theConversationDoesNotExistOrDoesNotBelongTo"))
     window = tuple(zip(ids or [], versions or [], strict=True))
@@ -210,14 +230,19 @@ def snapshot(credentials, project_id, conversation_id, state=None):
 
 
 async def events(request, credentials, project_id, conversation_id, *, updates=False):
-    with hints.watch(SessionLocal, conversation_id) as pulse:
-        async for event in _events(
-            request, credentials, project_id, conversation_id, updates, pulse
-        ):
+    read = partial(snapshot, credentials, project_id, conversation_id)
+    async for event in stream_events(request, SessionLocal, conversation_id, read, updates=updates):
+        yield event
+
+
+async def stream_events(request, sessions, key, read, *, updates=True):
+    """Transport for both a conversation page and an individual writing turn."""
+    with hints.watch(sessions, key) as pulse:
+        async for event in _events(request, read, updates, pulse):
             yield event
 
 
-async def _events(request, credentials, project_id, conversation_id, updates, pulse):
+async def _events(request, read, updates, pulse):
     previous, heartbeat = None, time.monotonic()
     state = StreamState(updates=updates)
     # Each probe reauthorizes the request. Limit full page transfers on stable
@@ -230,9 +255,7 @@ async def _events(request, credentials, project_id, conversation_id, updates, pu
         pulse.clear()
         started = time.monotonic()
         try:
-            current = await asyncio.to_thread(
-                snapshot, credentials, project_id, conversation_id, state
-            )
+            current = await asyncio.to_thread(read, state)
         except Exception:
             yield "event: unavailable\ndata: {}\n\n"
             return
@@ -243,6 +266,8 @@ async def _events(request, credentials, project_id, conversation_id, updates, pu
         elif time.monotonic() - heartbeat > 10:
             yield ": heartbeat\n\n"
             heartbeat = time.monotonic()
+        if state.finished:
+            return
         timeout = min(
             state.interval,
             max(0.0, state.resync_at - time.monotonic()) if updates and state.resync_at

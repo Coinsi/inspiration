@@ -164,9 +164,12 @@ try {
           mimeType: "text/markdown",
           buffer: Buffer.from("# 海风\n## 序章\n清晨。\n## 返航\n天亮了。"),
         });
-      await page.getByText("识别到 2 章").waitFor();
+      const preview = page.getByRole("dialog", { name: "海风" });
+      await preview.locator(".story-prose").getByText("清晨。").waitFor();
+      await preview.getByText("/ 2", { exact: true }).waitFor();
       await snap("import");
-      await button("确认导入").click();
+      await button("打开小说").click();
+      await page.waitForURL(url => url.searchParams.has("novel"));
       await page.locator(".story-prose").getByText("清晨。").waitFor();
       const newScript = await context.request.post(apiRoot + "/scripts", {
         headers,

@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "lint": "eslint .",
-    "test:assistant": "node --test tests/assistant-conversation.test.mjs",
+    "test:assistant": "node --test tests/assistant-conversation.test.mjs tests/composer-shortcuts.test.mjs tests/conversation-stream.test.mjs tests/stream-pace.test.mjs tests/writing-conversation.test.mjs",
     "test:generative": "node --test tests/generative-ui.test.mjs",
     "test:billing": "node --test tests/billing.test.mjs",
     "sync:generative": "node scripts/sync-generative-ui.mjs",

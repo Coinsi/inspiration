@@ -81,6 +81,25 @@ export function watchConversation(
   setState: (state: StreamState) => void,
 ) {
   const key = ["conversation", projectId, conversationId, lang];
+  return watchSnapshots<Snapshot>({
+    client, key, id: conversationId, setState, reconcile,
+    path: '/api/v1/projects/' + projectId + '/conversations/' + conversationId + '/events?updates=1',
+  });
+}
+
+/** Shared authenticated transport. Only the projection and terminal condition
+ * differ between a workspace thread and a scoped editor task. */
+export function watchSnapshots<T extends { id: string }, Event extends { id: string } = T>({
+  client, key, path, id, setState, reconcile, finished,
+}: {
+  client: QueryClient;
+  key: readonly string[];
+  path: string;
+  id: string;
+  setState: (state: StreamState) => void;
+  reconcile: (current: T | undefined, next: Event, changes: boolean) => T | undefined;
+  finished?: (value: T) => boolean;
+}) {
   let closed = false;
   let controller: AbortController | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -100,8 +119,7 @@ export function watchConversation(
     };
     armTimeout();
     try {
-      const response = await fetchApi(
-        `/api/v1/projects/${projectId}/conversations/${conversationId}/events?updates=1`,
+      const response = await fetchApi(path,
         { headers: { Authorization: `Bearer ${token}` }, signal: request.signal },
       );
       if (closed || getToken() !== token || response.status === 401) return;
@@ -123,6 +141,7 @@ export function watchConversation(
           if (done || closed) break;
           armTimeout();
           buffer += decoder.decode(value, { stream: true });
+          if (buffer.includes("\r")) buffer = buffer.replace(/\r\n/g, "\n");
           let boundary: number;
           while ((boundary = buffer.indexOf("\n\n")) >= 0) {
             const event = buffer.slice(0, boundary);
@@ -130,15 +149,19 @@ export function watchConversation(
             if (event.startsWith("event: unavailable")) throw new Error("Stream unavailable");
             const changes = event.startsWith("event: changes\n");
             if (!changes && !event.startsWith("event: snapshot\n")) continue;
-            const data: Snapshot = JSON.parse(event.slice(event.indexOf("data: ") + 6));
-            if (data.id !== conversationId || getToken() !== token) throw new Error("Session changed");
-            const current = client.getQueryData<Snapshot>(key);
+            const data: Event = JSON.parse(event.slice(event.indexOf("data: ") + 6));
+            if (data.id !== id || getToken() !== token) throw new Error("Session changed");
+            const current = client.getQueryData<T>(key);
             const next = reconcile(current, data, changes);
             if (!next) continue;
             clearTimeout(warning);
             warning = undefined;
             void client.cancelQueries({ queryKey: key, exact: true }, { silent: true });
             client.setQueryData(key, next);
+            if (finished?.(next)) {
+              setState("idle");
+              return;
+            }
             backoff = 2_000;
             setState("connected");
           }

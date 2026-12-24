@@ -1,0 +1,71 @@
+.conversation-markdown { min-width: 0; font-size: 16px; line-height: 1.9; overflow-wrap: anywhere; }
+.conversation-markdown > p { margin: 8px 0; white-space: pre-wrap; }
+.conversation-answer { min-width: 0; }
+.conversation-answer > :first-child { margin-top: 0; }
+.conversation-answer > .conversation-markdown { max-width: 80ch; }
+.conversation-markdown.is-collapsed {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  overflow: hidden;
+}
+.conversation-expand-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: hsl(var(--muted));
+}
+.conversation-expand-text:hover {
+  color: hsl(var(--fg));
+}
+.conversation-answer { position: relative; }
+.conversation-answer-actions { display: flex; gap: 4px; margin-top: 8px; }
+.conversation-answer-actions > button {
+  width: 30px; height: 30px; display: grid; place-items: center;
+  color: hsl(var(--muted)); border-radius: 8px;
+}
+.conversation-answer-actions > button:hover { background: hsl(var(--surface)); color: hsl(var(--fg)); }
+.conversation-answer-actions textarea { min-width: 0; flex: 1; }
+.conversation-answer:has(.is-streaming) .conversation-answer-actions { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .conversation-answer-actions, .conversation-task-actions, .conversation-run-log li {
+    animation: answer-tools-appear 180ms ease-out;
+  }
+}
+@keyframes answer-tools-appear { from { opacity: 0; } }
+@media (pointer: coarse) {
+  .conversation-answer-actions > button { width: 42px; height: 42px; }
+}
+.conversation-send {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-fg));
+}
+.conversation-spinner {
+  animation: conversation-spin 1.5s linear infinite;
+  color: hsl(var(--primary));
+}
+.conversation-send .conversation-spinner { color: inherit; }
+@keyframes conversation-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .conversation-spinner {
+    animation: none;
+  }
+}
+.conversation-jump-anchor { display:flex; justify-content:center; align-items:center; flex:none; min-height:42px; padding:3px 12px; }
+.conversation-jump { position:relative; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid hsl(var(--border)); border-radius: 20px; background: hsl(var(--card)); font-size: 12px; box-shadow: 0 3px 12px #0001; }
+.conversation-connection { align-self: center; margin: 6px 14px; color: hsl(var(--muted)); font-size: 12px; }
+.conversation-connection button { text-decoration: underline; margin-left: 8px; }

@@ -1,0 +1,77 @@
+/* The command list stays attached to the composer even in a narrow chat panel. */
+.composer-commands {
+  position: fixed;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--menu-radius);
+  background: hsl(var(--card));
+  color: hsl(var(--fg));
+  box-shadow: var(--menu-shadow);
+  font-size: 13px;
+  overflow: hidden;
+}
+.composer-commands button:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: -2px;
+}
+.commands-search, .commands-filters, .commands-foot, .commands-note {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  color: hsl(var(--muted));
+}
+.commands-search { gap: 10px; margin: 0 6px 6px; border-bottom: 1px solid hsl(var(--border)); }
+.commands-search input { flex: 1; width: 0; padding: 8px 4px; background: transparent; color: hsl(var(--fg)); }
+.composer-commands .commands-search input:focus-visible { outline: none; }
+.commands-search:focus-within { border-color: hsl(var(--ring)); color: hsl(var(--fg)); }
+.commands-filters { padding: 2px 2px 6px; overflow-x: auto; scrollbar-width: none; }
+.commands-filters a { flex: none; white-space: nowrap; }
+.commands-filters button {
+  flex-shrink: 0;
+  border-radius: 8px;
+  padding: 6px 10px;
+  line-height: 1.4;
+}
+.commands-filters button:last-child { padding: 7px; margin-left: auto; }
+.commands-filters button:hover, .commands-filters button[aria-pressed="true"] {
+  background: hsl(var(--fg) / .07);
+  color: hsl(var(--fg));
+}
+.commands-list { overflow-y: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+.commands-list button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 11px;
+  text-align: start;
+  border-radius: 10px;
+  line-height: 1.5;
+}
+.commands-list button[aria-selected="true"] { background: var(--menu-highlight); }
+.commands-list button[aria-disabled="true"] { opacity: .6; }
+.commands-list button > span { display: grid; min-width: 0; gap: 2px; }
+.commands-list bdi, .commands-list span small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.commands-list bdi { font-size: 14px; font-weight: 500; }
+.commands-list button > :last-child { flex-shrink: 0; margin-left: auto; }
+.commands-list button > svg { flex-shrink: 0; color: hsl(var(--success)); }
+.commands-list small, .commands-foot { font-size: 12px; color: hsl(var(--muted)); }
+.commands-foot { margin: 4px 6px 0; padding: 8px 4px 2px; border-top: 1px solid hsl(var(--border)); }
+.commands-foot svg:last-child { margin-left: 12px; }
+.commands-note { justify-content: center; font-size: 13px; padding: 9px 10px; overflow-wrap: anywhere; }
+button.commands-note:hover { color: hsl(var(--fg)); }
+.conversation-compose.is-file-drag { position: relative; }
+@media (max-width: 767px), (max-height: 570px), (pointer: coarse) {
+  .commands-foot { display: none; }
+  .commands-filters { gap: 2px; }
+  .commands-filters button { min-height: 36px; padding-inline: 8px; }
+  .commands-search input { font-size: 16px; }
+  .commands-list button { min-height: 44px; gap: 9px; }
+}
+@media (max-width: 360px) {
+  .commands-filters button { padding-inline: 5px; }
+}

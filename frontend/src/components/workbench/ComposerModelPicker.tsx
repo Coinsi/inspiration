@@ -17,6 +17,7 @@ import { audioPurpose, modelDisplayName, modelFamily as family, modelFamilyLabel
 import { ModelBrandIcon } from "./ModelBrandIcon";
 import { ComposerModelHint, ComposerModelOptionDetails } from "./ComposerModelInfo";
 import type { CreationMode } from "./ConversationMedia";
+import "./composer.css";
 
 export function ComposerModelPicker({
   projectId,
@@ -181,6 +182,7 @@ export function ComposerModelPicker({
             id={id}
             tabIndex={-1}
             className="studio-popup composer-model-menu"
+            data-select-popup=""
             data-state="open"
             style={position}
             role="dialog"
@@ -388,7 +390,7 @@ export function ComposerModelPicker({
               )}
             </footer>
           </div>,
-          document.body,
+          root.current?.closest('[role="dialog"]') || document.body,
         )}
     </div>
     </Tooltip.Provider>

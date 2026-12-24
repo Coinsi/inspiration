@@ -10,7 +10,7 @@ import { useAui } from '@assistant-ui/react';
 const cache = new URL('../node_modules/.cache/assistant-tests/', import.meta.url);
 await mkdir(cache, { recursive: true });
 const output = new URL('adapter.mjs', cache);
-await build({ entryPoints: [fileURLToPath(new URL('../src/components/workbench/AssistantConversation.tsx', import.meta.url))], outfile: fileURLToPath(output), bundle: true, packages: 'external', platform: 'node', format: 'esm', jsx: 'automatic' });
+await build({ entryPoints: [fileURLToPath(new URL('../src/components/conversation/AssistantConversation.tsx', import.meta.url))], outfile: fileURLToPath(output), bundle: true, packages: 'external', platform: 'node', format: 'esm', jsx: 'automatic' });
 const { AssistantConversation, toAssistantMessage } = await import(output.href);
 const source = { id: 'saved-message', role: 'assistant', content: '结果', status: 'completed', created_at: '2026-10-21T00:00:00Z' };
 

@@ -22,6 +22,9 @@ export function useTextModelSelection(projectId: string | undefined, objectId?: 
   });
   return {
     ...textModelDirectory(query.data),
+    loading: query.isPending,
+    error: query.error?.message,
+    retry: () => void query.refetch(),
     value: selection.scope === scope ? selection.value : "",
     onChange: (value: string) => setSelection({ scope, value }),
   };

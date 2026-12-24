@@ -6,7 +6,7 @@ import { QueryClient } from "@tanstack/react-query";
 
 const output = new URL("../node_modules/.cache/conversation-stream/watch.mjs", import.meta.url);
 await build({
-  entryPoints: [fileURLToPath(new URL("../src/components/workbench/useConversationStream.ts", import.meta.url))],
+  entryPoints: [fileURLToPath(new URL("../src/components/conversation/useConversationStream.ts", import.meta.url))],
   outfile: fileURLToPath(output),
   bundle: true,
   external: ["react", "@tanstack/react-query"],

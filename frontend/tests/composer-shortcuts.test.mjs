@@ -4,7 +4,7 @@ import { build } from "esbuild";
 import { fileURLToPath } from "node:url";
 
 const result = await build({
-  entryPoints: [fileURLToPath(new URL("../src/components/workbench/composerShortcuts.ts", import.meta.url))],
+  entryPoints: [fileURLToPath(new URL("../src/components/conversation/composerShortcuts.ts", import.meta.url))],
   bundle: true, write: false, format: "esm", platform: "node",
 });
 const { canTrigger, insertAt, inlineCommand, promptText } = await import(

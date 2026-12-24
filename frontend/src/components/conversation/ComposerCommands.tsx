@@ -10,7 +10,8 @@ import { creativeDetail, creativeText, recordEditionUse, type Page as LibraryPag
 import { Link } from "react-router-dom";
 import { message as t } from "@/lib/localization";
 import type { SkillUse } from "@/lib/skills";
-import { FileIcon } from "./ConversationLibrary";
+import { FileIcon } from "./FileIcon";
+import "./commands.css";
 import { inlineCommand, insertAt, promptText, type CommandKind, type ComposerCommand } from "./composerShortcuts";
 
 type Trigger = { from: number; to: number; search: string; button?: boolean };
@@ -121,7 +122,7 @@ export function useComposerCommands(options: Options) {
     if (!open) return;
     const panel = popup.current, editor = input.current;
     if (!panel || !editor) return;
-    const anchor = editor.closest(".conversation-compose") || editor;
+    const anchor = editor.closest("[data-conversation-composer]") || editor;
     const align = () => {
       const box = anchor.getBoundingClientRect(), viewport = window.visualViewport;
       const top = viewport?.offsetTop || 0, bottom = top + (viewport?.height || window.innerHeight);
@@ -243,7 +244,7 @@ export function useComposerCommands(options: Options) {
     "aria-activedescendant": rows[index] ? id + "-" + index : undefined,
   } : {};
   const panel = open && createPortal(
-    <div ref={popup} className="composer-commands" onKeyDown={e => {
+    <div ref={popup} className="composer-commands" data-escape-local="" onKeyDown={e => {
       if (e.target === filter.current || e.key === "Escape") onKey(e);
     }}>
       {trigger.button && <label className="commands-search"><Search size={15} />
@@ -295,6 +296,6 @@ export function useComposerCommands(options: Options) {
         : rows.length > 0 && <div className="commands-foot"><ArrowUp size={12} /><ArrowDown size={12} />
           {t("workbench:commandMove")} <CornerDownLeft size={13} />
           {t(rows[index]?.kind === "skill" ? "workbench:libraryChooseSkill" : "workbench:commandInsert")}</div>}
-    </div>, document.body);
+    </div>, input.current?.closest('[role="dialog"]') || document.body);
   return { panel, open, edit, close, toggle, onKey, attrs: trigger?.button ? {} : attrs };
 }

@@ -5,16 +5,19 @@ import { FilmReel } from "@/components/film/FilmReel";
 import { replyTimeFormatter } from "./reply-time";
 import { MediaQuote } from "./MediaQuote";
 import { message as uiText, formatLocale } from "@/lib/localization";
-import { ComposerPrimitive, ThreadPrimitive, MessagePrimitive } from "@assistant-ui/react";
+import { Composer, ConversationInput, ConversationSend, ConversationStop } from "../conversation/Composer";
+import { nearTail, useConversationScroll, useTrackScroll } from "../conversation/useConversationScroll";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { ConversationTabStrip } from "./ConversationTabStrip";
 import { useConversationTabActivity, type TabActivity } from "./useConversationTabActivity";
 import { addressTab, useConversationTabs, type ConversationTab, type ConversationTabsState } from "./useConversationTabs";
 import { audioKind } from "@/lib/model-presentation";
 import { beginnings } from "./conversationBeginnings";
-import { AssistantConversation } from "./AssistantConversation";
+import {
+  ConversationMessages, ConversationReconnect, ConversationThread, JumpToLatest,
+} from "../conversation/ConversationThread";
 import { followupSource, visibleDeliveries } from "./conversation-deliveries";
-import { shareConversation, useConversationStream, type StreamState } from "./useConversationStream";
+import { shareConversation, useConversationStream, type StreamState } from "../conversation/useConversationStream";
 import type { ComposerReference } from "./ComposerReferences";
 import { referenceDetailPath, referenceItemLimit, retryAttachmentReferences, type ReferenceInput } from "./referenceInput";
 import { conversationInputFields, orderedMedia, restoredMediaOrder, selectedMessageMedia } from "./conversationReferenceOrder";
@@ -63,8 +66,6 @@ import {
   BookMarked,
   Files,
   AudioLines,
-  ArrowUp,
-  ArrowDown,
   MoreHorizontal,
   Undo2,
   History,
@@ -92,7 +93,7 @@ import {
   useNavigate,
   useSearchParams,
 } from "react-router-dom";
-import { ConversationText } from "./ConversationText";
+import { ConversationText } from "../conversation/ConversationText";
 import { api, ApiError, isAccessError, type ProviderConfig } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { usePersistentState } from "@/lib/usePersistentState";
@@ -113,10 +114,10 @@ import {
   ConversationObjectDialog,
   useConversationObjects,
 } from "./ConversationContext";
-import { useComposerCommands } from "./ComposerCommands";
-import { canTrigger, insertAt } from "./composerShortcuts";
+import { useComposerCommands } from "../conversation/ComposerCommands";
 import type { SkillUse } from "@/lib/skills";
 import { ComposerModelPicker } from "./ComposerModelPicker";
+import { textModelDirectory } from "@/lib/useTextModelSelection";
 import { PersonalModelsDialog } from "./PersonalModelsDialog";
 import { ConversationTaskState } from "./ConversationTaskState";
 import { ProductionTask } from "./ProductionTask";
@@ -464,19 +465,15 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       input.current?.focus();
     });
   }
-  const messageList = useRef<HTMLDivElement>(null);
-  const messageContent = useRef<HTMLDivElement>(null);
-  const measuredPane = useRef<{ width: number; height: number; tail?: number } | null>(null);
-  const followLatest = useRef(true);
-  const restoringScroll = useRef(false);
-  const restoredPosition = useRef<string | null>(null);
+  const viewport = useConversationScroll();
+  const { messageList, messageContent, followLatest, restoringScroll, restoredPosition, readingAnchor,
+    atBottom, setAtBottom } = viewport;
   const skipInitialAutoScroll = useRef(false);
-  const readingAnchor = useRef<{ row: HTMLElement; top: number; offset: number } | null>(null);
   const saveReadingPosition = useCallback((list: HTMLDivElement | null) => {
     if (!list?.clientHeight || !selected || restoredPosition.current !== selected) return;
     const key = scopeKey + ".position";
     try {
-      const nearEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+      const nearEnd = nearTail(list);
       if (nearEnd && followLatest.current) {
         readingAnchor.current = null;
         sessionStorage.removeItem(key);
@@ -532,7 +529,6 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     }
     return `${location.pathname}?${next}`;
   };
-  const [atBottom, setAtBottom] = useState(true);
   const [composerUndo, setComposerUndo] = useState<ComposerSnapshot | null>(null);
   const [composerNotice, setComposerNotice] = useState("");
   const [moreOpen, setMoreOpen] = useState(false);
@@ -619,11 +615,9 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     if (keys.length !== mediaOrder.length || keys.some((key, i) => key !== mediaOrder[i])) setMediaOrder(keys);
   }, [selectedMedia, mediaOrder, setMediaOrder]);
   const workId = selected ? detail.data?.work_id || "" : draftWork;
-  const models = (providers.data || []).filter(
-    (p) => p.kind === "llm" && p.enabled && !p.config.hidden_from_catalog,
-  );
+  const { models, defaultProvider } = textModelDirectory(providers.data);
   const displayedModels = mode === "text" ? models : media.models;
-  const defaultTextModel = models.find((m) => m.config.is_default) ?? models[0];
+  const defaultTextModel = models.find(m => m.provider_name === defaultProvider) ?? models[0];
   const selectedProvider = (provider ? models.find(m => m.provider_name === provider) : defaultTextModel)?.provider_name || "";
   const works = useQuery({
     queryKey: ["works", projectId],
@@ -746,10 +740,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     && (stopTarget.execution_kind !== "production" || ongoing && latestRun?.is_current !== false);
   const hasFollowUp = !!draft.trim() || attachments.items.length > 0 || media.refs.length > 0 || files.length > 0;
   const scrollToLatest = () => {
-    followLatest.current = true;
-    setAtBottom(true);
-    const list = messageList.current;
-    list?.scrollTo({ top: list.scrollHeight, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    viewport.jump();
     setCompletionNotice("");
   };
   useEffect(() => {
@@ -836,7 +827,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       restoredPosition.current = selected;
       skipInitialAutoScroll.current = !!returnPosition;
       followLatest.current = !returnPosition;
-      setAtBottom(list.scrollHeight - list.scrollTop - list.clientHeight < 80);
+      setAtBottom(nearTail(list));
       frame = requestAnimationFrame(() => { restoringScroll.current = false; });
       return true;
     };
@@ -864,53 +855,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     if (list && followLatest.current && restoredPosition.current === selected)
       list.scrollTop = list.scrollHeight;
   }, [selected, latest?.id, latest?.content, latest?.status, latest?.context.outputs?.length, submission, atBottom]);
-  useLayoutEffect(() => {
-    const list = messageList.current, content = messageContent.current;
-    if (!list || !content || !detail.isSuccess) return;
-    const sync = () => {
-      if (restoredPosition.current !== selected) return;
-      if (followLatest.current) {
-        list.scrollTop = list.scrollHeight;
-        if (measuredPane.current) measuredPane.current.tail = list.scrollTop;
-      } else {
-        // Styles, embeds or a late media size may move a message even after
-        // restoration. Preserve its offset unless a scroll is already under way.
-        const anchor = readingAnchor.current;
-        if (anchor && anchor.top === list.scrollTop && list.contains(anchor.row)) {
-          const delta = anchor.row.getBoundingClientRect().top - list.getBoundingClientRect().top - anchor.offset;
-          if (Math.abs(delta) >= 1) {
-            list.scrollTop += delta;
-            anchor.top = list.scrollTop;
-          }
-        }
-      }
-      setAtBottom(list.scrollHeight - list.scrollTop - list.clientHeight < 80);
-    };
-    // Approval can shrink a card and mount its successor in separate commits.
-    // Catch both before the browser delivers a scroll event for the old height.
-    const articles = new MutationObserver(records => {
-      // A live text leaf can change every frame. ResizeObserver already
-      // reports line wraps, so avoid a forced layout for each new glyph.
-      if (followLatest.current && records.some(({ target }) =>
-        !(target instanceof Element && target.hasAttribute("data-stream-ink")))) sync();
-    });
-    articles.observe(content, { childList: true, subtree: true });
-    // Media metadata can resize an existing article without changing the DOM.
-    const sizes = new ResizeObserver(entries => {
-      // The space the composer leaves can be much smaller than the window.
-      // Share this observer across all clips, including ones added later.
-      for (const entry of entries) {
-        if (entry.target === list) {
-          measuredPane.current = { width: list.clientWidth, height: list.clientHeight };
-          list.style.setProperty("--message-pane-height", `${entry.contentRect.height}px`);
-        }
-      }
-      sync();
-    });
-    sizes.observe(content);
-    sizes.observe(list);
-    return () => { articles.disconnect(); sizes.disconnect(); measuredPane.current = null; };
-  }, [selected, detail.isSuccess, visible]);
+  useTrackScroll(viewport, selected, detail.isSuccess && visible);
   const refresh = async (id = selected) => {
     await Promise.all([
       qc.invalidateQueries({ queryKey: ["conversation", projectId, id] }),
@@ -1612,14 +1557,13 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
     if (errors.length) attachments.setError(errors.join(" "));
   };
 
-  const messageById = new Map(messages.map(message => [message.id, message]));
   const composerContentCount = attachments.items.length + media.refs.length + visibleSkills.length
     + (mode !== "audio" ? files.length : 0) + (mode === "text" ? visibleTargets.length + (cutSelection ? 1 : 0) : 0);
   const composerSummary = draft.trim().replace(/\s+/g, " ") || (uiText("workbench:continueWritingYourMessageOrPrompt"));
 
   if (!visible) return null;
   return (
-    <AssistantConversation
+    <ConversationThread
       key={scopeKey}
       messages={messages}
       draft={submission ? "" : draft}
@@ -1629,7 +1573,6 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       loading={!!selected && detail.isPending}
       onSend={send.mutateAsync}
     >
-    <ThreadPrimitive.Root asChild>
     <section
       data-library={!!library || undefined}
       className={`conversation-workspace integrated-history ${!messages.length && !submission ? "is-empty" : ""}`}
@@ -1819,15 +1762,9 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
           aria-live="polite"
           onScroll={(e) => {
             const el = e.currentTarget;
-            // A breakpoint change can clamp scrollTop before the observer has
-            // sized the player. This event is not a request to leave the tail.
-            const measured = measuredPane.current;
-            if (measured && (measured.width !== el.clientWidth || measured.height !== el.clientHeight)) return;
-            const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-            if (!nearBottom && followLatest.current && measured?.tail === el.scrollTop) return;
-            if (!restoringScroll.current) followLatest.current = nearBottom;
+            const nearBottom = viewport.onScroll(el);
+            if (nearBottom === undefined) return;
             if (nearBottom && completionNotice) setCompletionNotice("");
-            setAtBottom(nearBottom);
             saveReadingPosition(el);
           }}
         >
@@ -1858,7 +1795,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
               // Closing a disclosure can restore the bottom without firing scroll.
               const list = messageList.current;
               requestAnimationFrame(() => {
-                if (list && list === messageList.current && list.scrollHeight - list.clientHeight - list.scrollTop < 80) {
+                if (list && list === messageList.current && nearTail(list)) {
                   followLatest.current = true;
                   setAtBottom(true);
                   setCompletionNotice("");
@@ -1898,9 +1835,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                 <h3>{beginnings[mode].title}</h3>
               </div>
             )}
-          <ThreadPrimitive.Messages>{({ message }) => {
-            const m = messageById.get(message.id);
-            if (!m) return null;
+          <ConversationMessages messages={messages}>{m => {
             const production = m.execution_kind === "production";
             const currentRun = production && !!m.task_id && m.context.production?.is_current !== false;
             const brief = m.context.generation_brief;
@@ -1943,7 +1878,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             const canDecide = currentRun && run && !["paused", "succeeded", "canceled"].includes(run.status)
               && !detail.data?.archived;
             const disableDecision = busy || control.isPending;
-            return <MessagePrimitive.Root asChild><article
+            return <article
               key={m.id}
               id={`conversation-message-${m.id}`}
               data-message={m.id}
@@ -2174,8 +2109,8 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                 </>
               )}
               {progressPanel?.inline && producer?.id === m.id && progressView}
-            </article></MessagePrimitive.Root>;
-          }}</ThreadPrimitive.Messages>
+            </article>;
+          }}</ConversationMessages>
           {followup && !submission && <FollowupStatus source={followup} locate={locateSource}
             readOnly={side?.followup_route === "answer"} forward={forward} disabled={busy || control.isPending}
             inspect={() => setDetailsId(followup.id)} />}
@@ -2197,13 +2132,10 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
           </TabsPrimitive.Content>
         </div>
         {!atBottom && messages.length > 0 && (
-          <div className="conversation-jump-anchor">
-            <button type="button" className="conversation-jump" onClick={scrollToLatest}>
-              <ArrowDown size={14} />{completionNotice || uiText("workbench:backToLatestNews")}
-            </button>
-          </div>
+          <JumpToLatest onClick={scrollToLatest} label={completionNotice} />
         )}
-        {!unavailable && (detail.isRefetchError || stream === "reconnecting") && <p className="conversation-connection" role="status">{uiText("workbench:reconnectingInProgressExistingContentWillBeRetained")}<button type="button" onClick={() => void refresh()}>{uiText("workbench:reconnect")}</button></p>}
+        {!unavailable && (detail.isRefetchError || stream === "reconnecting") &&
+          <ConversationReconnect onClick={() => void refresh()} />}
         {error && (
           <div className="conversation-error px-5" role="alert">
             {unsent
@@ -2214,7 +2146,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
               : error.message}
           </div>
         )}
-        {!unavailable && <ComposerPrimitive.Root asChild><div className={`conversation-compose${fileDrag ? " is-file-drag" : ""}${composerCollapsed ? " is-collapsed" : ""}`}
+        {!unavailable && <Composer><div className={`conversation-compose${fileDrag ? " is-file-drag" : ""}${composerCollapsed ? " is-collapsed" : ""}`}
           onDragOver={event => {
             if (!event.dataTransfer.types.includes("Files") && !(dragged.current && event.dataTransfer.types.includes(projectDragType))) return;
             event.preventDefault();
@@ -2382,13 +2314,8 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
               });
             }}
           />}
-          <ComposerPrimitive.Input
-            ref={input}
-            minRows={2}
-            maxRows={6}
-            cancelOnEscape={false}
-            autoFocus={false}
-            aria-label={uiText("workbench:chatMessage")}
+          <ConversationInput
+            input={input} commands={commands} label={uiText("workbench:chatMessage")}
             placeholder={
               detail.data?.archived
                 ? (uiText("workbench:restoreThisConversationToContinue"))
@@ -2401,35 +2328,13 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                       ? (uiText("workbench:describeTheShotMovementAndMoodOfYourVideo"))
                       : activeText ? hint(activeText.direct_request && !directQuestion ? "ask" : followAction) : textComposerHint(activeText, latest?.progress ?? [])
             }
-            {...commands.attrs}
-            value={submission ? "" : draft}
-            onChange={e => {
-              const { value, selectionStart } = e.currentTarget;
-              const mention = selectionStart - 1;
-              if (value.length === draft.length + 1 && ["@", "＠"].includes(value[mention]) &&
-                  canTrigger(value, mention) && !(e.nativeEvent as InputEvent).isComposing) {
-                commands.close();
-                setDraft(insertAt(value, mention, selectionStart, "").text);
-                setLibrary({ mode: "files" });
-                requestAnimationFrame(() => input.current?.setSelectionRange(mention, mention));
-                return;
-              }
-              setDraft(value);
-              if (!(e.nativeEvent as InputEvent).isComposing) commands.edit(value, selectionStart);
-            }}
-            onCompositionEnd={e => commands.edit(e.currentTarget.value, e.currentTarget.selectionStart)}
-            onClick={() => { if (commands.open) commands.close(); }}
-            onKeyDown={event => {
-              if (commands.onKey(event)) return;
-              // This composer is a div, so the primitive's form.requestSubmit
-              // fallback cannot send. Keep text and attachment Enter consistent.
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229 && ready) {
-                event.preventDefault();
-                void send.mutateAsync(draft).catch(() => undefined);
-              }
-            }}
-            aria-invalid={overLimit || undefined}
-            aria-describedby={showLength ? lengthHintId : undefined}
+            draft={submission ? "" : draft}
+            setDraft={setDraft}
+            ready={ready}
+            onSend={send.mutateAsync}
+            onMention={() => setLibrary({ mode: "files" })}
+            overLimit={overLimit}
+            lengthHint={showLength ? lengthHintId : undefined}
             disabled={!!detail.data?.archived || draftLocked}
           />
           <div className="conversation-compose-tools" data-mode={mode}>
@@ -2532,32 +2437,19 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
                 >
                   <PanelBottomClose size={18} aria-hidden="true" />
                 </button>
-                {stopTarget && stopping &&
-                  <button type="button" className={hasFollowUp ? "conversation-tool craft-stop" : "conversation-send craft-stop"} aria-label={uiText("workbench:stopSubsequentSteps")} title={uiText("workbench:stopSubsequentStepsSubmittedGenerationMayStillBeCompleted")} disabled={control.isPending}
-                    onClick={event => {
-                      if (event.detail > 1) return;
-                      control.mutate({message: stopTarget, action: "cancel", origin: "composer_stop"});
-                    }}><Square size={14} fill="currentColor" /></button>}
-                {stopping && !hasFollowUp ? null : !draft.trim() && mode === "text" && hasFollowUp ? (
-                  <button
-                    type="button"
-                    className="conversation-send"
-                    aria-label={uiText("workbench:sendAttachments")}
-                    disabled={!ready}
-                    onClick={() => void send.mutateAsync("").catch(() => undefined)}
-                  >
-                    {send.isPending ? <Loader2 size={19} className="conversation-spinner" /> : <ArrowUp size={19} />}
-                  </button>
-                ) : (
-                  <ComposerPrimitive.Send
-                    className="conversation-send"
-                    type="button"
-                    aria-label={uiText("workbench:sendMessage")}
-                    disabled={!ready}
-                  >
-                    {send.isPending ? <Loader2 size={19} className="conversation-spinner" /> : <ArrowUp size={19} />}
-                  </ComposerPrimitive.Send>
-                )}
+                {stopTarget && stopping && <ConversationStop
+                  label={uiText("workbench:stopSubsequentSteps")}
+                  title={uiText("workbench:stopSubsequentStepsSubmittedGenerationMayStillBeCompleted")}
+                  pending={control.isPending} secondary={hasFollowUp}
+                  onStop={() => control.mutate({message: stopTarget, action: "cancel", origin: "composer_stop"})}
+                />}
+                {(!stopping || hasFollowUp) && <ConversationSend
+                  label={uiText(!draft.trim() && mode === "text" && hasFollowUp
+                    ? "workbench:sendAttachments" : "workbench:sendMessage")}
+                  ready={ready} pending={send.isPending}
+                  onSendEmpty={!draft.trim() && mode === "text" && hasFollowUp
+                    ? () => void send.mutateAsync("").catch(() => undefined) : undefined}
+                />}
               </div>
             </div>
           </div>
@@ -2610,7 +2502,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             </p>
           )}
           </div>
-        </div></ComposerPrimitive.Root>}
+        </div></Composer>}
         {beginnings[mode].starters.length > 0 && !messages.length && !submission && !draft.trim() && !detail.data?.archived && (!selected || detail.isSuccess) && (
           <div className="conversation-starters" role="group" aria-label={uiText("workbench:valueIdeas", { value: modeLabels[mode] })}>
             <p className="conversation-starters-instruction">{uiText("workbench:chooseAStartingPointToFillThePrompt")}</p>
@@ -2694,7 +2586,6 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
       )}
       </>}
     </section>
-    </ThreadPrimitive.Root>
-    </AssistantConversation>
+    </ConversationThread>
   );
 }

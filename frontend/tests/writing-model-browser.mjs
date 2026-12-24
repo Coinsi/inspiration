@@ -19,13 +19,13 @@ try {
       config: { is_default: index === 0, modality: kind === "llm" ? "text" : "image" },
     }));
     const novel = { id: "test-novel", title: "第一部作品", chapter_count: 1, created_at: new Date().toISOString() };
-    const chapter = { id: "chapter-1", title: "第一章", ordinal: 1, content: "清晨的窗户映出一缕阳光。", word_count: 13 };
+    const chapter = { id: "09119a73-8141-4b8d-9447-790cd1debb35", title: "第一章", ordinal: 1, content: "清晨的窗户映出一缕阳光。", word_count: 13 };
     const api = "**/api/v1/projects/" + projectId;
     await context.route(api + "/providers", r => r.fulfill({ json: models }));
     await context.route(api + "/novels", r => r.fulfill({ json: [novel] }));
     await context.route(api + "/novels/test-novel/directory-page?**", r => r.fulfill({ json: { ...novel, chapters: [chapter], total: 1, matched: 1, page: 0, focus_id: chapter.id, previous_id: null, next_id: null } }));
-    await context.route(api + "/chapters/chapter-1", r => r.fulfill({ json: chapter }));
-    await context.route(api + "/chapters/chapter-1/script-task", r => r.fulfill({ body: "null", contentType: "application/json" }));
+    await context.route(api + "/chapters/" + chapter.id, r => r.fulfill({ json: chapter }));
+    await context.route(api + "/chapters/" + chapter.id + "/script-task", r => r.fulfill({ body: "null", contentType: "application/json" }));
     const submissions = [];
     await context.route(api + "/script-tasks*", r => {
       submissions.push(r.request().postDataJSON());
@@ -36,7 +36,7 @@ try {
       // Let the previous submission finish rendering the queued task in its own tab.
       const page = await context.newPage();
       page.on("pageerror", err => errors.push(err.message));
-      await page.goto(base + "/projects/" + projectId + "/narrative?novel=test-novel&chapter=chapter-1");
+      await page.goto(base + "/projects/" + projectId + "/narrative?novel=test-novel&chapter=" + chapter.id);
       const button = page.getByRole("button", { name: /生成剧本/ }).first();
       const selector = page.getByRole("button", { name: /^选择生成模型/ });
       if (selection !== "default") {

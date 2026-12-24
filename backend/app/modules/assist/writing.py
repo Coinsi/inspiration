@@ -194,7 +194,7 @@ def prepare(db, project_id, kind, obj, state, focus, *, read_only=False):
     return context, scope, label, sources
 
 
-def read_long_manuscript(engine, context, instruction):
+def read_long_manuscript(engine, context, instruction, *, on_part=None):
     """Read every passage for a whole-document question, including the ending."""
     text = context.get("manuscript", "")
     if len(text) <= BUDGET:
@@ -209,6 +209,8 @@ def read_long_manuscript(engine, context, instruction):
             boundary = text.rfind("\n", start + BUDGET // 2, end)
             if boundary != -1:
                 end = boundary + 1
+        if on_part:
+            on_part(len(notes) + 1, start, len(text))
         note = engine.propose(
             object_desc="通读作品中的一段，保留与作者问题有关的人物、事件顺序和关键细节。",
             ops_help="在 reply 中用约 400 字整理读稿笔记。ops 为空。",

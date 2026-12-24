@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.adapters.contracts import assist_registry
+from app.adapters.assist.streaming import progress
 from app.core import audit
 from app.core.deps import ProjectContext
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
@@ -48,9 +49,9 @@ def _engine(db: Session, project_id: uuid.UUID, name: str | None, model_provider
     return assist_registry.create(chosen, **kwargs)
 
 
-def _get_chat(db: Session, project_id: uuid.UUID, chat_id: uuid.UUID) -> AssistChat:
+def _get_chat(db: Session, ctx: ProjectContext, chat_id: uuid.UUID) -> AssistChat:
     c = db.get(AssistChat, chat_id)
-    if c is None or c.project_id != project_id:
+    if c is None or c.project_id != ctx.project.id or c.created_by != ctx.user.id:
         raise NotFound(msg('assist.theConversationDoesNotExist'))
     return c
 
@@ -73,10 +74,12 @@ def create_chat(db: Session, ctx: ProjectContext, data: schemas.CreateChatIn) ->
 
 
 def list_chats(
-    db: Session, project_id: uuid.UUID,
+    db: Session, ctx: ProjectContext,
     target_type: str | None = None, target_id: uuid.UUID | None = None,
 ) -> list[AssistChat]:
-    stmt = select(AssistChat).where(AssistChat.project_id == project_id)
+    stmt = select(AssistChat).where(
+        AssistChat.project_id == ctx.project.id, AssistChat.created_by == ctx.user.id
+    )
     if target_type:
         stmt = stmt.where(AssistChat.target_type == target_type)
     if target_id:
@@ -90,15 +93,36 @@ def get_chat_state(db: Session, project_id: uuid.UUID, chat: AssistChat) -> dict
     return state
 
 
+def _author_notes(db, ctx, chat, goal):
+    from app.models.work import CreativeWork
+    from app.modules.harness.memory import for_author
+    from app.modules.identity.assistant import snapshot
+
+    if not snapshot(db, ctx)["effective"]["use_memory"]:
+        return []
+    work_id = None
+    if chat.target_type == "script":
+        work_id = db.scalar(select(CreativeWork.id).where(
+            CreativeWork.project_id == ctx.project.id, CreativeWork.script_id == chat.target_id,
+        ))
+    return [
+        {"title": note["title"], "content": note["content"]}
+        for note in for_author(db, ctx, work_id, goal)
+    ]
+
+
 def post_message(
-    db: Session, ctx: ProjectContext, chat_id: uuid.UUID, data: schemas.PostMessageIn
+    db: Session, ctx: ProjectContext, chat_id: uuid.UUID, data: schemas.PostMessageIn, *, turn=None
 ) -> dict:
-    """处理一条用户指令:产出助手回复 + 修改提议(含 dry-run 预览),但不立即应用。"""
-    chat = _get_chat(db, ctx.project.id, chat_id)
-    db.refresh(chat, with_for_update=True)
+    """Prepare a private turn, release worker locks, then validate and save one proposal."""
+    chat = _get_chat(db, ctx, chat_id)
     adapter = get_adapter(chat.target_type)
     obj, state = adapter.read(db, ctx.project.id, chat.target_id)
     from app.modules.narrative.tool_tasks import fingerprint
+    history = chat.messages or []
+    revision = fingerprint({"state": state, "messages": history})
+    if turn and revision != turn.revision:
+        raise Conflict(msg("narrative.theContentHasChangedPleaseInitiateAgainBasedOn"))
     base_revision = fingerprint(state)
     from app.core.permissions import require
     from app.modules.assist import writing
@@ -111,18 +135,43 @@ def post_message(
 
     from app.modules.skill.service import compose
     from app.modules.identity.preferences import guide
-    instruction, skill_refs = compose(db, ctx.project.id, data.skills, guide(db, ctx.project.id, data.content, "assistant"))
-    engine = _engine(db, ctx.project.id, data.engine, data.model_provider, ctx.user.id)
-    if data.read_only:
-        context = writing.read_long_manuscript(engine, context, instruction)
-    proposal = engine.propose(
-        object_desc=adapter.object_desc,
-        ops_help=("只在 reply 中回答问题或给出大纲，ops 必须为空。" if data.read_only
-                  else writing.PASSAGE_HELP if scope.get("passage") else adapter.ops_help),
-        state=context,
-        history=chat.messages or [],
-        instruction=instruction,
+    instruction, skill_refs = compose(
+        db, ctx.project.id, data.skills, guide(db, ctx.project.id, data.content, "assistant"),
+        actor_id=ctx.user.id,
     )
+    notes = _author_notes(db, ctx, chat, data.content)
+    if notes:
+        context = {**context, "creative_memory": notes}
+    engine = _engine(db, ctx.project.id, data.engine, data.model_provider, ctx.user.id)
+    if turn:
+        turn.bind_skills(skill_refs)
+        # Only the worker's read-only preparation transaction is released here.
+        # Do not hold a connection or block stop controls across model calls.
+        db.commit()
+    with progress(turn.delta if turn else None, min_interval=0.12):
+        if data.read_only:
+            context = writing.read_long_manuscript(
+                engine, context, instruction, on_part=turn.reading if turn else None
+            )
+        if turn:
+            turn.writing()
+        proposal = engine.propose(
+            object_desc=adapter.object_desc,
+            ops_help=("只在 reply 中回答问题或给出大纲，ops 必须为空。" if data.read_only
+                      else writing.PASSAGE_HELP if scope.get("passage") else adapter.ops_help),
+            state=context,
+            history=history,
+            instruction=instruction,
+        )
+
+    if turn:
+        ctx = turn.finish(db)
+    require(ctx.role, adapter.edit_action)
+    db.refresh(chat, with_for_update=True)
+    db.refresh(obj, with_for_update=True)
+    _, current = adapter.read(db, ctx.project.id, chat.target_id)
+    if fingerprint({"state": current, "messages": chat.messages or []}) != revision:
+        raise Conflict(msg("narrative.theContentHasChangedPleaseInitiateAgainBasedOn"))
 
     # dry-run 预览:提议可应用才给 preview;不可应用则转为澄清,避免脏提议
     preview = None
@@ -142,7 +191,8 @@ def post_message(
 
     user_msg = {"id": uuid.uuid4().hex, "role": "user", "content": data.content, "created_at": _now(), "skills": skill_refs, "scope_label": label}
     asst_msg = {
-        "id": uuid.uuid4().hex,
+        # Keep the live answer mounted when the committed history replaces its draft.
+        "id": turn.task_id.hex if turn else uuid.uuid4().hex,
         "role": "assistant",
         "content": reply,
         "scope_label": label,
@@ -171,7 +221,7 @@ def apply_message(
     db: Session, ctx: ProjectContext, chat_id: uuid.UUID, message_id: str
 ) -> dict:
     """应用某条助手消息里的修改提议:落库 + 版本快照,标记已应用。"""
-    chat = _get_chat(db, ctx.project.id, chat_id)
+    chat = _get_chat(db, ctx, chat_id)
     db.refresh(chat, with_for_update=True)
     msgs = list(chat.messages or [])
     target = next((m for m in msgs if m.get("id") == message_id and m.get("role") == "assistant"), None)
@@ -222,7 +272,7 @@ def apply_message(
 def undo_message(db, ctx, chat_id, message_id):
     from app.core.permissions import require
     from app.modules.narrative.tool_tasks import fingerprint
-    chat = _get_chat(db, ctx.project.id, chat_id)
+    chat = _get_chat(db, ctx, chat_id)
     db.refresh(chat, with_for_update=True)
     adapter = get_adapter(chat.target_type)
     require(ctx.role, adapter.edit_action)

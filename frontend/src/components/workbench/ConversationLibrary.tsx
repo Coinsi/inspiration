@@ -1,12 +1,8 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Link } from "react-router-dom";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import {
-  ArrowLeft, BookMarked, BookOpen, Boxes, Captions, ChevronRight, Clapperboard,
-  ClipboardCheck, Film, FileText, Files, GalleryHorizontalEnd, GripVertical, Image, Images, Layers,
-  LibraryBig, ListVideo, MessageSquareText, NotebookPen, Package, Paperclip,
-  Scissors, ScrollText, Sparkles, Palette, Video, WandSparkles, X, type LucideIcon,
-} from "lucide-react";
+import { ArrowLeft, BookMarked, ChevronRight, Files, GripVertical, Paperclip, Sparkles, X } from "lucide-react";
+import { FileIcon } from "../conversation/FileIcon";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { mediaTime } from "@/lib/library";
 import { Modal } from "@/components/ui/modal";
@@ -55,19 +51,6 @@ const children: Record<string, string[]> = {
   novel: ["chapter", "setting"], script: ["scene"], scene: ["shot"], media: ["media_version"], media_version: ["transcription"],
   timeline: ["timeline_item", "cut"], review: ["annotation"],
 };
-const fileIcons: Record<string, [LucideIcon, string]> = {
-  work: [LibraryBig, "accent"], novel: [BookOpen, "success"], chapter: [NotebookPen, "success"],
-  script: [ScrollText, "info"], scene: [Clapperboard, "info"], shot: [Film, "info"],
-  setting: [Boxes, "warning"], asset: [Package, "warning"], media: [Image, "info"],
-  media_version: [Images, "info"], transcription: [Captions, "success"], canvas: [Palette, "accent"],
-  director: [Video, "info"], timeline: [ListVideo, "warning"], timeline_item: [GalleryHorizontalEnd, "warning"],
-  cut: [Scissors, "warning"], review: [ClipboardCheck, "success"], annotation: [MessageSquareText, "info"],
-  prompt: [WandSparkles, "warning"], fragment: [Layers, "accent"], skill: [Sparkles, "warning"],
-};
-export function FileIcon({ kind, size = 17 }: { kind: string; size?: number }) {
-  const [Icon, tone] = fileIcons[kind] || [FileText, "accent"];
-  return <Icon size={size} aria-hidden className="library-type-icon" style={{ color: "hsl(var(--" + tone + "))" }} />;
-}
 function amount(n: number) { return n.toLocaleString(formatLocale()); }
 function metadata(file: SavedResource) {
   return [

@@ -1,5 +1,6 @@
 import { useI18n } from "@/lib/i18n";
 
+import "./conversation.css";
 import { useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { ResponseMarkdown, type ProseSource, type ReplyStream } from "../ui/response-markdown";

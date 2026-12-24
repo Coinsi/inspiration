@@ -17,6 +17,20 @@ MAX_REPLY_BYTES = 2 * 1024 * 1024
 MAX_TRANSPORT_BYTES = 64 * 1024 * 1024
 
 
+def partial_string(text: str, limit: int = 16000) -> str:
+    """Decode only the already identified user-facing JSON string, never its envelope."""
+    # A chunk can end half-way through an escape or a UTF-16 surrogate pair.
+    # Neither an incomplete escape nor an isolated surrogate can be sent to PostgreSQL.
+    for count in range(min(6, len(text)) + 1):
+        try:
+            value = json.loads('"' + (text[:-count] if count else text) + '"')[:limit]
+            value.encode("utf-8")
+            return value if "\0" not in value else ""
+        except ValueError:
+            pass
+    return ""
+
+
 class CompletionReadError(ValueError):
     """Only locally authored messages from this reader are safe to show to users."""
 

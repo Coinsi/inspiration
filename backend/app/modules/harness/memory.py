@@ -314,7 +314,12 @@ def _phrases(goal):
 def recall(db, ctx, run, goal, selected=(), *, sources=()):
     if not enabled(run) or ctx.user.id != run.created_by or ctx.project.id != run.project_id:
         return []
-    return _ranked(db, ctx, run.work_id, goal, selected=selected, sources=sources)
+    return for_author(db, ctx, run.work_id, goal, selected=selected, sources=sources)
+
+
+def for_author(db, ctx, work_id, goal, *, selected=(), sources=()):
+    """Use only for a private conversation after checking the author's memory setting."""
+    return _ranked(db, ctx, work_id, goal, selected=selected, sources=sources)
 
 
 def _ranked(

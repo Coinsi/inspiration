@@ -259,19 +259,18 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
   const editLabel = readOnly ? (uiText("assets:viewDetails")) : uiText("assets:editDetails");
   const secondaryTabs: Record<string, string> = {
     info: editLabel,
-    ai: tr("detail.ai"),
     ver: uiText("assets:versionHistory"),
   };
 
   return (
-    <div className="studio-page material-workspace unified-materials">
+    <div className="studio-page material-workspace unified-materials" data-assistant={tab === "ai" || undefined}>
       <Link className="studio-link mb-2 inline-flex min-h-11 items-center gap-1.5 text-sm" to={returnTo}>
         <ArrowLeft size={15} />
         {returnTo.split("?")[0] === base + "/assets"
           ? uiText("assets:backToCharactersScenes")
           : uiText("assets:backToSource")}
       </Link>
-      <div className="max-w-[960px]">
+      <div className={tab === "ai" ? "flex min-h-0 max-w-[960px] flex-1 flex-col" : "max-w-[960px]"}>
         <header className="mb-5 flex flex-wrap items-start gap-x-5 gap-y-3">
           {coverHash ? (
             <ZoomableImage
@@ -286,7 +285,7 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
           ) : (
             <Avatar name={asset.name} size={56} className="shrink-0" />
           )}
-          <div className="min-w-0 flex-1 basis-40">
+          <div className={tab === "ai" ? "min-w-0 flex-1" : "min-w-0 flex-1 basis-40"}>
             <p className="mb-1 flex items-center gap-2 text-xs text-muted-foreground">
               {typeName}
               {locked && (
@@ -297,18 +296,19 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
               )}
             </p>
             <h1 className="break-words text-2xl font-semibold">{asset.name}</h1>
-            {asset.summary && tab !== "info" && (
+            {asset.summary && tab !== "info" && tab !== "ai" && (
               <p className="mt-2 whitespace-pre-line break-words text-sm leading-6">{asset.summary}</p>
             )}
-            {!!asset.tags?.length && tab !== "info" && (
+            {!!asset.tags?.length && tab !== "info" && tab !== "ai" && (
               <p className="mt-2 break-words text-xs text-muted-foreground">{asset.tags.join(" · ")}</p>
             )}
           </div>
           <div className="flex items-center gap-1">
             {tab !== "info" && (
-              <Button size="sm" variant="outline" onClick={() => setTab("info")}>
+              <Button size="sm" variant="outline" onClick={() => setTab("info")}
+                aria-label={editLabel} title={editLabel}>
                 <Pencil size={14} />
-                {editLabel}
+                <span className={tab === "ai" ? "max-[360px]:sr-only" : undefined}>{editLabel}</span>
               </Button>
             )}
             <AssetActions
@@ -337,7 +337,21 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
             </AssetActions>
           </div>
         </header>
-        <Tabs.Root value={tab} onValueChange={setTab}>
+        {tab === "ai" ? (
+          <AssistPanel
+            projectId={projectId!}
+            targetType="asset"
+            targetId={asset.id}
+            className="asset-assistant"
+            headerAction={
+              <Button size="sm" variant="ghost" className="assist-back" onClick={() => setTab("usages")}>
+                <ArrowLeft size={14} />
+                {uiText("assets:backToTypenameOverview", { typeName })}
+              </Button>
+            }
+            onApplied={invalidate}
+          />
+        ) : <Tabs.Root value={tab} onValueChange={setTab}>
           {secondaryTabs[tab] ? (
             <div className="flex items-center justify-between gap-2 border-b pb-2">
               <h2 className="font-semibold">{secondaryTabs[tab]}</h2>
@@ -554,16 +568,6 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
                 scope={filters.size ? promptScope : undefined} contextLabel={[asset.name, scopeLabel].join(" · ")} />
             </Tabs.Content>
 
-            {tab === "ai" && (
-              <AssistPanel
-                projectId={projectId!}
-                targetType="asset"
-                targetId={asset.id}
-                className="h-[480px]"
-                onApplied={invalidate}
-              />
-            )}
-
             {tab === "ver" && (
               <div className="space-y-2 max-w-lg">
                 {!readOnly && (
@@ -641,7 +645,7 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
               </div>
             )}
           </div>
-        </Tabs.Root>
+        </Tabs.Root>}
       </div>
     </div>
   );

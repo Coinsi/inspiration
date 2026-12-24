@@ -1,6 +1,5 @@
 """Persist only user-facing finish text, fenced by the active attempt lease."""
 
-import json
 import logging
 import re
 import time
@@ -8,6 +7,8 @@ import uuid
 from functools import cache
 
 from sqlalchemy.exc import SQLAlchemyError
+
+from app.adapters.assist.streaming import partial_string
 
 log = logging.getLogger(__name__)
 
@@ -31,18 +32,7 @@ def preview(raw, *, require_search=False):
         # A closed JSON string is the complete proposal. Only the committed
         # finish may display it, after result checks and the final state change.
         return ""
-    text = match.group(1)
-    # A split escape/unicode sequence is not displayable until the next delta.
-    for count in range(min(6, len(text)) + 1):
-        try:
-            value = json.loads('"' + (text[:-count] if count else text) + '"')[:16000]
-            # JSON permits a high surrogate at the end of a partial delta.
-            # PostgreSQL and UTF-8 do not. Wait for the following escape.
-            value.encode("utf-8")
-            return value
-        except ValueError:
-            pass
-    return ""
+    return partial_string(match.group(1))
 
 
 @cache

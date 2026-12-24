@@ -19,7 +19,7 @@ export function toAssistantMessage(message: AssistantMessageSource): ThreadMessa
   return {
     id: message.id,
     role: message.role,
-    createdAt: new Date(message.created_at),
+    createdAt: message.created_at ? new Date(message.created_at) : undefined,
     content: [{ type: "text", text: message.content }],
     ...(message.role === "assistant" ? {
       status: message.status === "queued" || message.status === "running"
@@ -57,7 +57,8 @@ export function AssistantConversation({
     } catch (error) {
       // The existing mutation displays the error and retains its idempotency key.
       // assistant-ui clears its input before dispatch; restore that copy on failure.
-      runtimeRef.current?.thread.composer.setText(text);
+      const composer = runtimeRef.current?.thread.composer;
+      if (composer && !composer.getState().text) composer.setText(text);
       throw error;
     }
   }, [onSend, sendDisabled]);

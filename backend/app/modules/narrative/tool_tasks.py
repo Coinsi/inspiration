@@ -49,7 +49,7 @@ def source(db, ctx, operation, target_id, *, lock=False):
         from app.modules.assist.service import _get_chat
         from app.modules.assist.targets import get_adapter
 
-        chat = _get_chat(db, ctx.project.id, target_id)
+        chat = _get_chat(db, ctx, target_id)
         obj, state = get_adapter(chat.target_type).read(db, ctx.project.id, chat.target_id)
         # Conversation history is also input: another message invalidates queued context.
         value = {"state": state, "messages": chat.messages}
@@ -126,10 +126,18 @@ def receipt(task):
 def current(
     operation: Operation,
     target_id: uuid.UUID,
+    compact: bool = False,
     ctx: ProjectContext = Depends(get_project_context),
     db=Depends(get_db, scope="function"),
 ):
-    source(db, ctx, operation, target_id)
+    if operation == "assist_message":
+        from app.modules.assist import live
+
+        if compact:
+            return live.latest(db, ctx, target_id)
+        live.authorize_chat(db, ctx, target_id)
+    else:
+        source(db, ctx, operation, target_id)
     return receipt(latest(db, ctx.project.id, operation, target_id))
 
 
@@ -187,6 +195,7 @@ def submit(
         if (
             previous.target_id != data.target_id
             or previous.operation != data.operation
+            or previous.created_by != ctx.user.id
             or previous.payload != payload
         ):
             raise Conflict(
@@ -233,7 +242,9 @@ def submit(
 
 
 def execute(db, ctx, task):
-    if source(db, ctx, task.operation, task.target_id) != task.source_revision:
+    if task.operation != "assist_message" and (
+        source(db, ctx, task.operation, task.target_id) != task.source_revision
+    ):
         raise Conflict(msg('narrative.theContentHasChangedPleaseInitiateAgainBasedOn'))
     model_provider = (task.payload or {}).get("model_provider")
     if task.operation in {"script_decompose", "chapter_decompose"}:
@@ -283,9 +294,11 @@ def execute(db, ctx, task):
         result = [ShotOut.model_validate(item) for item in shots]
     else:
         from app.modules.assist import service as assist, schemas as assist_schemas
+        from app.modules.assist.live import WritingTurn
 
         result = assist.post_message(
-            db, ctx, task.target_id, assist_schemas.PostMessageIn.model_validate(task.payload)
+            db, ctx, task.target_id, assist_schemas.PostMessageIn.model_validate(task.payload),
+            turn=WritingTurn(SessionLocal, task),
         )
     output = jsonable_encoder(result)
     receipt = {"output": output}
@@ -446,6 +459,17 @@ def apply(
     return {"applied": True}
 
 
+def _finish(db, task, status, **values):
+    if task.operation == "assist_message":
+        from app.modules.assist.live import finish_receipt
+
+        finish_receipt(db, task.id, status, **values)
+        return
+    task.status = status
+    for field, value in values.items():
+        setattr(task, field, value)
+
+
 def run_once():
     with SessionLocal() as db:
         task = db.scalar(
@@ -464,7 +488,7 @@ def run_once():
         if not task:
             return False
         if task.status == "running":
-            task.status, task.error = "failed", "任务被中断，请检查已保存的进度后重试"
+            _finish(db, task, "failed", error="任务被中断，请检查已保存的进度后重试")
             db.commit()
             return True
         task.status = "running"
@@ -473,6 +497,8 @@ def run_once():
         task = db.scalar(
             select(CreativeToolTask).where(CreativeToolTask.id == task_id).with_for_update()
         )
+        if not task or task.status != "running":
+            return True
         try:
             user, project = db.get(User, task.created_by), db.get(Project, task.project_id)
             membership = db.scalar(
@@ -488,13 +514,15 @@ def run_once():
                 or not membership
             ):
                 raise Forbidden(msg('narrative.accountOrProjectPermissionsHaveChanged'))
-            task.result = execute(db, ProjectContext(project, membership, user), task)
-            task.status = "succeeded"
+            result = execute(db, ProjectContext(project, membership, user), task)
+            _finish(db, task, "succeeded", result=result)
             db.commit()
         except Exception as exc:
             db.rollback()
-            task = db.get(CreativeToolTask, task_id)
-            task.status = "failed"
-            task.error = exc.message if isinstance(exc, AppError) else "执行失败，请检查后重试"
+            task = db.get(CreativeToolTask, task_id, with_for_update=True, populate_existing=True)
+            if not task or task.status != "running":
+                return True
+            error = exc.message if isinstance(exc, AppError) else "执行失败，请检查后重试"
+            _finish(db, task, "failed", error=error)
             db.commit()
     return True
