@@ -268,12 +268,16 @@ def canonical(value):
     url = urlsplit(value)
     host = url.hostname or ""
     if host in ("youtu.be", "www.youtube.com", "youtube.com", "m.youtube.com"):
-        video = (
-            url.path.lstrip("/") if host == "youtu.be"
-            else dict(parse_qsl(url.query)).get("v", "") if url.path == "/watch"
-            else url.path.removeprefix("/shorts/") if url.path.startswith("/shorts/") else ""
-        )
-        if re.fullmatch(r"[\w-]{11}", video, re.ASCII):
+        video = ""
+        if host == "youtu.be":
+            video = url.path.strip("/")
+        elif url.path == "/watch":
+            video = dict(parse_qsl(url.query)).get("v", "")
+        elif match := re.fullmatch(r"/(?:shorts|live|embed)/([\w-]{11})/?", url.path, re.ASCII):
+            video = match[1]
+        if video not in ("videoseries", "live_stream") and re.fullmatch(
+            r"[\w-]{11}", video, re.ASCII
+        ):
             return f"youtube:{video}"
     if host in ("www.bilibili.com", "bilibili.com", "m.bilibili.com"):
         if m := re.fullmatch(r"/video/(BV[a-zA-Z0-9]{10}|av[0-9]{1,15})/?", url.path):
@@ -316,6 +320,26 @@ def _video_info(item):
     return {k: v for k, v in (("duration", duration), ("author", author)) if v}
 
 
+def _video_candidate(item, url, key):
+    """Reject mixed-in landing pages without requiring an embeddable player."""
+    if item.get("kind") in ("web", "image", "article", "channel", "playlist"):
+        return False
+    # The web-index fallback also returns real watch pages marked "general".
+    if key.startswith(("youtube:", "bilibili:")):
+        return True
+    if item.get("category") in ("images", "news", "general"):
+        return False
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").removeprefix("www.")
+    if host in (
+        "space.bilibili.com", "search.bilibili.com", "youtu.be", "youtube.com", "m.youtube.com",
+    ):
+        return False
+    if host in ("bilibili.com", "m.bilibili.com"):
+        return bool(re.fullmatch(r"/bangumi/play/ep[0-9]+/?", parsed.path))
+    return bool(parsed.path.strip("/") or parsed.query)
+
+
 def _results(items, limit, images, *, videos=False):
     result, seen = [], set()
     kind = "image" if images else "video" if videos else "web"
@@ -328,17 +352,8 @@ def _results(items, limit, images, *, videos=False):
         except (KeyError, ValueError, TypeError):
             continue
         key = canonical(image or url)
-        if videos and not key.startswith(("youtube:", "bilibili:")):
-            # Aggregators may mix non-video categories or channel/search pages
-            # into video results. Those are not evidence of an individual clip.
-            parsed = urlsplit(url)
-            host = (parsed.hostname or "").removeprefix("www.")
-            if (item.get("category") in ("images", "news", "general")
-                    or host in ("space.bilibili.com", "search.bilibili.com")
-                    or host in ("youtube.com", "m.youtube.com") and parsed.path.startswith(
-                        ("/channel/", "/user/", "/@", "/results", "/playlist")
-                    )):
-                continue
+        if videos and not _video_candidate(item, url, key):
+            continue
         if key in seen:
             continue
         seen.add(key)

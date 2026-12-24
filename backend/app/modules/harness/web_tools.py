@@ -105,6 +105,56 @@ def bind_references(db, conversation_id, refs):
     return list(selected.values())
 
 
+_USER_URL = re.compile(r'https://[^\s<>"\x60“”‘’《》「」『』【】，。！？、；：]+', re.I)
+_CLOSERS = {")": "(", "]": "[", "）": "（"}
+
+
+def _trim_link(raw):
+    # End at an unmatched Markdown or prose delimiter, preserving balanced
+    # parentheses such as those inside an article title.
+    stack = []
+    for i, char in enumerate(raw):
+        if char in _CLOSERS.values():
+            stack.append(char)
+        elif char in _CLOSERS:
+            if not stack or stack[-1] != _CLOSERS[char]:
+                raw = raw[:i]
+                break
+            stack.pop()
+    return raw.rstrip(".,;!?'")
+
+
+def _requested_urls(run, task):
+    """Only user-authored input on this task can authorize a new link."""
+    if not run.context.get("allow_web") or run.context.get("private_drive"):
+        return []
+    # Appended goals come from during_run.append. A delegated task's goal
+    # can instead be written by a model and must never grant URL access.
+    state = task.state
+    goal = task.goal if state.get("appended") else run.goal
+    texts = [(state.get("answer"), False), (goal, False)]
+    # Earlier authenticated replies are clipped at 1,000 characters by
+    # control_locked. Never authorize a URL that might have been cut off.
+    texts.extend(
+        (answer, len(answer) == 1000) for answer in reversed(state.get("prior_answers", []))
+    )
+    urls = {}
+    for text, clipped in texts:
+        if not text:
+            continue
+        for match in _USER_URL.finditer(text):
+            if clipped and match.end() == len(text):
+                continue
+            try:
+                url = public_web.public_url(_trim_link(match[0]))
+            except ValueError:
+                continue
+            urls[url] = None
+            if len(urls) == 12:
+                return list(urls)
+    return list(urls)
+
+
 def inputs(run, task, *, state=None):
     # Keep the original selection reachable even after the rolling evidence window advances.
     entries = {
@@ -114,10 +164,7 @@ def inputs(run, task, *, state=None):
     return {
         "focus": search_contract.focus_for(run, task),
         "targets": (state if state is not None else task.state).get("search_targets", {}),
-        "requested_urls": [] if not run.context.get("allow_web") else [
-            m.rstrip(".,)]。，、？！；）】")
-            for m in re.findall(r'https://[^\s<>"\u3000]+', run.goal)[:12]
-        ],
+        "requested_urls": _requested_urls(run, task),
         "sources": list(entries.values()),
         "document": task.state.get("web_document"),
         "calls": task.state.get("web_calls", 0),
@@ -151,16 +198,19 @@ def search(context, args, kind):
         and "read_top" not in args.model_fields_set
     ):
         read_count = min(2, args.limit, max(0, MAX_CALLS - online["calls"] - len(queries)))
-    cost = len(queries) + read_count
-    if online["calls"] + cost > MAX_CALLS:
+    read_count = min(read_count, args.limit)
+    if online["calls"] + len(queries) + read_count > MAX_CALLS:
         raise CapabilityUnsupported(msg("web.limit"))
     for query in queries:
         public_web.check_query(query)
-    online["cost"] = cost
+    # Reserve against the worst case above, then count only work dispatched.
+    # An empty result or a failed query cannot consume unopened page slots.
+    online["cost"] = len(queries)
     online["attempt"] = kind
     result = search_results.collect(queries, kind, args.limit)
-    if kind == "web" and read_count:
-        search_results.read_top(result["results"][:read_count])
+    if kind == "web" and read_count and (pages := result["results"][:read_count]):
+        online["cost"] += len(pages)
+        search_results.read_top(pages)
     return {
         **result,
         "kind": kind,
