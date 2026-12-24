@@ -358,3 +358,53 @@ def test_activation_validates_draft_and_does_not_disclose_bailian_workspace(stud
     assert len(result.json()["items"]) == 1
     config = result.json()["items"][0]["config"]
     assert config["brand"] == "bailian" and config["scope"] == "platform"
+
+
+def test_platform_legacy_names_respect_routing_price_and_every_access_check(studio):
+    client, sessions, ids = studio
+    cid = shared(client, sessions, ids)
+    simple, priced, first, second = [
+        add(client, ROOT, cid, model=name, protocol="mock")
+        for name in ("legacy", "priced", "first", "second")
+    ]
+    plain = group(client, ROOT, [simple], name="Legacy")
+    group(
+        client,
+        ROOT,
+        [priced],
+        name="Unified",
+        price_policy="unified",
+        price={"mode": "per_request", "amount": "10"},
+    )
+    group(client, ROOT, [first, second], name="Failover")
+    root = project(ids)
+    assert {r["id"] for r in visible(client, root)}.isdisjoint(
+        {p["id"] for p in (simple, priced, first, second)}
+    )
+
+    def quote(*rows):
+        with sessions() as db:
+            return model_routing.quote_providers(
+                db, ids["project"], ids["user"], [r["provider_name"] for r in rows]
+            )
+
+    assert len(quote(simple, plain)) == 2
+    for row in (priced, first, second):
+        with pytest.raises(Forbidden):
+            quote(row)
+    assert client.post(
+        PREFS,
+        json={"provider": plain["provider_name"], "action": "disable", "revision": 0},
+    ).is_success
+    for row in (plain, simple):
+        with pytest.raises(Forbidden):
+            quote(row)
+    assert client.post(
+        PREFS,
+        json={"provider": plain["provider_name"], "action": "enable", "revision": 1},
+    ).is_success
+    change(client, ROOT, item(client, ROOT, plain), "audience", audience={"mode": "internal"})
+    admin(sessions, ids, False)
+    for row in (plain, simple):
+        with pytest.raises(Forbidden):
+            quote(row)

@@ -108,11 +108,10 @@ def check_profiles(db, user, scope, profiles):
             profile = bound.get(route.get("profile_id"))
             if not profile or not binding(profile, model.modality, model.enabled, route):
                 continue
-            # Historic project tasks may use the original ID of a 1:1 channel
+            # Historic plans may use the original ID of a 1:1 channel
             # alias. It must have identical access, pricing and target.
             if (
-                scope is None
-                or len(routes) != 1
+                len(routes) != 1
                 or not model.enabled
                 or not route.get("enabled", True)
                 or model.definition.get("price_policy", "channel") != "channel"
