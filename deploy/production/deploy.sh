@@ -29,15 +29,16 @@ print("temporal" if mode == "temporal" and not external else "default")
 ')
 profile=()
 if [[ "$mode" == temporal ]]; then profile=(--profile temporal); fi
-# Leave enough headroom for database backup and uploaded media.
-available=$(df -Pk "$root" | awk 'NR==2 {print $4}')
-(( available >= 3145728 )) || { echo 'Less than 3 GiB free; deployment stopped'; exit 1; }
 if [[ -f images.tar.gz ]]; then
     docker load -i images.tar.gz
     rm images.tar.gz
 else
     docker image inspect "${API_IMAGE:-inspiration-api:$release}" "${WEB_IMAGE:-inspiration-web:$release}" inspiration-minio:source-7aac2a2c5b7c >/dev/null
 fi
+# The locked receiver already cleaned before pulling. Check again for space
+# consumed by the new layers before stopping any services or taking a backup.
+available=$(df -Pk "$root" | awk 'NR==2 {print $4}')
+(( available >= 3145728 )) || { echo 'Less than 3 GiB free after image download; deployment stopped'; exit 1; }
 # Pull and health-check search before touching any application worker or schema.
 previous_search=$("${compose[@]}" ps -q search)
 "${compose[@]}" up -d --wait --wait-timeout 150 postgres redis minio search
@@ -121,14 +122,12 @@ if (settings.web_research_enabled and not settings.web_brave_api_key
             print("Public search sample unavailable:", kind, type(exc).__name__)
 PY
 fi
-ln -sfn "$release_dir" "$root/current"
-printf '%s\n' "$release" > "$root/current-release"
 "${compose[@]}" "${profile[@]}" ps
+ln -sfn "$release_dir" "$root/current"
+printf '%s\n' "$release" > "$root/current-release.tmp"
+mv -f "$root/current-release.tmp" "$root/current-release"
 echo "Deployment healthy: $release"
 trap - ERR
-# Keep the two most recent application image versions; never prune data volumes.
-for repo in inspiration-api inspiration-web; do
-    mapfile -t old < <(docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | tail -n +3)
-    for image in "${old[@]}"; do docker image rm "$image" || true; done
-done
-find "$root/backups" -maxdepth 1 -type f -name 'before-*.dump' -mtime +7 -delete
+# The locked receiver records this success and rotates only application images.
+find "$root/backups" -maxdepth 1 -type f -name 'before-*.dump' -mtime +7 -delete ||
+    echo '::warning::Unable to remove expired database backups' >&2

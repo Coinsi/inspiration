@@ -8,7 +8,7 @@ MinIO 由 GitHub 从官方源码固定提交 `7aac2a2c5b7c882e68c1ce017d8256be2f
 
 1. 服务器安装 Docker Compose、Python 3、flock，保留至少 3 GiB 空闲空间。
 2. 将 `runtime.env.example` 按实际情况生成到 `/opt/inspiration/runtime.env`，权限 `600`。生产密钥必须随机生成并单独备份，密码使用十六进制避免数据库 URL 编码问题。
-3. 将 `receive-release.sh`、`release_manifest.py` 安装到 `/opt/inspiration/`（root 所有，权限分别 700、600）。新接收器兼容旧整包协议，必须先安装再启用新工作流。为 GitHub 单独生成 SSH 密钥；服务器 `authorized_keys` 中使用 `restrict,command="/opt/inspiration/receive-release.sh"` 限制此公钥，不能复用个人登录私钥。
+3. 将 `release_manifest.py`、`release_retention.py`（权限 600）和 `receive-release.sh`（权限 700）安装到 `/opt/inspiration/`，均由 root 所有。已有站点按下文初始化成功记录后再切换接收器。这三个文件独立安装，发布包仅更新版本目录。为 GitHub 单独生成 SSH 密钥，服务器 `authorized_keys` 中使用 `restrict,command="/opt/inspiration/receive-release.sh"` 限制此公钥，不能复用个人登录私钥。
 4. 配置 GitHub `production` 环境的 Secrets：`DEPLOY_HOST`、`DEPLOY_PORT`、`DEPLOY_SSH_KEY`、`DEPLOY_KNOWN_HOSTS`。known_hosts 应来自已核对的服务器主机密钥，不能在流水线中盲目信任新密钥。
 5. 首次安装准备固定 MinIO 镜像：`docker build -t inspiration-minio:source-7aac2a2c5b7c deploy/production/minio`（可在独立机器构建后传入）。服务器须可访问 GHCR 的 HTTPS 镜像下载入口。
 6. 手动运行 `Deploy production` 首次部署，或推送到 main 等待 `Regression checks` 全部通过后自动部署。手动运行用于首次部署与排错，不会等待另一条测试流水线。
@@ -45,7 +45,21 @@ GitHub 构建 API、前端镜像并推送 GHCR，两个镜像都有持久构建�
 
 未改变数据库结构的更新若健康检查失败，会尝试恢复上一版本应用；发生结构迁移时不自动回滚数据库。只有健康检查成功才更新 current-release。检查 `/opt/inspiration/backups`、日志和数据库版本后再决定数据库恢复方式。
 
-更新不会删除数据库、Redis、MinIO、工作目录数据卷，也不会重新初始化密钥。仅清理较旧的应用镜像以及超过七天的升级前数据库备份。数据库备份不包含素材；对象存储与环境密钥需另做异地备份。不要执行 `down -v` 或 `docker system prune --volumes`。
+### 本机镜像保留与回滚
+
+接收器在健康检查成功后更新 `/opt/inspiration/successful-releases.json`，按成功顺序保留当前版本和前两个不同版本。重复发布相同提交只更新顺序，失败或跳过的发布不占名额。多个版本共用的镜像只保存一份。
+
+新站点从首次成功发布自动开始记录。升级已有站点时，先安装两个 Python 文件，在发布空闲时从部署日志的 `Deployment healthy` 核对最近三次成功的完整提交号，按从新到旧的顺序初始化，首项必须与 `current-release` 和 `current` 一致。不要用目录时间推断。初始化只校验并写入名单，不清理镜像。
+
+```bash
+cd /opt/inspiration
+python3 release_retention.py seed "$CURRENT_SHA" "$PREVIOUS_SHA" "$THIRD_SHA"
+python3 release_retention.py plan
+```
+
+切换接收器后，下载前自动清理残留镜像并保护即将下载的版本。下载前后均检查至少 3 GiB 空闲空间。新版本健康后轮换旧镜像，失败则沿用上次名单。维护命令和接收器共用 `deploy.lock`。清理失败会输出告警，健康版本继续运行。查看 `plan` 后可用 `python3 release_retention.py clean` 重试。名单缺失、指针不一致或缺少回滚镜像时会停止清理，请先核对部署记录并恢复对应文件或镜像。
+
+清理范围限于本机项目的 GHCR 摘要镜像及旧版提交标签，跳过所有容器（含停用容器）引用和另有标签的镜像。不清理远端镜像、历史发布清单、数据卷或构建缓存。原有数据库备份独立保留七天，备份不包含素材。对象存储与环境密钥需另做异地备份。不要执行 `down -v` 或 `docker system prune --volumes`。
 
 从此前 fs 试用版切换时，先备份 `/opt/inspiration/runtime.env`，设置 `STORAGE_BACKEND=minio`、`MINIO_ENDPOINT=minio:9000`、`MINIO_ACCESS_KEY`、`MINIO_SECRET_KEY`、`MINIO_BUCKET=inspiration`、`MINIO_SECURE=false`，保留原加密密钥和 app-data 卷。发布脚本在停写、备份数据库、执行结构迁移之后运行 `python -m app.maintenance migrate-fs-to-minio`：先核验全部本地源文件，再上传并回读校验每份副本，全部成功才提交数据库地址，原本地文件保留。失败会停止发布，不删除源文件；已上传但未提交的孤立对象不自动删除。后续发布重复执行时仅迁移尚为本地地址的对象。
 
