@@ -9,6 +9,19 @@ from app.modules.narrative import service
 from tests.test_media_workflow import post_ok, studio  # noqa: F401
 
 
+def test_offline_shots_do_not_turn_dialogue_quotes_into_extra_frames():
+    from app.adapters.decomposition.mock import MockDecomposer
+
+    strategy = MockDecomposer()
+    for source, expected in [
+        ('信上写着。"明早，渡口见。"', ["信上写着", '"明早，渡口见"']),
+        ("她问：“等我？”他回答：「好！」", ["她问：“等我”", "他回答：「好」"]),
+        ('"Hello!" "Goodbye!"', ['"Hello"', '"Goodbye"']),
+    ]:
+        shots = strategy.suggest_storyboard_shots(source)
+        assert [shot.description for shot in shots] == expected
+
+
 def test_import_adapt_setting_scene_link_and_revision(studio, monkeypatch):
     client, sessions, ids = studio
     root = f"/api/v1/projects/{ids['project']}"

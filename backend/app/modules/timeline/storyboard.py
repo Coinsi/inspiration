@@ -6,12 +6,12 @@ import uuid
 from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from app.core.errors import CapabilityUnsupported, Conflict, NotFound
 from app.core.localization import msg
 from app.models.identity import Project
-from app.models.narrative import Scene
+from app.models.narrative import Scene, Script
 from app.models.shot import Shot
 from app.models.timeline import Timeline
 from app.modules.media.motion import StillMotion, storyboard_motion
@@ -43,6 +43,9 @@ class StoryboardEdit(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     request_key: uuid.UUID
     scene_id: uuid.UUID
+    # A single scene can still supply a subset of its shots. A cross-scene
+    # screening explicitly identifies the scenes in screenplay order.
+    scene_ids: list[uuid.UUID] | None = Field(default=None, min_length=2, max_length=100)
     name: str = Field(min_length=1, max_length=255)
     timeline_id: uuid.UUID | None = None
     revision: int = Field(ge=0)
@@ -62,36 +65,54 @@ def _planned_ms(shot: Shot) -> int:
 
 
 def _check_selection(db, project_id, data):
-    scene = db.scalar(
-        select(Scene.id)
-        .where(
-            Scene.id == data.scene_id,
-            Scene.project_id == project_id,
-            Scene.deleted_at.is_(None),
-        )
-        .with_for_update()
+    ids = data.scene_ids or [data.scene_id]
+    query = select(Scene.id, Scene.script_id).where(
+        Scene.id.in_(ids), Scene.project_id == project_id, Scene.deleted_at.is_(None)
     )
-    if not scene:
-        raise NotFound(msg("generation.theSceneDoesNotExist"))
-    rows = db.scalars(
-        select(Shot)
-        .where(
-            Shot.id.in_([item.shot_id for item in data.shots]),
-            Shot.scene_id == scene,
-            Shot.project_id == project_id,
-            Shot.deleted_at.is_(None),
+    if data.scene_ids:
+        query = query.join(Script, Script.id == Scene.script_id).where(
+            Script.project_id == project_id,
+            Script.deleted_at.is_(None),
+            or_(Scene.script_anchor.is_(None), Scene.script_position.is_not(None)),
         )
-        .order_by(Shot.ordinal, Shot.created_at, Shot.id)
+    scenes = db.execute(
+        query.order_by(Scene.script_position.asc().nulls_last(), Scene.ordinal, Scene.id)
+        .with_for_update(of=Scene)
+    ).all()
+    if not scenes:
+        raise NotFound(msg("generation.theSceneDoesNotExist"))
+    if (
+        ids[0] != data.scene_id
+        or [row.id for row in scenes] != ids
+        or len({row.script_id for row in scenes}) != 1
+    ):
+        raise Conflict(msg("generation.theSelectedShotHasChangedPleaseRefreshTheList"))
+    selection = select(Shot).where(
+        Shot.scene_id.in_(ids),
+        Shot.project_id == project_id,
+        Shot.deleted_at.is_(None),
+    )
+    # A screening covers every shot of each included scene. Look for new shots
+    # as well as changed or removed ones. Only a single scene allows a subset.
+    if not data.scene_ids:
+        selection = selection.where(Shot.id.in_([item.shot_id for item in data.shots]))
+    rows = db.scalars(
+        selection
+        .order_by(Shot.scene_id, Shot.ordinal, Shot.created_at, Shot.id)
+        .limit(len(data.shots) + 1)
         .with_for_update()
         .execution_options(populate_existing=True)
     ).all()
+    # Never apply a stale screening in a new order or silently lose a scene.
+    order = {scene_id: i for i, scene_id in enumerate(ids)}
+    rows.sort(key=lambda shot: order[shot.scene_id])
+    if len(rows) != len(data.shots) or {shot.scene_id for shot in rows} != set(ids):
+        raise Conflict(msg("generation.theSelectedShotHasChangedPleaseRefreshTheList"))
     versions = service.generation_sources(
         db,
         project_id,
         {shot.selected_generation_id for shot in rows if shot.selected_generation_id},
     )
-    if len(rows) != len(data.shots):
-        raise Conflict(msg("generation.theSelectedShotHasChangedPleaseRefreshTheList"))
     for shot, item in zip(rows, data.shots, strict=True):
         source = versions.get(shot.selected_generation_id)
         expected = (

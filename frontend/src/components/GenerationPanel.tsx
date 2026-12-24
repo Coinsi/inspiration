@@ -85,6 +85,7 @@ function GenerationPanelContent({
   onSelectionChange,
   useStoryboardPrompt,
   onChooseReferences,
+  afterAdoption,
 }: {
   projectId: string;
   targetType: "shot" | "asset";
@@ -102,6 +103,7 @@ function GenerationPanelContent({
   onSelectionChange?: (media: string, model: string) => void;
   useStoryboardPrompt?: boolean;
   onChooseReferences?: (section: "assets" | "media") => void;
+  afterAdoption?: { label: string; go: () => void };
 }) {
   const base = `/projects/${projectId}`;
   const t = `${targetType}s`; // shots | assets
@@ -374,7 +376,7 @@ function GenerationPanelContent({
     },
     onSuccess: () => {
       refresh();
-      toast.push(uiText("models:mediaUploaded"), "success");
+      if (!shot || !onChooseReferences) toast.push(uiText("models:mediaUploaded"), "success");
     },
     onError: (e) => toast.push((e as Error).message, "error"),
   });
@@ -389,10 +391,11 @@ function GenerationPanelContent({
           message: uiText("models:thePreviousVersionAndExistingTimelineFootageWillBePreserved"),
         }))
       )
-        return;
-      return api.post(`${base}/generations/${id}/select`, {
+        return false;
+      await api.post(`${base}/generations/${id}/select`, {
         expected_generation_id: previous?.id || null,
       });
+      return true;
     },
     onSuccess: refresh,
     onError: (e) => toast.push((e as Error).message, "error"),
@@ -492,6 +495,13 @@ function GenerationPanelContent({
           <ShotFrameStage projectId={projectId} shot={shot} versions={gens ?? []} versionLabel={sourceLabel}
             loading={gensLoading} failed={!!gensError} saving={select.isPending} uploading={upload.isPending} canProduce={canProduce}
             onRetry={() => void reloadGens()} onSelect={id => select.mutate(id)}
+            uploaded={upload.data?.id}
+            advance={afterAdoption && {
+              label: afterAdoption.label,
+              select: id => select.mutate(id, {
+                onSuccess: adopted => { if (adopted) afterAdoption.go(); },
+              }),
+            }}
             onUpload={() => fileInputRef.current?.click()} onOpenLibrary={() => onChooseReferences("media")} />
           <ShotProductionReferences projectId={projectId} shot={shot} onManage={() => onChooseReferences("assets")} />
         </div>}

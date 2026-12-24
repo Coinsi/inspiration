@@ -1,16 +1,18 @@
 import { message as uiText, formatLocale, type Lang } from "@/lib/localization";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Modal } from "./ui/modal";
 import { TimelineTimeInput } from "./TimelineTimeInput";
 import { useAutoSaveTimeline, useTimelineDraft } from "@/lib/use-timeline-draft";
 import { timelineBoundQuery, useTimelineBounds } from "@/lib/use-timeline-bounds";
-import { canClosePictureGap, clipSpans, transitionAt, closePictureGap, cutAt, dragTimeline, frameMs, removePicture, timelineEditIssue, timelineIssue, type TrimMode } from "@/lib/timeline-interaction";
+import { canClosePictureGap, clipSpans, transitionAt, closePictureGap, cutAt, dragTimeline, frameMs, inspectionTime, removePicture, timelineEditIssue, timelineIssue, type TrimMode } from "@/lib/timeline-interaction";
 import { TimelineAddMedia } from "./TimelineAddMedia";
 import { TimelineWorks } from "./WorkEditing";
 import { StudioSelect } from "@/components/ui/studio-select";
-import { ObjectPicker } from "@/components/ObjectPicker";
-import { shotChoices, shotName } from "@/lib/shotLabels";
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { TimelineShotPicker } from "./TimelineShotPicker";
+import { appendShots, type ShotBatch } from "@/lib/timeline-shot-batch";
+import { shotName } from "@/lib/shotLabels";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import {
   edit,
   withInstanceIds,
@@ -29,7 +31,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { replaceInstance } from "@/lib/cut-review";
 import type { FrameTarget } from "./film/CutFrame";
 import type { ComparisonTarget } from "./film/CutComparison";
-import { readPosition, rememberPosition } from "@/lib/timeline-return";
+import { loadEditPosition, readPosition, rememberPosition, saveEditPosition, type TimelineReturn } from "@/lib/timeline-return";
+import { useAuth } from "@/lib/auth";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft, ArrowDown, ArrowUp, Columns2, Download, Film, PanelRight, Plus, ScanLine, Spline,
@@ -82,6 +85,7 @@ export function TimelineStudio({
   headerAction?: ReactNode;
 }) {
   const [search, setSearch] = useSearchParams();
+  const resuming = !!useLocation().state?.resumeCreative;
   const { t: uiText } = useI18n();
 
   const [unprotected, setUnprotected] = useState(false);
@@ -104,6 +108,9 @@ export function TimelineStudio({
     enabled: !!id,
   });
   const timeline = timelines.find(item => item.id === id);
+  // On resume a cached first frame is editable before the cursor is known.
+  // Wait for the opening read only, never unmount during background refresh.
+  const opening = q.isLoading || (resuming && q.isFetching && !q.isFetchedAfterMount);
   useRememberCreativeLocation(projectId, q.isSuccess && timeline
     ? { kind: "timeline", id: timeline.id, title: timeline.name } : null);
   return (
@@ -161,8 +168,16 @@ export function TimelineStudio({
           <Film className="mb-3 h-6 w-6" />
           {uiText("editing:createATimelineAddShotMediaAndExportMp4")}
         </div>
-      ) : q.isLoading ? (
-        <p>{uiText("editing:loadingTimeline")}</p>
+      ) : opening ? (
+        <div role="status" className="grid gap-3 text-sm text-muted-foreground">
+          <p className="py-3">{resuming ? uiText("editing:resumingEdit") : uiText("editing:loadingTimeline")}</p>
+          <div className="grid gap-3 lg:grid-cols-[15%_1fr_22%]" aria-hidden="true">
+            <Skeleton className="hidden rounded-xl motion-reduce:animate-none lg:block" />
+            <Skeleton className="h-[clamp(180px,40vh,540px)] rounded-xl motion-reduce:animate-none" />
+            <Skeleton className="hidden rounded-xl motion-reduce:animate-none lg:block" />
+          </div>
+          <Skeleton className="h-40 rounded-xl motion-reduce:animate-none" />
+        </div>
       ) : (
         q.data && (
           <TimelineDraft
@@ -255,6 +270,7 @@ function TimelineDraft({
   const [composition, setComposition] = useState(true);
   const [exportOpen, setExportOpen] = useState(false);
   const [addingMedia, setAddingMedia] = useState(false);
+  const [addingShots, setAddingShots] = useState(false);
   const [compositionTime, setCompositionTime] = useState(0);
   const [motionEdit, setMotionEdit] = useState<{ clip: Clip; index: number; hash: string }>();
   const [reviewOpen, setReviewOpen] = useState(() => params.get("review") === "1");
@@ -274,9 +290,12 @@ function TimelineDraft({
   const workspaceRef = useRef<HTMLDivElement>(null);
   const [selectedVisual, setSelectedVisual] = useState("");
   const [trackTab, setTrackTab] = useState<"audio" | "subtitles">("audio");
+  const [inspectRequest, requestInspection] = useState(0);
   const openPanel = (next: typeof panel) => {
     setPanel(next);
     setPropertiesOpen(true);
+    // On a phone the user may have scrolled back to the same timeline block.
+    if (window.matchMedia("(max-width: 700px)").matches) requestInspection(n => n + 1);
   };
   const followingMonitor = useRef(false);
   const activeClip = Math.min(clipPreview ?? 0, Math.max(0, clips.length - 1));
@@ -301,6 +320,18 @@ function TimelineDraft({
     playback.current?.pause();
     workspaceRef.current?.querySelectorAll("video,audio").forEach(el => (el as HTMLMediaElement).pause());
   }
+  function inspectSpan(start: number, end: number, overlap = 0) {
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
+    pauseMonitor();
+    setComposition(true);
+    const at = Math.max(0, Math.min(total * 1000 - 1, inspectionTime(compositionTime, start, end, overlap)));
+    if (playback.current) playback.current.seek(at);
+    else setCompositionTime(at);
+    const { active } = transitionAt(content, at);
+    if (active.length === 1) setClipPreview(active[0].index);
+    // This was a deliberate selection, not passive playback following a cut.
+    followingMonitor.current = false;
+  }
   function openComparison() {
     if (!take?.shot_id || !currentTake) return;
     const { start, end } = clipSpans(content)[activeClip];
@@ -310,17 +341,35 @@ function TimelineDraft({
     setComparison({ index: activeClip, clip: take, source: currentTake, offset, start });
   }
   const restored = useRef(false);
+  const userId = useAuth().me?.user.id;
+  const departure = useRef<{ bookmark: TimelineReturn; source: "saved" | "draft" }>();
   useEffect(() => {
-    if (!ready || restored.current || revision !== initial.revision) return;
+    if (!userId) return;
+    function store() {
+      if (departure.current && userId)
+        saveEditPosition(userId, projectId, timelineId, departure.current.bookmark, departure.current.source);
+    }
+    window.addEventListener("pagehide", store);
+    return () => {
+      window.removeEventListener("pagehide", store);
+      store();
+    };
+  }, [userId, projectId, timelineId]);
+  useLayoutEffect(() => {
+    if (!ready || restored.current || revision !== initial.revision ||
+        (!saved && !draft.conflict && !draft.protectedLocally)) return;
     restored.current = true;
-    if (!saved) return;
+    if (draft.conflict) return;
     const origin = location.state?.cutReturn || location.key;
-    const previous = readPosition(projectId, timelineId, origin, revision, content);
+    const previous = (saved ? readPosition(projectId, timelineId, origin, revision, content) : undefined) ??
+      (location.state?.resumeCreative && userId
+        ? loadEditPosition(userId, projectId, timelineId, revision, content, saved ? "saved" : "draft") : undefined);
     if (!previous) return;
     setCompositionTime(previous.position);
     setClipPreview(previous.clip);
     setRange(previous.range);
     setTrackFocus(previous.track);
+    if (previous.track !== "items" && previous.inspector) setPropertiesOpen(true);
     if (previous.track === "visuals") {
       setSelectedVisual(previous.focus);
       setPanel("visuals");
@@ -329,21 +378,23 @@ function TimelineDraft({
       setTrackTab(previous.track);
       setPanel("tracks");
     }
-  }, [ready, revision, initial.revision, saved, location.key, location.state, projectId, timelineId, content]);
+  }, [ready, revision, initial.revision, saved, draft.conflict, draft.protectedLocally, location.key, location.state, projectId, timelineId, content, userId]);
   useEffect(() => {
     if (followingMonitor.current) {
       followingMonitor.current = false;
       return;
     }
-    if (!propertiesOpen || !window.matchMedia("(max-width: 700px)").matches) return;
+    if (!propertiesOpen || !window.matchMedia("(max-width: 700px)").matches ||
+        propertiesRef.current?.contains(document.activeElement)) return;
     const frame = requestAnimationFrame(() => {
-      propertiesRef.current?.scrollIntoView({
+      const target = clips.length ? workspaceRef.current?.querySelector(".timeline-preview-grid") : propertiesRef.current;
+      target?.scrollIntoView({
         block: "start",
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [propertiesOpen, panel, activeClip, selectedVisual, trackTab, selectedTrackId]);
+  }, [propertiesOpen, panel, activeClip, selectedVisual, trackTab, selectedTrackId, clips.length, inspectRequest]);
   const [videoTools, setVideoTools] = useState<Generation | null>(null);
   const gens = useQuery({
     queryKey: ["gens", "timeline", timelineId],
@@ -443,6 +494,8 @@ function TimelineDraft({
   const renderRunning = ["pending", "queued", "submitted", "running"].includes(
     renderJob.data?.status || "",
   );
+  const downloadReady = currentExport && !render.isPending && renderJob.data?.status === "succeeded" &&
+    result?.job_id === lastJob && result?.target_id === timelineId;
   const total = timelineDuration(clips) / 1000;
   const unresolved = clips.filter(c => c.shot_id && !c.generation_id &&
     !shots.find(s => s.id === c.shot_id)?.selected_generation_id).length;
@@ -510,34 +563,26 @@ function TimelineDraft({
     setCompositionTime((t) => Math.min(t, Math.max(0, total * 1000 - 1)));
     setRange(r => r && r[1] <= total * 1000 ? r : null);
   }, [total]);
+  const currentContent = useRef(content);
+  currentContent.current = content;
   const addShot = useMutation({
-    mutationFn: async (shot: Shot) => {
-      const id = shot.selected_generation_id!;
-      const bounds = await qc.fetchQuery(timelineBoundQuery(qc, projectId, id));
-      const duration = Math.min(
-        3000,
-        bounds.image ? 3000 : bounds.duration_ms || 0,
-        1800000 - total * 1000,
-      );
-      if (duration < 100)
-        throw new Error(uiText("editing:theAvailableFootageIsLessThan01Seconds"));
-      return {
-        id: crypto.randomUUID(),
-        shot_id: shot.id,
-        generation_id: id,
-        in_point_ms: 0,
-        out_point_ms: 0,
-        duration_ms: duration,
-      };
+    mutationFn: async (batch: ShotBatch) => {
+      const next = await appendShots(content, batch, id => qc.fetchQuery(timelineBoundQuery(qc, projectId, id)));
+      if (currentContent.current !== content && JSON.stringify(currentContent.current) !== JSON.stringify(content))
+        throw new Error(uiText("cinema:packSync"));
+      return { next, first: content.items.length };
     },
-    onSuccess: (clip) => {
-      change([...clips, clip]);
-      setClipPreview(clips.length);
+    onSuccess: ({ next, first }) => {
+      setHistory(h => edit(h, next));
+      setAddingShots(false);
+      setClipPreview(first);
+      setCompositionTime(clipSpans(next)[first].start);
       setTrackFocus("items");
+      setRange(null);
       setComposition(true);
       openPanel("clips");
+      toast.push(uiText("cinema:packOk", { count: next.items.length - first }), "success");
     },
-    onError: (e) => toast.push(e.message, "error"),
   });
   const pending =
     render.isPending || remoteBusy || tracksBusy || addShot.isPending;
@@ -574,6 +619,18 @@ function TimelineDraft({
     setTrackFocus("items");
   }
   const focusId = trackFocus === "visuals" ? selectedVisual : selectedTrackId;
+  useEffect(() => {
+    if (!ready || (!saved && (!draft.protectedLocally || draft.conflict)) ||
+        !clips.length || (!composition && clipPreview === null)) return;
+    const track = trackFocus !== "items" && content[trackFocus].some(item => item.id === focusId) ? trackFocus : "items";
+    departure.current = {
+      source: saved ? "saved" : "draft",
+      bookmark: {
+        revision, position: compositionTime, clip: activeClip, range, track, focus: track === "items" ? "" : focusId,
+        inspector: propertiesOpen && panel === (track === "visuals" ? "visuals" : "tracks"),
+      },
+    };
+  }, [ready, saved, draft.protectedLocally, draft.conflict, content, clips.length, revision, compositionTime, activeClip, range, trackFocus, focusId, propertiesOpen, panel, composition, clipPreview]);
   function discussionTarget() {
     if (range)
       return {
@@ -651,21 +708,10 @@ function TimelineDraft({
     }
   }
   const shotPicker = shots.some((s) => s.selected_generation_id) && (
-    <ObjectPicker
-      title={uiText("editing:addAShot")}
-      closeOnSelect
-      disabled={
-        pending ||
-        clips.length >= 100 ||
-        !shots.some((s) => s.selected_generation_id)
-      }
-      selected={[]}
-      items={shotChoices(shots.filter((s) => s.selected_generation_id), locale)}
-      onSelect={(id) => {
-        const shot = shots.find((s) => s.id === id);
-        if (shot?.selected_generation_id) addShot.mutate(shot);
-      }}
-    />
+    <Button variant="outline" disabled={pending || clips.length >= 100 || total * 1000 > 1_799_900}
+      onClick={() => { pauseMonitor(); addShot.reset(); setAddingShots(true); }}>
+      <Film size={15} />{uiText("editing:addAShot")}
+    </Button>
   );
   return (
     <div
@@ -673,7 +719,7 @@ function TimelineDraft({
       className={`timeline-draft editing-workspace ${hasContent ? "has-content" : "is-empty"} ${clips.length ? "has-clips" : ""} ${propertiesOpen ? "has-properties" : ""} ${exportOpen ? "is-exporting" : ""}`}
       tabIndex={-1}
       onKeyDown={(e) => {
-        if (comparison || still || motionEdit) return;
+        if (comparison || still || motionEdit || addingShots) return;
         const target = e.target as HTMLElement;
         if (!(e.ctrlKey || e.metaKey) || e.altKey) {
           if (
@@ -798,6 +844,10 @@ function TimelineDraft({
             <Save size={14} />
             {uiText("detail.save")}
           </Button>
+          {downloadReady && !exportsOpen && <Button variant="outline" size="sm" disabled={download.isPending}
+            title={uiText("editing:exportlabelHasBeenExported", { exportLabel })} onClick={() => download.mutate()}>
+            <Download size={14} />{uiText(download.isPending ? "editing:downloading" : "editing:downloadMp4")}
+          </Button>}
         </div>
         <div className="editing-main-actions">
           {hasContent && (
@@ -852,10 +902,13 @@ function TimelineDraft({
               }}
             >{uiText("editing:workVersion")}</Button>
           </div>
-          <Button size="sm" onClick={() => setExportOpen(true)}>
-            <Download size={14} />{uiText("wb.export")}</Button>
+          <Button size="sm" onClick={() => setExportOpen(true)} aria-busy={renderRunning || render.isPending}>
+            <Download size={14} />{uiText(renderRunning || render.isPending ? "editing:exportInProgress" : "wb.export")}</Button>
         </div>
       </div>
+      {addingShots && <TimelineShotPicker project={projectId} clips={clips} shots={shots}
+        busy={addShot.isPending} error={addShot.error?.message} reset={addShot.reset}
+        close={() => setAddingShots(false)} add={batch => addShot.mutate(batch)} />}
       {addingMedia && (
         <TimelineAddMedia
           projectId={projectId}
@@ -903,6 +956,7 @@ function TimelineDraft({
               setTrackTab("audio");
               setSelectedTrackId(audioId);
               setTrackFocus("audio");
+              inspectSpan(start, start + Math.min(source.duration_ms || total * 1000, total * 1000 - start));
             } else {
               change([
                 ...clips,
@@ -922,6 +976,7 @@ function TimelineDraft({
                 },
               ]);
               setClipPreview(clips.length);
+              setCompositionTime(total * 1000);
               setTrackFocus("items");
               openPanel("clips");
             }
@@ -941,16 +996,13 @@ function TimelineDraft({
           <strong>{uiText("editing:editingMaterials")}</strong>
           <span>{uiText("editing:framesLength", { length: clips.length })}</span>
         </header>
-        <Button
-          disabled={pending}
-          onClick={() => {
-            setAddingType("all");
-            setAddingMedia(true);
-          }}
-        >
-          <Plus size={15} />
-          {uiText("editing:addMedia")}
-        </Button>
+        <div className="editing-media-actions">
+          {hasContent && shotPicker}
+          <Button variant={shotPicker ? "ghost" : "default"} disabled={pending}
+            onClick={() => { setAddingType("all"); setAddingMedia(true); }}>
+            <Plus size={15} />{uiText("editing:addMedia")}
+          </Button>
+        </div>
         <div className="editing-media-list" aria-label={uiText("editing:sceneSequence")}>
           {clips.map((c, i) => (
             <ClipThumbnail
@@ -964,8 +1016,8 @@ function TimelineDraft({
                 (!result && clipPreview === null && i === 0)
               }
               onSelect={() => {
-                setComposition(true);
-                setCompositionTime(clipSpans(content)[i]?.start || 0);
+                const span = clipSpans(content)[i];
+                inspectSpan(span.start, span.end, Number(clips[i - 1]?.transition?.duration_ms || 0));
                 setClipPreview(i);
                 setTrackFocus("items");
                 openPanel("clips");
@@ -1228,8 +1280,8 @@ function TimelineDraft({
             }
             onSelect={(id, time) => {
               setSelectedVisual(id);
-              setComposition(true);
-              setCompositionTime(time);
+              setTrackFocus("visuals");
+              inspectSpan(time, time + (content.visuals.find(v => v.id === id)?.duration_ms ?? 1));
             }}
           />
         </section>
@@ -1250,6 +1302,7 @@ function TimelineDraft({
               setHistory((h) => edit(h, withInstanceIds(next)))
             }
             activeTab={trackTab}
+            onInspect={inspectSpan}
             selectedId={selectedTrackId}
             onDeselect={() => setSelectedTrackId("")}
             onTabChange={(tab) => {
@@ -1287,9 +1340,6 @@ function TimelineDraft({
           id="timeline-panel-clips"
           aria-labelledby="timeline-tab-clips"
         >
-          {clips.length > 0 && shotPicker && (
-            <div className="timeline-add-clip">{shotPicker}</div>
-          )}
           {!clips.length && (
             <div className="editing-inspector-empty">
               <Film size={24} strokeWidth={1.4} />
@@ -1651,7 +1701,8 @@ function TimelineDraft({
           )}
         </div>
       </div>
-      {lastJob && (
+      <span role="status" className="sr-only">{downloadReady && uiText("editing:exportlabelHasBeenExported", { exportLabel })}</span>
+      {lastJob && !downloadReady && (
         <div className="timeline-render-feedback" aria-live="polite">
           {result && renderJob.data?.status === "succeeded" ? (
             <span>
@@ -1834,6 +1885,7 @@ function TimelineDraft({
           selected={activeClip}
           disabled={pending}
           time={compositionTime}
+          onInspect={inspectSpan}
           onTime={(t) => {
             setComposition(true);
             if (playback.current) playback.current.seek(t);

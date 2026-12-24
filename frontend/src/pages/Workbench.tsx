@@ -311,7 +311,7 @@ function ProjectWorkbench({ projectId }: { projectId: string }) {
                 <div className="min-w-0">
                   <p className="text-sm text-muted-foreground">{resume.context}</p>
                   <h2 className="mt-1 break-words text-xl font-semibold tracking-tight md:text-2xl">{resume.title}</h2>
-                  <Link className="studio-primary mt-5" to={resumeHref}>
+                  <Link className="studio-primary mt-5" to={resumeHref} state={{ resumeCreative: true }}>
                     {uiText("workbench:resumeLastEdit")}<ArrowRight size={16} />
                   </Link>
                 </div>

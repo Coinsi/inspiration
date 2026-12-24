@@ -1,5 +1,6 @@
 import { message as uiText } from "@/lib/localization";
 import { Badge } from "@/components/ui/badge";
+import type { ShotBrief } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { sceneSaveEffectLabel, type SceneSaveEffect } from "@/lib/scene-adoption";
 import { sceneProgressLabel, type SceneProgress } from "@/lib/task-center";
@@ -9,7 +10,7 @@ export type SceneProgressRow = {
   state: "pending" | "running" | "succeeded" | "failed";
   shots: number;
   error?: string | null;
-  shotTitles?: string[];
+  shotPreview?: ShotBrief[];
   saveEffect?: SceneSaveEffect;
 };
 
@@ -132,16 +133,21 @@ export function SceneTaskRows({
                   {row.error}
                 </p>
               )}
-              {!!row.shotTitles?.length && (
+              {!!row.shotPreview?.length && (
                 <details className="mt-1.5 text-xs text-muted-foreground">
                   <summary className="w-fit cursor-pointer">
                     {row.saveEffect
                       ? (uiText("production:viewSuggestedShotsShots", { shots: row.shots }))
                       : (uiText("production:showShots"))}
                   </summary>
-                  <p className="mt-1.5 leading-relaxed">
-                    {row.shotTitles.join(" · ")}
-                  </p>
+                  <ol className="mt-2 space-y-2 border-l border-border pl-3 leading-relaxed">
+                    {row.shotPreview.map((shot, index) =>
+                      <li key={index} className="break-words">
+                        <strong className="mr-2 font-medium text-foreground">{shot.title}</strong>
+                        {shot.description !== shot.title && shot.description}
+                      </li>
+                    )}
+                  </ol>
                 </details>
               )}
             </div>

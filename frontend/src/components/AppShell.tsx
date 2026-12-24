@@ -2,6 +2,7 @@ import { setPageTitle, message as uiText } from "@/lib/localization";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { materialCatalog } from "@/lib/material-catalog";
+import { useRememberOpenedProject } from "@/lib/creative-navigation";
 import {
   Clapperboard,
   Folder,
@@ -138,6 +139,7 @@ export default function AppShell() {
     queryFn: () => api.get<Project[]>("/projects"),
   });
   const project = projects?.find((p) => p.id === projectId);
+  useRememberOpenedProject(project?.id);
   const shotWorkspace = location.pathname === `/projects/${projectId}/shots`;
   const destinationPath = shotWorkspace ? `/projects/${projectId}/storyboard` : location.pathname;
   const destination = [...WORKSPACE_DESTINATIONS]

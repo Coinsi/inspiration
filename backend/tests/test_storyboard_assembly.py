@@ -6,6 +6,8 @@ import uuid
 from sqlalchemy import select
 
 from app.models.identity import Membership
+from app.models.narrative import Scene
+from app.models.shot import Shot
 from app.models.timeline import Timeline
 from tests.test_media_workflow import post_ok, studio  # noqa: F401
 from tests.test_scene_import import sample
@@ -95,3 +97,56 @@ def test_stale_or_reordered_assembly_leaves_no_empty_timeline(studio):  # noqa: 
         assert db.scalar(select(Timeline).where(Timeline.name == request["name"])) is None
         db.scalar(select(Membership).where(Membership.user_id == ids["user"])).role = "artist"
     assert client.post(path, json=request).status_code == 403
+
+
+def test_multi_scene_screening_is_ordered_atomic_and_retryable(studio):  # noqa: F811
+    client, sessions, ids = studio
+    root, request = setup_scene(client, ids)
+    path = root + "/timelines/storyboard"
+    with sessions.begin() as db:
+        first = db.get(Scene, uuid.UUID(request["scene_id"]))
+        original = db.get(Shot, uuid.UUID(ids["shot"]))
+        # Follow the script's order even if the older scene has a lower ordinal.
+        second = Scene(
+            project_id=first.project_id, script_id=first.script_id,
+            code="SC-EARLY", ordinal=first.ordinal + 1, script_position=0, script_anchor="intro",
+        )
+        first.script_position = 1
+        db.add(second)
+        db.flush()
+        early, other = str(second.id), str(original.scene_id)
+    intro = post_ok(client, root + f"/scenes/{early}/shots", {"title": "Intro"})
+    opening = {**request["shots"][-1], "shot_id": intro["id"]}
+    scenes = [early, request["scene_id"]]
+    shots = [opening, *request["shots"]]
+    batch = {**request, "scene_id": early, "scene_ids": scenes, "shots": shots}
+    for change in (
+        {"scene_ids": None},  # legacy requests still cannot pull in other scenes
+        {"scene_ids": [early, early]},
+        {"scene_id": scenes[1]},
+        {"scene_ids": scenes[::-1], "scene_id": scenes[1]},
+        {"scene_ids": [early, other], "shots": [opening, {**opening, "shot_id": ids["shot"]}]},
+        {"shots": [*shots[1:], opening]},
+        {"shots": [opening]},
+        {"shots": shots[:-1]},  # every scene is present, but the preview missed one shot
+    ):
+        assert client.post(path, json={**batch, **change}).status_code == 409
+    with sessions() as db:
+        assert db.scalar(select(Timeline).where(Timeline.name == request["name"])) is None
+    saved = post_ok(client, path, batch)
+    assert saved["revision"] == 1
+    assert post_ok(client, path, batch) == saved
+    url = f"{root}/timelines/{saved['id']}/document"
+    items = client.get(url).json()["items"]
+    assert [clip["shot_id"] for clip in items] == [shot["shot_id"] for shot in shots]
+    append = {**batch, "request_key": str(uuid.uuid4()), "timeline_id": saved["id"], "revision": 1}
+    added = post_ok(client, path, append)
+    assert added["revision"] == 2
+    assert post_ok(client, path, append) == added
+    items = client.get(url).json()["items"]
+    assert [clip["shot_id"] for clip in items] == [shot["shot_id"] for shot in shots] * 2
+    with sessions.begin() as db:
+        db.get(Scene, uuid.UUID(early)).script_position = None
+    append.update(request_key=str(uuid.uuid4()), revision=2)
+    assert client.post(path, json=append).status_code == 409
+    assert client.get(url).json()["items"] == items

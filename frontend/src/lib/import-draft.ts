@@ -1,3 +1,11 @@
+export const manuscriptTypes = ".txt,.md,.markdown,.docx,.epub,.pdf";
+export const manuscriptLimit = 260 * 1024 ** 2;
+
+// A newly created project's file lives in the in-memory query cache only until
+// its normal import dialog takes over. Browser history holds just the receipt.
+export const pendingManuscript = (user: string, project: string, receipt: string) =>
+  ["pending-manuscript", user, project, receipt] as const;
+
 // Keep an unfinished upload recoverable through refresh. Book bytes stay in this browser.
 function database() {
   return new Promise<IDBDatabase>((resolve, reject) => {

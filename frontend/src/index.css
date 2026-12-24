@@ -1222,6 +1222,8 @@
 .project-cover-upload { position:relative; }
 .project-cover-select { width:100%; aspect-ratio:16/9; display:block; overflow:hidden; border:1px dashed hsl(var(--border-strong)); border-radius:14px; background:hsl(var(--elevated)/.5); position:relative; }
 .project-cover-select:hover { border-color:hsl(var(--primary)); }
+.project-cover-select:not(:has(img)) { aspect-ratio:auto; padding:22px 12px; }
+.project-cover-select:not(:has(img)) > span { gap:6px; }
 .project-cover-select > img { width:100%; height:100%; object-fit:cover; }
 .project-cover-select > span:not(.project-cover-change) { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; color:hsl(var(--muted)); }
 .project-cover-select strong { font-size:14px; font-weight:500; color:hsl(var(--fg)); }

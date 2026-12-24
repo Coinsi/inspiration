@@ -1,9 +1,10 @@
 import { useI18n } from "@/lib/i18n";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { replaceEqualDeep, useQueryClient } from "@tanstack/react-query";
 import { api } from "./api";
 import { useAuth } from "./auth";
+import { loadEditPosition, saveEditPosition } from "./timeline-return";
 import {
   editableContent,
   type History,
@@ -42,7 +43,8 @@ export function useTimelineDraft(
   const { t: uiText } = useI18n();
   const qc = useQueryClient();
   const { me } = useAuth();
-  const key = `timeline.draft.${me?.user.id}.${project}.${timeline}`;
+  const user = me?.user.id;
+  const key = `timeline.draft.${user}.${project}.${timeline}`;
   const path = `/projects/${project}/timelines/${timeline}/document`;
   const queryKey = ["timeline-document", project, timeline];
   const receiptKey = ["timeline-write", key];
@@ -68,7 +70,11 @@ export function useTimelineDraft(
     () => JSON.stringify(server.content),
     [server.content],
   );
-  const saved = signature === savedSignature;
+  // A read from JSONB can reorder fields compared with the save response.
+  // Check a restored backup by value, preserving the order of every track.
+  const saved = useMemo(() => signature === savedSignature ||
+    (content === backup?.content && replaceEqualDeep(server.content, content) === server.content),
+  [signature, savedSignature, backup, content, server.content]);
   const conflict = !saved && baseRevision !== server.revision;
   const latest = useRef({ content, saved, server, conflict });
   latest.current = { content, saved, server, conflict };
@@ -79,7 +85,21 @@ export function useTimelineDraft(
       mounted.current = false;
     };
   }, []);
+
+  function advancePosition(from: number, to: number, next: TimelineContent, complete: boolean) {
+    if (!user || to !== from + 1) return;
+    const position = loadEditPosition(user, project, timeline, from, next, "draft");
+    if (position) saveEditPosition(user, project, timeline,
+      { ...position, revision: to }, complete ? "saved" : "draft");
+  }
+
   useLayoutEffect(() => {
+    if (saved && baseRevision < server.revision) {
+      // A fresh read can beat the write receipt. Only advance a restored
+      // draft when all tracks already match the server's content exactly.
+      if (content === backup?.content) advancePosition(baseRevision, server.revision, content, true);
+      setBaseRevision(server.revision);
+    }
     try {
       if (saved) sessionStorage.removeItem(key);
       else
@@ -91,7 +111,7 @@ export function useTimelineDraft(
     } catch {
       setProtectedLocally(false);
     }
-  }, [key, baseRevision, content, saved]);
+  }, [key, baseRevision, server.revision, backup, content, saved]);
 
   function accept(doc: TimelineDocument) {
     const next = editableContent(doc);
@@ -173,13 +193,15 @@ export function useTimelineDraft(
         const local = readBackup(key);
         if (local?.revision === current.server.revision) {
           try {
-            if (JSON.stringify(local.content) === JSON.stringify(submitted))
-              sessionStorage.removeItem(key);
+            const complete = JSON.stringify(local.content) === JSON.stringify(submitted);
+            if (complete) sessionStorage.removeItem(key);
             else
               sessionStorage.setItem(
                 key,
                 JSON.stringify({ ...local, revision: doc.revision }),
               );
+            // Navigation flushed the last edit after the editor unmounted.
+            advancePosition(local.revision, doc.revision, complete ? editableContent(doc) : local.content, complete);
           } catch {
             /* The server already has the submitted revision. */
           }

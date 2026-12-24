@@ -41,7 +41,8 @@
 .editing-media header { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 13px; }
 .editing-media header strong { font-weight: 500; }
 .editing-media header span { color: hsl(var(--muted)); font-size: 12px; }
-.editing-media > button { min-height: 36px; flex-shrink: 0; }
+.editing-media-actions { display: grid; gap: 4px; flex-shrink: 0; }
+.editing-media-actions button { min-height: 36px; padding-inline: 8px; }
 .editing-media-list { display: grid; gap: 12px; }
 .editing-media-list .timeline-thumbnail { width: 100%; text-align: left; border-radius: 9px; overflow: hidden; }
 .editing-media-list .timeline-thumbnail > div:first-child { height: auto; aspect-ratio: 16/9; }
@@ -60,7 +61,7 @@
 .editing-properties-header > button { display: grid; place-items: center; width: 28px; height: 28px; color: hsl(var(--muted)); border-radius: 6px; }
 .editing-properties-header > button:hover { background: hsl(var(--elevated)); color: hsl(var(--fg)); }
 .editing-properties .timeline-editor-tabs { margin: 0 10px 6px; padding: 3px; gap: 2px; background: hsl(var(--elevated) / .7); border: 0; border-radius: 9px; flex-shrink: 0; overflow-x: auto; }
-.editing-properties .timeline-editor-tabs button { flex: 1; border: 0; border-radius: 6px; padding: 7px 5px; font-size: 12px; white-space: nowrap; transition: background 160ms, color 160ms; }
+.editing-properties .timeline-editor-tabs button { flex: 1 1 auto; min-width: 0; border: 0; border-radius: 6px; padding: 7px 4px; font-size: 12px; white-space: normal; transition: background 160ms, color 160ms; }
 .editing-properties .timeline-editor-tabs button[aria-selected="true"] { background: hsl(var(--card)); box-shadow: 0 1px 3px #0000000f; }
 .editing-properties .timeline-editor-panel { padding: 12px; overflow: auto; min-height: 0; flex: 1; scrollbar-width: thin; }
 .editing-properties .timeline-editor-panel[hidden] { display: none; }
@@ -71,6 +72,9 @@
 .editing-properties .timeline-clip-inspector > .grid > :first-child { grid-column: 1 / -1; overflow-wrap: anywhere; }
 .editing-properties #timeline-panel-tracks > section { border: 0; background: none; }
 .editing-properties #timeline-panel-tracks > section > div { padding: 10px 0; }
+.editing-properties #timeline-panel-tracks .cut-focused-properties { padding-block: 0; }
+.editing-properties #timeline-panel-tracks .cut-focused-properties article { margin-top: 6px; }
+.editing-properties #timeline-panel-tracks .cut-focused-properties textarea { min-height: 72px; }
 .editing-properties #timeline-panel-tracks .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .editing-properties #timeline-panel-tracks article.grid { grid-template-columns: minmax(0, 1fr); }
 .editing-properties #timeline-panel-tracks article.grid > button { justify-self: end; }
@@ -121,7 +125,8 @@
 .editing-workspace .timeline-picture-block .cut-clip-label { position: absolute; left: 9px; right: 3px; bottom: 3px; z-index: 1; font-size: 12px; line-height: 1.45; text-shadow: 0 1px 2px black; }
 .editing-workspace .timeline-picture-block small { position: absolute; top: 3px; left: 7px; z-index: 1; color: white; background: #0b171ac2; border-radius: 3px; padding-inline: 4px; opacity: 1; font-variant-numeric: tabular-nums; }
 .editing-workspace .timeline-drag-shell [data-drag-mode="move"][aria-pressed="true"] { outline: 2px solid #5baf97; outline-offset: -2px; }
-.editing-workspace .timeline-trim-handle { background: transparent; width: 8px; }
+.editing-workspace .timeline-trim-handle { background: transparent; width: 8px; max-width: 24%; }
+.editing-workspace .timeline-drag-shell > .timeline-caption-block { padding-inline: min(12px, 12%); }
 .editing-workspace .timeline-drag-shell:focus-within .timeline-trim-handle,
 .editing-workspace .timeline-drag-shell:hover .timeline-trim-handle { background: rgb(87 166 142 / .6); }
 .editing-workspace .timeline-audio-block { background: #306357; color: #f1fff9; }
@@ -142,12 +147,21 @@
 .editing-workspace .editing-media-list .timeline-thumbnail > div:first-child { border-radius: 4px; overflow: hidden; }
 .editing-workspace .editing-media-list .timeline-thumbnail > div:last-child { padding: 0; min-width: 0; }
 .editing-workspace .timeline-live-controls { max-width: 640px; gap: 4px; }
-.editing-workspace .timeline-live-controls .timeline-composition-scrub { flex: 1; min-width: 0; gap: 6px; }
+.editing-workspace .timeline-live-controls .timeline-composition-scrub { flex: 1; min-width: 0; gap: 6px; color: #d5d8dc; }
+.editing-workspace .timeline-live-controls .timeline-composition-scrub input { accent-color: #83ceb5; }
+.editing-workspace .timeline-live-controls > button:hover { background: #3e4046; }
 .editing-workspace .timeline-live-controls .timeline-composition-scrub input { width: 0; min-width: 16px; }
 /* Feedback stays in normal flow so error recovery never covers the picture. */
 .editing-workspace > .timeline-render-feedback,
 .editing-workspace > .timeline-validation,
 .editing-workspace > p[role="alert"] { grid-column: 1 / -1; padding: 12px 14px; margin: 0; background: hsl(var(--card)); font-size: 13px; line-height: 1.7; }
+.editing-workspace > .timeline-render-feedback:has(> button) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 /* Empty timelines have one starting point and no unused track area. */
 .timeline-draft.editing-workspace.is-empty { --media-width: 0px; height: auto; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(360px, min(52vh, 540px)); }
 .timeline-draft.editing-workspace.is-empty.has-properties { grid-template-columns: minmax(0, 1fr) var(--inspector-width); }
@@ -212,9 +226,17 @@
   .editing-workspace > .timeline-selection-tools { grid-column: 1; grid-row: 3; padding-right: 0; }
   .editing-workspace > .timeline-overview { grid-row: 4; }
   .editing-workspace > .editing-properties { grid-column: 1; grid-row: 6; max-height: none; scroll-margin-top: 16px; }
+  .editing-workspace.has-clips.has-properties {
+    grid-template-rows: auto clamp(205px, 30svh, 300px) auto auto var(--track-height) auto;
+  }
+  .editing-workspace.has-clips.has-properties > .editing-properties { grid-row: 3; }
+  .editing-workspace.has-clips.has-properties > .timeline-selection-tools { grid-row: 4; }
+  .editing-workspace.has-clips.has-properties > .timeline-overview { grid-row: 5; }
+  .editing-workspace.has-clips.has-properties > .editing-media { grid-row: 6; }
+  .editing-workspace.has-clips > .timeline-preview-grid { scroll-margin-top: calc(60px + env(safe-area-inset-top)); }
   .editing-properties .timeline-editor-panel { overflow: visible; }
   .editing-properties-header > button { width: 44px; height: 44px; }
-  .editing-properties .timeline-editor-tabs button { padding-inline: 8px; }
+  .editing-properties .timeline-editor-tabs button { padding-inline: 4px; }
   .editing-properties .timeline-clip-inspector > .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .timeline-draft.editing-workspace.is-empty,
   .timeline-draft.editing-workspace.is-empty.has-properties { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(380px, 50vh); }

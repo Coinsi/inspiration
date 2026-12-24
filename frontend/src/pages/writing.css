@@ -205,6 +205,19 @@
   color: hsl(var(--muted));
   font-size: 12px;
 }
+.writing-save-state .writing-next {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  color: hsl(var(--primary-fg));
+  background: hsl(var(--primary));
+  font-size: 13px;
+  font-weight: 500;
+}
+.writing-save-state .writing-next:hover { background: hsl(var(--primary-strong)); }
 .writing-icon-button {
   flex-shrink: 0;
   width: 32px;

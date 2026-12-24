@@ -131,7 +131,20 @@
 .storyboard-sequence-toolbar { justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 16px 0 18px; }
 .storyboard-view-controls, .storyboard-selection-bar { display: flex; align-items: center; gap: 8px; }
 .storyboard-view-controls { min-width: 0; }
-.storyboard-scene-actions { gap: 4px; }
+.storyboard-scene-actions { gap: 4px; flex-wrap: wrap; }
+.storyboard-next { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.storyboard-next .studio-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 30px;
+  padding-inline: 10px;
+  border-radius: 7px;
+  color: hsl(var(--primary-fg));
+  background: hsl(var(--primary));
+  font-weight: 500;
+}
+.storyboard-next .studio-link:hover { background: hsl(var(--primary-strong)); }
 .storyboard-add-short { display: none; }
 .storyboard-view-controls button, .storyboard-scene-actions button,
 .storyboard-sequence-header button, .storyboard-selection-bar button { white-space: nowrap; }
@@ -351,7 +364,7 @@
   .storyboard-scene-heading p { margin-top: 3px; }
   .storyboard-sequence-toolbar { flex-wrap: wrap; align-items: center; gap: 4px; margin: 9px 0 13px; }
   .storyboard-sequence-toolbar:has(.scene-playthrough) .storyboard-view-controls { flex:1 1 auto; min-width:max-content; }
-  .storyboard-sequence-toolbar:has(.scene-playthrough) .storyboard-scene-actions { flex:1 0 auto; justify-content:flex-end; }
+  .storyboard-sequence-toolbar:has(.scene-playthrough) .storyboard-scene-actions { flex:1 1 auto; justify-content:flex-end; }
   .storyboard-selection-bar button { flex:auto; }
   .storyboard-view-controls { gap: 2px; flex: 1; }
   .storyboard-view-controls [role="tablist"] { min-width: 0; }

@@ -7,6 +7,7 @@ import { blobUrl, type Shot } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useI18n } from "@/lib/i18n";
 import { shotName } from "@/lib/shotLabels";
+import { plannedShotSeconds } from "@/lib/shot-sequence";
 import { captionAt, shotCaptions } from "@/lib/shot-captions";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
 import { shotAt, timecode } from "./catalog";
@@ -28,11 +29,10 @@ function useCues(shots: Playable[]) {
   return useMemo(() => {
     let total = 0, missing = 0, untimed = 0;
     const cues = shots.map(shot => {
-      const planned = Number(shot.storyboard?.duration_sec);
-      const timed = Number.isFinite(planned) && planned > 0;
+      const planned = plannedShotSeconds(shot);
       if (!shot.selected_media) missing++;
-      if (!timed) untimed++;
-      const seconds = timed ? planned : 3;
+      if (!planned) untimed++;
+      const seconds = planned ?? 3;
       const start = total;
       total += seconds;
       return { shot, start, seconds };
@@ -147,6 +147,7 @@ export function SceneScreening({ projectId, title, shots, start, onClose, onRevi
     </Suspense>;
   }
   const { shot, start: from, seconds } = cues[index];
+  const sceneIds = [...new Set(cues.map(cue => cue.shot.scene_id))];
   const hasMoves = cues.some(({ shot: s }) => s.selected_media?.type === "image" &&
     fromBoard(s.storyboard));
   const action = t(playing ? "cinema:pause" : "cinema:play");
@@ -188,7 +189,10 @@ export function SceneScreening({ projectId, title, shots, start, onClose, onRevi
       </div>
       <div className="screening-info">
         <span>{t("cinema:inShot", { index: index + 1, total: cues.length })}</span>
-        <strong>{shotName(shot, lang)}</strong>
+        <strong title={shot.scene_title || undefined}>
+          {sceneIds.length > 1 && t("production:sceneOrdinal", { ordinal: sceneIds.indexOf(shot.scene_id) + 1 }) + " · "}
+          {shotName(shot, lang)}
+        </strong>
         <span>{t("cinema:shotTime", { seconds })}</span>
         <Button size="sm" variant="outline" onClick={() => onReview(shot.id)}>{t("cinema:reviewShot")}</Button>
       </div>

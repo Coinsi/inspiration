@@ -9,6 +9,12 @@ export type SourceBounds = { image: boolean; duration_ms?: number };
 export type DragMode = "move" | "start" | "end";
 export type TrimMode = "ripple" | "lift";
 export const frameMs = 1000 / 24;
+// Keep an intentionally scrubbed frame. On a new clip, skip the fully
+// occluded first frame of an incoming transition.
+export function inspectionTime(time: number, start: number, end: number, overlap = 0) {
+  if (time >= start && time < end && !(overlap > 0 && time === start)) return time;
+  return start + Math.min(Math.max(0, end - start - 1), overlap);
+}
 export function timecode(ms: number) {
   const frames = Math.max(0, Math.floor((ms + 0.5) / frameMs));
   return [Math.floor(frames / 1440), Math.floor(frames / 24) % 60, frames % 24]

@@ -228,22 +228,33 @@ try {
   const documentPath = root + "/timelines/" + timeline.id + "/document";
   await page.goto(base + root + "/cuts?timeline=" + timeline.id);
   await page.getByRole("button", { name: "添加镜头", exact: true }).click();
+  await dialog.getByRole("button", { name: /^选择对象 / }).first().waitFor();
   assert.equal(await dialog.getByRole("button", { name: /^选择对象 / }).count(), 2);
   await dialog.getByLabel("搜索创作对象").fill(shots[1].code);
   const option = dialog.getByRole("button", { name: /^选择对象 / });
   assert.equal(await option.count(), 1);
-  assert.ok((await option.innerText()).includes(shots[1].scene_title));
+  assert.ok((await dialog.locator(".cut-shot-groups header").innerText()).includes(shots[1].scene_title));
   assert.ok((await option.innerText()).includes(`第 ${shots[1].ordinal} 镜`));
+  await option.click();
+  assert.equal(await option.getAttribute("aria-pressed"), "true");
+  assert.equal((await call("get", documentPath)).items.length, 0);
   await page.screenshot({
     animations: "disabled",
     path: out + "/object-picker.png",
   });
   const [savedTimeline] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith(documentPath) && r.request().method() === "PUT"),
-    option.click(),
+    dialog.getByRole("button", { name: "加入 1 镜", exact: true }).click(),
   ]);
   assert.ok(savedTimeline.ok(), await savedTimeline.text());
   assert.equal((await call("get", documentPath)).items[0].shot_id, shots[1].id);
+  await page.getByRole("button", { name: "添加镜头", exact: true }).click();
+  await dialog.getByRole("button", { name: "选未加入的 1 镜", exact: true }).click();
+  await Promise.all([
+    page.waitForResponse(r => r.url().endsWith(documentPath) && r.request().method() === "PUT" && r.ok()),
+    dialog.getByRole("button", { name: "加入 1 镜", exact: true }).click(),
+  ]);
+  assert.deepEqual((await call("get", documentPath)).items.map(item => item.shot_id), [shots[1].id, shots[0].id]);
   assert.equal((await call("get", root + "/agent/runs")).length, 0);
   check(
     "Same-name shots show their scene and position; lookup by code adds the intended shot to the timeline",
@@ -319,16 +330,17 @@ try {
     await prompt.inputValue(),
     "保留这段尚未生成的创作草稿\n\n霓虹映照湿润路面，镜头缓缓推近。",
   );
-  await prompt.fill("甲".repeat(9999));
+  const promptLimit = 40_000;
+  await prompt.fill("甲".repeat(promptLimit - 1));
   await page
     .getByRole("button", { name: "从提示词库添加", exact: true })
     .click();
   await dialog.getByRole("button", { name: "查看提示词 柔和侧光" }).click();
   await dialog.getByRole("button", { name: "追加到创作指令" }).click();
   await page
-    .getByText("追加后超过 10000 字，请先缩短当前指令。", { exact: false })
+    .getByText(`追加后超过 ${promptLimit} 字，请先缩短当前指令。`, { exact: true })
     .waitFor();
-  assert.equal((await prompt.inputValue()).length, 9999);
+  assert.equal((await prompt.inputValue()).length, promptLimit - 1);
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await dialog.evaluate((e) => e.scrollWidth <= e.clientWidth));
   await page.screenshot({

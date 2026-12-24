@@ -193,6 +193,44 @@ try {
   assert.equal(plain.cover_blob_hash, null);
   await dialog.waitFor({ state: "hidden" });
   checks.push("Optional cover, light theme and 390px creation flow");
+  await page.locator(".home-project-create").click();
+  const manuscripts = [];
+  page.on("request", req => {
+    if (req.method() === "POST" && req.url().includes("/novel-imports/")) manuscripts.push(req.url());
+  });
+  async function chooseBook(name) {
+    const picker = page.waitForEvent("filechooser");
+    await dialog.getByRole("button", { name: /从小说开始|\.txt$/ }).click();
+    await (await picker).setFiles({ name, mimeType: "text/plain", buffer: Buffer.from("第一章 候船\n\n渡口起雾了。") });
+  }
+  const title = dialog.getByLabel("项目名称", { exact: true });
+  await chooseBook("错误格式.csv");
+  await dialog.getByRole("alert").waitFor();
+  await chooseBook("候船.txt");
+  await dialog.getByRole("button", { name: "创建并导入小说" }).waitFor();
+  assert.equal(await title.inputValue(), "候船");
+  await title.fill("渡口 " + Date.now());
+  const ownTitle = await title.inputValue();
+  await chooseBook("新稿.txt");
+  await dialog.getByText("新稿.txt").waitFor();
+  assert.equal(await title.inputValue(), ownTitle);
+  await dialog.getByRole("button", { name: "移除小说文件" }).click();
+  await dialog.getByRole("button", { name: "创建项目", exact: true }).waitFor();
+  await chooseBook("终稿.txt");
+  assert.equal(manuscripts.length, 0);
+  await dialog.getByRole("button", { name: "创建并导入小说" }).click();
+  await page.getByRole("button", { name: "打开小说", exact: true }).click({ timeout: 30000 });
+  // A hash lookup may run before the library list arrives. Count file transfers separately.
+  const uploads = () => manuscripts.filter(url => new URL(url).pathname.endsWith("/file"));
+  assert.equal(uploads().length, 1);
+  const projectId = new URL(page.url()).pathname.split("/")[2];
+  assert.ok(manuscripts.every(url => url.includes("/projects/" + projectId + "/novel-imports/")));
+  assert.equal((await call("/projects/" + projectId)).name, ownTitle);
+  assert.equal((await call("/projects/" + projectId + "/novels")).length, 1);
+  await page.reload();
+  await page.getByText("渡口起雾了。", { exact: false }).first().waitFor();
+  assert.equal(uploads().length, 1);
+  checks.push("Novel file stays local until confirmation, keeps a typed name and imports once on mobile");
   assert.deepEqual(errors, []);
   await writeFile(
     out + "/report.json",

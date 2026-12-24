@@ -74,6 +74,7 @@ export function TimelineTracks({
   selectedId = "",
   onDeselect,
   onTabChange,
+  onInspect,
   onBusy,
   onAddLibraryAudio,
 }: {
@@ -87,6 +88,7 @@ export function TimelineTracks({
   selectedId?: string;
   onDeselect?: () => void;
   onTabChange?: (tab: "audio" | "subtitles") => void;
+  onInspect: (start: number, end: number) => void;
   onBusy?: (busy: boolean) => void;
   onAddLibraryAudio: () => void;
 }) {
@@ -211,18 +213,23 @@ export function TimelineTracks({
     onBusy?.(localBusy);
     return () => onBusy?.(false);
   }, [localBusy, onBusy]);
-  const changeAudio = (i: number, patch: Partial<AudioClip>) =>
+  const changeAudio = (i: number, patch: Partial<AudioClip>) => {
+    const next = { ...content.audio[i], ...patch };
+    if (patch.start_ms !== undefined || patch.duration_ms !== undefined)
+      onInspect(next.start_ms, next.start_ms + next.duration_ms);
     onChange({
       ...content,
-      audio: content.audio.map((a, n) => (n === i ? { ...a, ...patch } : a)),
+      audio: content.audio.map((a, n) => (n === i ? next : a)),
     });
-  const changeCue = (i: number, patch: Partial<SubtitleCue>) =>
+  };
+  const changeCue = (i: number, patch: Partial<SubtitleCue>) => {
+    const next = { ...content.subtitles[i], ...patch };
+    if (patch.start_ms !== undefined || patch.end_ms !== undefined) onInspect(next.start_ms, next.end_ms);
     onChange({
       ...content,
-      subtitles: content.subtitles.map((c, n) =>
-        n === i ? { ...c, ...patch } : c,
-      ),
+      subtitles: content.subtitles.map((c, n) => n === i ? next : c),
     });
+  };
   const page = Math.min(
     cuePage,
     Math.max(0, Math.ceil(content.subtitles.length / 50) - 1),
@@ -234,7 +241,7 @@ export function TimelineTracks({
       className="overflow-hidden rounded-xl border bg-panel"
       aria-label={uiText("editing:audioAndCaptions")}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
+      {!focused && <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
         <div
           className="flex gap-1"
           role="tablist"
@@ -270,8 +277,8 @@ export function TimelineTracks({
         <span className="text-xs tabular-nums text-muted-foreground">
           00:00 — {(durationMs / 1000).toFixed(1)} s
         </span>
-      </div>
-      <div className={`space-y-4 p-4 ${focused ? "cut-focused-properties" : ""}`} role="tabpanel">
+      </div>}
+      <div className={`space-y-4 p-4 ${focused ? "cut-focused-properties" : ""}`} role={focused ? undefined : "tabpanel"}>
         {focused && <div className="cut-property-context"><strong>{tab === "audio" ? content.audio[focusIndex].name : uiText("editing:subtitleValue", { value: focusIndex + 1 })}</strong>
           <button onClick={onDeselect}>{tab === "audio" ? uiText("editing:allAudioTracks") : uiText("editing:allSubtitles")}</button></div>}
         {tab === "audio" ? (
@@ -379,6 +386,9 @@ export function TimelineTracks({
                 key={a.id ?? i}
                 className="space-y-3 rounded-lg border p-3"
                 aria-label={`${uiText("editing:audioClip")} ${i + 1}`}
+                onFocus={event => {
+                  if (event.target.matches("input,textarea,select")) onInspect(a.start_ms, a.start_ms + a.duration_ms);
+                }}
               >
                 <div className="flex items-center gap-2">
                   <span className="rounded bg-accent/10 p-1.5 text-accent">
@@ -660,7 +670,19 @@ export function TimelineTracks({
                     key={i}
                     className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[9rem_minmax(0,1fr)_2rem]"
                     aria-label={`${uiText("editing:captions")} ${i + 1}`}
+                    onFocus={event => {
+                      if (event.target.matches("input,textarea")) onInspect(c.start_ms, c.end_ms);
+                    }}
                   >
+                    <textarea
+                      aria-label={`${uiText("editing:captionText")} ${i + 1}`}
+                      className="min-h-24 w-full resize-y rounded-md border bg-bg p-3 text-sm leading-6"
+                      maxLength={4000}
+                      value={c.text}
+                      disabled={busy}
+                      placeholder={uiText("editing:caption")}
+                      onChange={(e) => changeCue(i, { text: e.target.value })}
+                    />
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-1">
                       <Seconds
                         label={uiText("editing:startS")}
@@ -677,15 +699,6 @@ export function TimelineTracks({
                         disabled={busy}
                       />
                     </div>
-                    <textarea
-                      aria-label={`${uiText("editing:captionText")} ${i + 1}`}
-                      className="min-h-24 w-full resize-y rounded-md border bg-bg p-3 text-sm leading-6"
-                      maxLength={4000}
-                      value={c.text}
-                      disabled={busy}
-                      placeholder={uiText("editing:caption")}
-                      onChange={(e) => changeCue(i, { text: e.target.value })}
-                    />
                     <Button
                       size="sm"
                       variant="ghost"

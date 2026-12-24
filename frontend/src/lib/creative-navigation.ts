@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { useAuth } from "./auth";
 
 const kinds = ["chapter", "script", "scene", "shot", "asset", "timeline"] as const;
@@ -91,6 +91,46 @@ function subscribeRecent(notify: () => void) {
     window.removeEventListener("storage", notify);
     window.removeEventListener(recentEvent, notify);
   };
+}
+
+const projectsKey = (user: string) => `creative.projects.${user}`;
+
+function readProjectIds(raw: string | null): string[] {
+  try {
+    const ids = JSON.parse(raw ?? "[]");
+    return Array.isArray(ids) ? [...new Set(ids.filter(validId))].slice(0, 100) : [];
+  } catch { return []; }
+}
+
+// Store just IDs, in visit order. Names, membership and visibility always
+// come from the current server list, including after a project is trashed.
+export function rememberOpenedProject(user: string, project: string) {
+  const key = projectsKey(user);
+  const ids = readProjectIds(readRecent(key));
+  if (ids[0] === project || !validId(project)) return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify([project, ...ids.filter(id => id !== project)].slice(0, 100)));
+    window.dispatchEvent(new Event(recentEvent));
+  } catch { /* The list falls back to creation order without browser storage. */ }
+}
+
+export function useRememberOpenedProject(project?: string) {
+  const user = useAuth().me?.user.id;
+  useEffect(() => {
+    if (!project || !user) return;
+    const remember = () => {
+      if (document.visibilityState === "visible") rememberOpenedProject(user, project);
+    };
+    remember();
+    document.addEventListener("visibilitychange", remember);
+    return () => document.removeEventListener("visibilitychange", remember);
+  }, [project, user]);
+}
+
+export function useRecentProjectIds() {
+  const user = useAuth().me?.user.id;
+  const raw = useSyncExternalStore(subscribeRecent, () => readRecent(user ? projectsKey(user) : null), () => null);
+  return useMemo(() => readProjectIds(raw), [raw]);
 }
 
 /** Call with a resolved, deliberately opened item. Loading and fallback selections pass null. */

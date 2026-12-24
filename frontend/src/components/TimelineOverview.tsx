@@ -45,6 +45,7 @@ export function TimelineOverview({
   disabled,
   time,
   onTime,
+  onInspect,
 }: {
   projectId: string;
   trimMode: TrimMode;
@@ -64,6 +65,7 @@ export function TimelineOverview({
   disabled: boolean;
   time: number;
   onTime: (t: number) => void;
+  onInspect: (start: number, end: number, overlap?: number) => void;
 }) {
   const { t: uiText } = useI18n();
   const [zoom, setZoom] = useState(1),
@@ -241,8 +243,18 @@ export function TimelineOverview({
     onClick: () => void,
     extra?: React.ReactNode,
     top?: number | string,
-  ) => (
-    <div
+  ) => {
+    const overlap = kind === "items" ? Number(displayed.items[index - 1]?.transition?.duration_ms || 0) : 0;
+    // On a short block a tap may land on a trim handle. Only a drag trims.
+    function inspect() {
+      if (suppress.current) {
+        suppress.current = false;
+        return;
+      }
+      onInspect(start, start + length, overlap);
+      onClick();
+    }
+    return <div
       key={content[kind][index]?.id || `${kind}-${index}`}
       className="timeline-drag-shell"
       style={{ ...position(start, length), top }}
@@ -266,13 +278,7 @@ export function TimelineOverview({
         data-drag-mode="move"
         aria-label={label}
         aria-pressed={focusKind === kind && (kind === "items" ? selected === index : displayed[kind][index].id === focusId)}
-        onClick={() => {
-          if (suppress.current) {
-            suppress.current = false;
-            return;
-          }
-          onClick();
-        }}
+        onClick={inspect}
       >
         {extra ?? label}
       </button>
@@ -284,7 +290,7 @@ export function TimelineOverview({
           data-drag-mode={mode}
           aria-label={`${trackNames[kind]} ${index + 1} · ${mode === "start" ? uiText("editing:cuttingPoint") : uiText("editing:cutEndPoint")}`}
           title={uiText("editing:dragAndTrimUseTheDirectionKeysToAdjust")}
-          onClick={(e) => e.stopPropagation()}
+          onClick={inspect}
           onKeyDown={(e) => {
             if (!["ArrowLeft", "ArrowRight"].includes(e.key) || disabled)
               return;
@@ -311,8 +317,8 @@ export function TimelineOverview({
           }}
         />
       ))}
-    </div>
-  );
+    </div>;
+  };
   return (
     <section
       className="timeline-overview"

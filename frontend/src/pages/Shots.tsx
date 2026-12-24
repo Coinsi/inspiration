@@ -6,7 +6,10 @@ import { SelectField } from "@/components/ui/select-field";
 import { SearchField } from "@/components/ui/search-field";
 import { useQuery } from "@tanstack/react-query";
 import { shotProgressLabel } from "@/lib/shotLabels";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { SceneScreening } from "@/components/film/SceneScreening";
+import { playableShot, sceneGroups } from "@/lib/shot-sequence";
+import { useSceneDirectory } from "@/lib/use-scene-directory";
 import {
   useParams,
   useSearchParams,
@@ -19,6 +22,7 @@ import ReviewPanel from "@/components/ReviewPanel";
 import ShotAssetRefs from "@/components/ShotAssetRefs";
 import {
   Pencil,
+  Play,
   X,
   ArrowLeft,
   Clapperboard,
@@ -84,6 +88,7 @@ function ShotsWorkspace() {
       ? uiText("production:backToMaterials")
       : uiText("production:backToSource");
   const [railLimit, setRailLimit] = useState(60);
+  const [screening, setScreening] = useState(false);
   const openShot = (s: Shot) => {
     const next = new URLSearchParams(search);
     next.set("shot", s.id);
@@ -119,28 +124,32 @@ function ShotsWorkspace() {
     kind: "shot", id: open.id, title: open.title || (uiText("production:untitledShot")),
     tab: referencesOpen ? "refs" : mtab, referenceTab, workspace: mtab,
   } : null);
-  const sceneShots = (shots ?? [])
-    .filter((s) => s.scene_id === open?.scene_id)
-    .sort((a, b) => a.ordinal - b.ordinal);
+  const directory = useSceneDirectory(projectId!, !!open?.script_id);
+  const groups = useMemo(() => sceneGroups((shots ?? []).filter(s =>
+    open?.script_id ? s.script_id === open.script_id : s.novel_id === open?.novel_id,
+  ), directory.data ?? []), [shots, open?.script_id, open?.novel_id, directory.data]);
+  const sceneIndex = groups.findIndex(group => group.id === open?.scene_id);
+  const sceneShots = groups[sceneIndex]?.shots ?? [];
   const currentIndex = sceneShots.findIndex((s) => s.id === open?.id);
   const currentScript = open?.script_id ? { id: open.script_id, title: open.script_title } : undefined;
-  const relatedShots = (shots ?? []).filter((s) =>
-    currentScript
-      ? s.script_id === currentScript.id
-      : s.novel_id === open?.novel_id,
-  );
-  const sceneOptions = Array.from(
-    new Map(
-      relatedShots.map((s) => [
-        s.scene_id,
-        {
-          value: s.scene_id,
-          label:
-            s.scene_title || (uiText("production:untitledSceneShots")),
-        },
-      ]),
-    ).values(),
-  );
+  const sceneOptions = groups.map(group => ({
+    value: group.id, label: group.shots[0].scene_title || uiText("production:untitledSceneShots"),
+  }));
+  // A detached scene remains manually accessible but isn't a stop on the way through the script.
+  const activeGroups = useMemo(() => open?.script_id
+    ? groups.filter(group => group.scene && !group.scene.removed_from_script) : [], [groups, open?.script_id]);
+  const activeIndex = activeGroups.findIndex(group => group.id === open?.scene_id);
+  const ordered = activeIndex >= 0 && groups.every(group => group.scene);
+  const sequence = useMemo(() => (ordered ? activeGroups.flatMap(group => group.shots) : sceneShots)
+    .map(playableShot), [ordered, activeGroups, sceneShots]);
+  const previousScene = ordered ? activeGroups[activeIndex - 1]?.shots : undefined;
+  const previous = sceneShots[currentIndex - 1] ?? previousScene?.[previousScene.length - 1];
+  const next = sceneShots[currentIndex + 1] ?? (ordered ? activeGroups[activeIndex + 1]?.shots[0] : undefined);
+  const missing = sequence.filter(shot => !shot.selected_generation_id);
+  const stepTo = (shot: Shot) => {
+    setShotQuery("");
+    openShot(shot);
+  };
 
   useEffect(() => {
     if (currentIndex >= railLimit) setRailLimit(currentIndex + 20);
@@ -201,13 +210,8 @@ function ShotsWorkspace() {
               value={open.scene_id}
               options={sceneOptions}
               onChange={(id) => {
-                const first = relatedShots
-                  .filter((s) => s.scene_id === id)
-                  .sort((a, b) => a.ordinal - b.ordinal)[0];
-                if (first) {
-                  setShotQuery("");
-                  openShot(first);
-                }
+                const first = groups.find(group => group.id === id)?.shots[0];
+                if (first) stepTo(first);
               }}
             />
           </div>
@@ -280,17 +284,28 @@ function ShotsWorkspace() {
                 {shotProgressLabel(open, lang)}
               </Badge>
             </div>
+            <span className="shot-sequence-progress" role="status">
+              {tr("production:sequenceProgress", { ready: sequence.length - missing.length, total: sequence.length })}
+            </span>
             <div className="shot-heading-controls">
+              {!next && missing.length > 0 && open.selected_generation_id && (
+                <Button size="sm" variant="outline" onClick={() => stepTo(missing[0])}>
+                  {tr("production:fillNextShot")}
+                </Button>
+              )}
+              {(!missing.length || !next || next.scene_id !== open.scene_id) && (
+                <Button size="sm" variant={missing.length ? "outline" : "default"}
+                  disabled={directory.isLoading} onClick={() => setScreening(true)}>
+                  <Play size={13} fill="currentColor" />
+                  {ordered && activeGroups.length > 1 ? tr("production:screenScenes", { n: activeGroups.length }) : tr("cinema:rehearse")}
+                </Button>
+              )}
               <button
                 className="studio-icon-button disabled:opacity-30"
-                aria-label={
-                  uiText("production:previousShot")
-                }
-                disabled={currentIndex <= 0}
-                onClick={() =>
-                  sceneShots[currentIndex - 1] &&
-                  openShot(sceneShots[currentIndex - 1])
-                }
+                aria-label={previous && previous.scene_id !== open.scene_id ? tr("production:previousScene") : tr("production:previousShot")}
+                title={previous?.scene_title ?? undefined}
+                disabled={!previous}
+                onClick={() => previous && stepTo(previous)}
               >
                 <ChevronLeft size={16} />
               </button>
@@ -299,22 +314,18 @@ function ShotsWorkspace() {
                 {sceneShots.length}
               </span>
               <button
-                className="studio-icon-button disabled:opacity-30"
-                aria-label={uiText("production:nextShot")}
-                disabled={
-                  currentIndex < 0 ||
-                  currentIndex >= sceneShots.length - 1
-                }
-                onClick={() =>
-                  sceneShots[currentIndex + 1] &&
-                  openShot(sceneShots[currentIndex + 1])
-                }
+                className={next && next.scene_id !== open.scene_id ? "shot-next-scene" : "studio-icon-button disabled:opacity-30"}
+                aria-label={next && next.scene_id !== open.scene_id ? tr("production:nextScene") : tr("production:nextShot")}
+                title={next?.scene_title ?? undefined}
+                disabled={!next}
+                onClick={() => next && stepTo(next)}
               >
+                {next && next.scene_id !== open.scene_id && tr("production:nextScene")}
                 <ChevronRight size={16} />
               </button>
               <button
                 onClick={closeWorkspace}
-                className="h-8 min-w-8 px-2 rounded-md hover:bg-elevated flex items-center justify-center text-muted-foreground"
+                className="shot-dismiss h-8 min-w-8 px-2 rounded-md hover:bg-elevated flex items-center justify-center text-muted-foreground"
                 title={tr("shots.close")}
                 aria-label={tr("shots.close")}
               >
@@ -419,6 +430,10 @@ function ShotsWorkspace() {
                 targetType="shot"
                 targetId={open.id}
                 shot={open}
+                afterAdoption={next && !returnTo ? {
+                  label: tr(next.scene_id === open.scene_id ? "production:adoptNext" : "production:adoptNextScene"),
+                  go: () => stepTo(next),
+                } : undefined}
                 incomingFrame={search.get("cutFrame") ?? undefined}
                 initialMediaType={search.get("media") === "video" ? "video" : "image"}
                 initialProvider={storyboardPrompt ? search.get("model") ?? undefined : undefined}
@@ -445,6 +460,14 @@ function ShotsWorkspace() {
           </div>
         </aside>
       </div>
+      {screening && <SceneScreening projectId={projectId!} shots={sequence}
+        title={(ordered && activeGroups.length > 1 ? currentScript?.title : open.scene_title) || tr("cinema:rehearse")}
+        onClose={() => setScreening(false)}
+        onReview={id => {
+          setScreening(false);
+          const shot = sequence.find(s => s.id === id);
+          if (shot) stepTo(shot);
+        }} />}
       {renaming && (
         <ShotNameDialog
           projectId={projectId!}

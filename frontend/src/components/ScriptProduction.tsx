@@ -1,6 +1,6 @@
 import { message as uiText } from "@/lib/localization";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronRight } from "lucide-react";
+import { ArrowRight, ChevronRight, Clapperboard } from "lucide-react";
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { assetPath } from "@/components/AssetActions";
@@ -17,7 +17,12 @@ type ProductionDetails = {
   assets: { id: string; name: string; type: string; scene_ids: string[] }[];
 };
 
-export function ScriptProduction({ projectId, scriptId }: { projectId: string; scriptId: string }) {
+export function ScriptProduction({ projectId, scriptId, prepare, preferredScene }: {
+  projectId: string;
+  scriptId: string;
+  prepare?: () => void;
+  preferredScene?: string;
+}) {
   const { t } = useI18n();
 
   const location = useLocation();
@@ -32,7 +37,7 @@ export function ScriptProduction({ projectId, scriptId }: { projectId: string; s
   const detail = useQuery({
     queryKey: ["script-stats", scriptId, projectId, "details"],
     queryFn: ({ signal }) => api.get<ProductionDetails>(path + "/production-details", { signal }),
-    enabled: open,
+    enabled: open || (!!prepare && !!stats.data?.shots),
   });
   const data = detail.data;
   const names = new Map(data?.scenes.map(s => [s.id, s.title || (uiText("writing:sceneOrdinal", { ordinal: s.ordinal }))]));
@@ -41,6 +46,8 @@ export function ScriptProduction({ projectId, scriptId }: { projectId: string; s
   const kinds = new Set(["character", "location", "prop", ...counts.keys()]);
   const assets = data?.assets.filter(asset => asset.type === view);
   const shots = stats.data?.shots;
+  const first = data?.scenes.find(scene => scene.id === preferredScene && scene.shots)
+    ?? data?.scenes.find(scene => scene.shots > 0);
   const materials = stats.data && Object.values(stats.data.assets).reduce((total, n) => total + n, 0);
   const summary = (shots !== undefined && materials !== undefined)
     ? [uiText("common:shotCount", { count: shots }), uiText("common:assetCount", { count: materials })].join(" · ")
@@ -51,6 +58,16 @@ export function ScriptProduction({ projectId, scriptId }: { projectId: string; s
         onClick={() => setOpen(true)} className="studio-link inline-flex items-center gap-0.5 text-xs">
         {summary}<ChevronRight size={13} aria-hidden />
       </button>
+      {prepare && shots === 0 && (
+        <Button className="writing-next" size="sm" variant="outline" onClick={prepare}>
+          <Clapperboard size={14} />{t("production:prepareBoard")}
+        </Button>
+      )}
+      {prepare && !!shots && first && (
+        <Link className="writing-next" to={`/projects/${projectId}/storyboard?scene=${first.id}`}>
+          {t("production:openBoard")}<ArrowRight size={14} />
+        </Link>
+      )}
       {open && (
         <Modal open width={620} title={label} onClose={() => setOpen(false)}>
           {detail.isError ? (

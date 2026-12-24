@@ -4,6 +4,7 @@ import { SearchField } from "@/components/ui/search-field";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Trash2,
+  ArrowUpRight,
   Clapperboard,
   FolderOpen,
   Store,
@@ -23,6 +24,7 @@ import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui
 import { Button } from "@/components/ui/button";
 import { api, blobUrl, type Project } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { creativeLocationPath, rememberOpenedProject, useRecentCreativeLocation, useRecentProjectIds } from "@/lib/creative-navigation";
 import { useI18n } from "@/lib/i18n";
 import { AccountHeaderActions } from "@/components/AccountMenu";
 import { AppearanceControls } from "@/components/AppearanceControls";
@@ -35,9 +37,24 @@ import { ProjectTrashDialog } from "@/components/ProjectTrashDialog";
 import { useConfirm } from "@/components/ui/confirm";
 import { useDialogFocus } from "@/components/ui/useDialogFocus";
 import { ProjectDialog } from "@/components/ProjectDialog";
+import { pendingManuscript } from "@/lib/import-draft";
 import "./projects.css";
 
 const landscapes = ["harbor", "moonrise", "sunset", "mist", "indigo", "autumn"];
+
+function ResumeProject({ project }: { project: string }) {
+  const recent = useRecentCreativeLocation(project);
+  const { t } = useI18n();
+  if (!recent) return null;
+  const label = {
+    chapter: t("account:resumeReading"), script: t("account:resumeWriting"), scene: t("account:resumeBoard"),
+    shot: t("account:resumeShot"), asset: t("account:resumeAsset"), timeline: t("account:resumeCut"),
+  }[recent.kind];
+  return <Link className="project-continue" to={creativeLocationPath(project, recent)}
+    state={{ resumeCreative: true }} title={label + " · " + recent.title} aria-label={label + " · " + recent.title}>
+    {label}<ArrowUpRight size={14} />
+  </Link>;
+}
 
 function ProjectCover({ project, landscape }: { project: Project; landscape: string }) {
   const { t } = useI18n();
@@ -126,7 +143,17 @@ export default function Projects() {
 
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState("newest");
+  const home = !intent && !searchParams.has("launch");
+  const recentIds = useRecentProjectIds();
+  const sortKey = `home.sort.${me?.user.id}`;
+  const [preferred, setPreferred] = useState<string>(() => {
+    try {
+      const value = localStorage.getItem(sortKey);
+      if (value === "name" || value === "newest" || value === "recent") return value;
+    } catch { /* Use the default order. */ }
+    return "recent";
+  });
+  const [pickerSort, setPickerSort] = useState("newest");
 
   const newestFirst = useMemo(() => [...(projects ?? [])].sort(
     (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
@@ -136,9 +163,26 @@ export default function Projects() {
   const artwork = useMemo(() => new Map(newestFirst.map((p, i) => [
     p.id, landscapes[(newestFirst.length - i - 1) % landscapes.length],
   ])), [newestFirst]);
+  const { recent, recentFirst } = useMemo(() => {
+    const remaining = new Map(newestFirst.map(p => [p.id, p]));
+    const recent: Project[] = [];
+    for (const id of recentIds) {
+      const project = remaining.get(id);
+      if (project) recent.push(project);
+      remaining.delete(id);
+    }
+    return { recent, recentFirst: [...recent, ...remaining.values()] };
+  }, [newestFirst, recentIds]);
+  const hasRecent = home && recent.length > 0;
+  const sort = !home ? pickerSort : !hasRecent && preferred === "recent" ? "newest" : preferred;
+  function changeSort(value: string) {
+    if (!home) return setPickerSort(value);
+    setPreferred(value);
+    try { localStorage.setItem(sortKey, value); } catch { /* Keep this view's choice. */ }
+  }
   const ordered = useMemo(() => sort === "name"
     ? [...newestFirst].sort((a, b) => a.name.localeCompare(b.name, lang))
-    : newestFirst, [newestFirst, sort, lang]);
+    : sort === "recent" ? recentFirst : newestFirst, [newestFirst, recentFirst, sort, lang]);
   const term = search.trim().toLocaleLowerCase(formatLocale());
   const visible = term ? ordered.filter(p =>
     `${p.name} ${p.code} ${p.description ?? ""}`.toLocaleLowerCase(formatLocale()).includes(term),
@@ -275,10 +319,10 @@ export default function Projects() {
           </button>
         </nav>
         <p className="mt-10 px-3 text-[11px] text-faint">
-          {uiText("account:recentProjects")}
+          {hasRecent ? tr("account:recentlyUsed") : uiText("account:recentProjects")}
         </p>
         <div className="mt-3 space-y-1 overflow-y-auto">
-          {newestFirst.slice(0, 5)
+          {(hasRecent ? recent : newestFirst).slice(0, 5)
             .map((p) => (
               <Link
                 key={p.id}
@@ -345,9 +389,10 @@ export default function Projects() {
               <StudioSelect
                 aria-label={uiText("account:sortProjects")}
                 value={sort}
-                onValueChange={setSort}
+                onValueChange={changeSort}
                 className="home-project-sort"
               >
+                {hasRecent && <option value="recent">{tr("account:recentlyUsed")}</option>}
                 <option value="newest">{uiText("account:newestCreated")}</option>
                 <option value="name">{uiText("account:byName")}</option>
               </StudioSelect>
@@ -361,7 +406,19 @@ export default function Projects() {
             </div>
 
             {open && (
-              <ProjectDialog onClose={() => setOpen(false)} onSaved={p => { saved(); if (intent || connecting) navigate(projectUrl(p.id)); }} />
+              <ProjectDialog allowManuscript={!!me && home}
+                onClose={() => setOpen(false)} onSaved={(p, manuscript) => {
+                  if (home && me) {
+                    rememberOpenedProject(me.user.id, p.id);
+                    setSearch("");
+                  }
+                  saved();
+                  if (manuscript && me) {
+                    const receipt = crypto.randomUUID();
+                    qc.setQueryData(pendingManuscript(me.user.id, p.id, receipt), manuscript);
+                    navigate(`/projects/${p.id}/narrative`, { state: { manuscript: receipt } });
+                  } else if (intent || connecting) navigate(projectUrl(p.id));
+                }} />
             )}
             {trashOpen && (
               <ProjectTrashDialog
@@ -422,6 +479,7 @@ export default function Projects() {
                         {tr("account:projectCreatedOn", { date: new Date(p.created_at).toLocaleDateString(formatLocale()) })}
                       </time>
                       {p.description && <span title={p.description}>{p.description}</span>}
+                      {home && <ResumeProject project={p.id} />}
                     </p>
                   </article>
                 ))}

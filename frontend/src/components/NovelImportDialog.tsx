@@ -7,6 +7,7 @@ import {
   useState,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "react-router-dom";
 import { BookOpen, Upload } from "lucide-react";
 import { ApiError, api, apiUpload } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,7 @@ import {
   openLocalBook,
   type LocalBook,
 } from "@/lib/local-book";
-import { importDraft } from "@/lib/import-draft";
+import { importDraft, manuscriptLimit, manuscriptTypes, pendingManuscript } from "@/lib/import-draft";
 import { LocalBookReader, type ReadingPlace } from "./LocalBookReader";
 
 type Phase =
@@ -324,7 +325,7 @@ export default function NovelImportDialog({
 
   function pickFile(source: File, resumed?: Ticket) {
     if (transport.current) return;
-    if (!source.size || source.size > 260 * 1024 ** 2) {
+    if (!source.size || source.size > manuscriptLimit) {
       setProblem(uiText("writing:pleaseSelectAManuscriptThatIsLessThan260Mib"));
       setOpen(true);
       return;
@@ -336,6 +337,19 @@ export default function NovelImportDialog({
     setOpen(true);
     void send(source, item, showLocal(source));
   }
+  const receipt = useLocation().state?.manuscript;
+  useEffect(() => {
+    if (typeof receipt !== "string" || ticket) return;
+    // Only the mounted importer consumes the file, including under StrictMode.
+    const frame = requestAnimationFrame(() => {
+      const queryKey = pendingManuscript(userId, projectId, receipt);
+      const source = qc.getQueryData<File>(queryKey);
+      if (!source) return;
+      qc.removeQueries({ queryKey, exact: true });
+      pickFile(source);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [receipt, ticket, userId, projectId, qc]);
   useEffect(() => {
     if (!ticket || file || done || !open) return;
     let live = true;
@@ -457,7 +471,7 @@ export default function NovelImportDialog({
         hidden
         ref={input}
         type="file"
-        accept=".txt,.md,.markdown,.docx,.epub,.pdf"
+        accept={manuscriptTypes}
         onChange={(e) => {
           const source = e.target.files?.[0];
           e.target.value = "";

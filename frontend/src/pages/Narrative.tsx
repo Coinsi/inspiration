@@ -171,6 +171,9 @@ function NarrativeWorkspace() {
   });
   const requestedChapter = params.get("chapter");
   const focus = requestedChapter || bookmarkedChapter;
+  // A broken deep link should still show the table of contents. Do not send
+  // malformed UUIDs to the directory or bookmark its fallback first chapter.
+  const validFocus = !!focus && /^(?:[a-f\d]{32}|[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12})$/i.test(focus);
   type DirectoryPage = NovelDirectory & {
     total: number; matched: number; page: number; focus_id: string | null; previous_id: string | null; next_id: string | null;
   };
@@ -185,7 +188,7 @@ function NarrativeWorkspace() {
     placeholderData: (prior, query) => query?.queryKey[2] === novelId && query?.queryKey[3] === focus ? prior : undefined,
     queryFn: ({signal}) => {
       const p = new URLSearchParams({limit: String(CHAPTER_PAGE_SIZE)});
-      if (focus) p.set("focus", focus);
+      if (validFocus) p.set("focus", focus);
       if (requestedChapter) p.set("strict", "true");
       if (chapterPage !== null) p.set("page", String(chapterPage));
       if (search) p.set("q", search);
@@ -193,7 +196,7 @@ function NarrativeWorkspace() {
     },
     enabled: !!novelId,
   });
-  const chapterId = detail?.focus_id ?? null;
+  const chapterId = requestedChapter && !validFocus ? null : detail?.focus_id ?? null;
   const chapterQueryResult = useQuery({
     queryKey: ["chapter-content", projectId, chapterId],
     queryFn: () => api.get<Chapter>(`${base}/chapters/${chapterId}`),

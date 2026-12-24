@@ -25,6 +25,7 @@ export default function SceneAssembly({ project, cues: choice, title, includeMot
   // Keep the exact shot list the director reviewed until they go back.
   // A background refetch can change a selected take, timing or ordering.
   const [cues] = useState(choice);
+  const sceneIds = [...new Set(cues.map(({ shot }) => shot.scene_id))];
   const moves = useMemo(() => cues.map(({ shot }) =>
     shot.selected_media?.type === "image" ? fromBoard(shot.storyboard) : null), [cues]);
   const moveCount = moves.filter(Boolean).length;
@@ -104,7 +105,7 @@ export default function SceneAssembly({ project, cues: choice, title, includeMot
     setWriting(true);
     try {
       await Promise.all([
-        ["scene-shots", project, cues[0].shot.scene_id], ["timelines", project],
+        ["scene-shots", project], ["timelines", project], ["all-shots", project], ["scenes-all", project],
       ].map(queryKey => qc.invalidateQueries({ queryKey }, { throwOnError: true })));
       back();
     } catch {
@@ -123,6 +124,7 @@ export default function SceneAssembly({ project, cues: choice, title, includeMot
       key.current ||= crypto.randomUUID();
       const result = await api.post<{ id: string }>(root + "/timelines/storyboard", {
         request_key: key.current, scene_id: cues[0].shot.scene_id, name: target?.name ?? name.trim(),
+        ...(sceneIds.length > 1 ? { scene_ids: sceneIds } : {}),
         timeline_id: target?.id, revision: previous?.revision ?? 0, include_motion: keepMoves,
         include_dialogue: include, shots: include ? shots.map((s, i) => ({ ...s, caption_parts: dialogue[i].parts })) : shots,
       });
@@ -155,7 +157,8 @@ export default function SceneAssembly({ project, cues: choice, title, includeMot
             <span>{String(i + 1).padStart(2, "0")}</span>
             <div className="assembly-art">{media ? <MediaImage src={blobUrl(project, media.blob_hash, "thumbnail")} alt="" /> :
               <Clapperboard size={16} />}</div>
-            <div><strong>{shotName(shot, lang)}</strong>
+            <div title={shot.scene_title || undefined}>
+              <strong>{sceneIds.length > 1 && t("production:sceneOrdinal", { ordinal: sceneIds.indexOf(shot.scene_id) + 1 }) + " · "}{shotName(shot, lang)}</strong>
               <span>{!media ? t("cinema:packNoMedia") : media.type === "video" ?
                 t(duration_ms < planned_ms ? "cinema:packClipShort" : "cinema:packKindVideo") : t("cinema:packKindImage")}</span>
             </div>

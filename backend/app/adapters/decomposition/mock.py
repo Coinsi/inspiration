@@ -30,11 +30,26 @@ class MockDecomposer(DecompositionStrategy):
         return scenes
 
     def suggest_shots(self, scene_text: str) -> list[ShotSuggestion]:
-        sentences = [s.strip() for s in re.split(r"[。!?\.!?]+", scene_text) if s.strip()]
+        sentences = []
+        for piece in re.split(r"[。！？.!?]+", scene_text):
+            text = piece.strip()
+            # Keep closing quotes with their line. An opening quote after a
+            # full stop belongs to the next line, not the preceding action.
+            if sentences and text:
+                end = 0
+                while end < len(text) and text[end] in "”’」』":
+                    end += 1
+                if text[end:].startswith('"') and sentences[-1].count('"') % 2:
+                    end += 1
+                sentences[-1] += text[:end]
+                text = text[end:].lstrip()
+            if text:
+                sentences.append(text)
         if not sentences:
             sentences = [scene_text.strip() or "空镜头"]
         return [
-            ShotSuggestion(title=f"镜头 {i}", description=s[:60]) for i, s in enumerate(sentences, 1)
+            ShotSuggestion(title=f"镜头 {i}", description=s[:60])
+            for i, s in enumerate(sentences, 1)
         ]
 
     def extract_entities(self, text: str) -> list[EntityDraft]:

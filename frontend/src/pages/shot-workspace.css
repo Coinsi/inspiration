@@ -274,8 +274,35 @@
 .shot-heading-controls {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
   gap: 2px;
+}
+.shot-sequence-progress {
   margin-inline-start: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--muted));
+}
+.shot-next-scene {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 9px 5px;
+  margin-inline-start: 4px;
+  min-height: 32px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  background: hsl(var(--elevated));
+}
+.shot-next-scene:hover { background: hsl(var(--border)); }
+@media (max-width: 760px) {
+  .shot-heading-controls { flex: 1 1 100%; }
+  .shot-heading-controls > .studio-button:first-child { margin-inline-end: auto; }
+  .shot-heading-controls .studio-button { padding-inline: 8px; font-size: 12px; }
+  /* On phones the back button directly above the shot already closes it. */
+  .shot-heading-controls > .shot-dismiss { display: none; }
 }
 .shot-title-row {
   display: flex;

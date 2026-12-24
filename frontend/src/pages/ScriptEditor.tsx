@@ -640,7 +640,10 @@ function ScriptEditorWorkspace() {
                   ? uiText("writing:draftToBeSaved")
                   : uiText("writing:savedToProject")}</span>
               <span aria-hidden>·</span>
-              <ScriptProduction projectId={projectId!} scriptId={scriptId!} />
+              <ScriptProduction projectId={projectId!} scriptId={scriptId!}
+                preferredScene={applyScenes.data?.scenes?.find(scene => scene.shots_added > 0)?.id}
+                prepare={!dirty && !save.isPending && !serverChanged && !recovery && blocks.some(b => b.text.trim())
+                  ? () => setScenePreviewOpen(true) : undefined} />
             </div>
           </div>
         </div>
@@ -1084,7 +1087,7 @@ function ScriptEditorWorkspace() {
                   title: s.title,
                   state: s.breakdown_status ?? (s.error ? "failed" : "succeeded"),
                   shots: s.shots.length,
-                  shotTitles: s.shots.map((shot) => shot.title),
+                  shotPreview: s.shots,
                   error: s.error,
                   saveEffect: canReviewSceneSave && savePreview.isSuccess && !savePreview.isFetching
                     ? savePreview.data.rows?.[i] : undefined,
@@ -1095,9 +1098,14 @@ function ScriptEditorWorkspace() {
               !decomposition.query.isPending &&
               !decomposition.query.isError &&
               !dec?.scenes.length && (
-                <p className="py-4 text-sm text-muted-foreground">
-                  {uiText("writing:noSceneSuggestionsYet")}
-                </p>
+                <div className="space-y-3 py-5">
+                  <h3 className="font-medium">{script.title}</h3>
+                  <p className="text-sm leading-relaxed text-muted-foreground">
+                    {sceneTask ? uiText("writing:noSceneSuggestionsYet") : uiText("production:boardPreparation")}
+                  </p>
+                  {!sceneTask && <GenerationModelSelect {...textModel}
+                    label={uiText("writing:chooseModelForProductionTools")} />}
+                </div>
               )}
           </div>
           <div className="flex shrink-0 flex-wrap justify-end gap-2 border-t border-border p-3">

@@ -43,7 +43,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -64,6 +64,7 @@ import { useI18n, type Lang } from "@/lib/i18n";
 import { useAuth } from "@/lib/auth";
 import { useRememberCreativeLocation } from "@/lib/creative-navigation";
 import { plannedDuration, shotName, shotProgressLabel } from "@/lib/shotLabels";
+import { playableShot, sceneGroups, scriptScenes } from "@/lib/shot-sequence";
 import { usePersistentState } from "@/lib/usePersistentState";
 import { useElapsedSeconds } from "@/lib/useElapsedSeconds";
 import { cn } from "@/lib/utils";
@@ -147,7 +148,8 @@ function StoryboardContent() {
     `sb.search.${projectId}`,
     "",
   );
-  const [screening, setScreening] = useState<{ start?: string; selection?: boolean }>();
+  const navigate = useNavigate();
+  const [screening, setScreening] = useState<{ start?: string; selection?: boolean; script?: boolean }>();
   const [moving, setMoving] = useState<SequenceShot>();
   const [hoverShot, setHoverShot] = useState<string>();
   const reducedMotion = useReducedMotion();
@@ -380,6 +382,21 @@ function StoryboardContent() {
   const selectedShots = useMemo(() => selecting ? (shots ?? []).filter(s => selection.ids.includes(s.id)) : [],
     [selecting, selection, shots]);
   const sceneName = scene?.title || (scene ? (uiText("production:sceneOrdinal", { ordinal: scene.ordinal })) : "");
+  const sceneScope = useMemo(() => scene?.removed_from_script ? [] :
+    scriptScenes(allScenes ?? [], scene?.script_id), [allScenes, scene]);
+  const directory = useQuery({
+    queryKey: ["all-shots", projectId, "", ""],
+    queryFn: ({ signal }) => api.get<Shot[]>(`${base}/shots`, { signal }),
+    enabled: !!screening?.script,
+  });
+  const sequence = useMemo(() => {
+    if (!screening?.script || !directory.data) return [];
+    const scope = new Set(sceneScope.map(s => s.id));
+    const groups = sceneGroups(directory.data.filter(s => scope.has(s.scene_id) &&
+      s.script_id === scene?.script_id), sceneScope);
+    return groups.length === scope.size ? groups.flatMap(group => group.shots.map(playableShot)) : [];
+  }, [screening?.script, directory.data, sceneScope, scene]);
+  const firstMissing = shots?.find(shot => !shot.selected_generation_id);
   const selectBox = (s: Shot) => selecting && (
     <label className="storyboard-select-shot">
       <input type="checkbox" aria-label={`${uiText("production:selectShot")} ${shotName(s, lang)}`}
@@ -577,12 +594,17 @@ function StoryboardContent() {
               )}
               {scene?.removed_from_script && <p className="text-sm text-muted-foreground">{uiText("production:removedFromTheScriptItsShotsAreKeptHere")}</p>}
               {scene && shots && !shotsError && (
-                <p>
+                <p className="storyboard-next">
                   {uiText("production:shotReviewSummary", {
                     shots: uiText("common:shotCount", { count: shots.length }),
                     selected: shots.filter((s) => s.selected_generation_id).length,
                     approved: shots.filter((s) => ["approved", "in_cut"].includes(s.production_status)).length,
                   })}
+                  {canEdit && firstMissing && !selecting && (
+                    <Link to={shotLink(projectId!, firstMissing.id, "gen")} className="studio-link">
+                      {tr("production:produceNext", { ordinal: firstMissing.ordinal })}<ArrowUpRight size={14} />
+                    </Link>
+                  )}
                 </p>
               )}
             </div>
@@ -621,7 +643,13 @@ function StoryboardContent() {
                 onClick={() => setScreening({})}>
                 <Play size={14} fill="currentColor" />{tr("cinema:rehearse")}
               </Button>}
-              {canEdit && <Button size="sm" aria-label={tr("sb.addShot")} title={tr("sb.addShot")} className="storyboard-add-shot" disabled={createShot.isPending} onClick={() => createShot.mutate()}>
+              {sceneScope.length > 1 && !selecting && (
+                <Button size="sm" variant={firstMissing ? "outline" : "default"} disabled={patchShot.isPending || reorder.isPending}
+                  onClick={() => setScreening({ script: true })}>
+                  <Film size={15} />{tr("production:screenScenes", { n: sceneScope.length })}
+                </Button>
+              )}
+              {canEdit && <Button size="sm" variant={shots?.length ? "ghost" : "default"} aria-label={tr("sb.addShot")} title={tr("sb.addShot")} className="storyboard-add-shot" disabled={createShot.isPending} onClick={() => createShot.mutate()}>
                   {createShot.isPending ? <Loader2 size={16} className="animate-spin" /> : <Plus size={16} />}
                   <span className="storyboard-add-label">{tr("sb.addShot")}</span>
                   <span className="storyboard-add-short">{tr("common.new")}</span>
@@ -978,7 +1006,20 @@ function StoryboardContent() {
             toast.push(uiText("cinema:motionEdited"), "success");
           }} />
       </Suspense>}
-      {screening && shots && <SceneScreening projectId={projectId!} title={sceneName}
+      {screening?.script && (sequence.length && !directory.isError ?
+        <SceneScreening projectId={projectId!} title={scene?.script_title || sceneName} shots={sequence}
+          onClose={() => setScreening(undefined)}
+          onReview={id => { setScreening(undefined); navigate(shotLink(projectId!, id, canEdit ? "gen" : "overview")); }} />
+        : <Modal open title={tr("production:screenScenes", { n: sceneScope.length })}
+            onClose={() => setScreening(undefined)} width={460}>
+            {directory.isFetching ? <p role="status">{tr("cinema:loading")}</p> : (
+              <div className="space-y-3">
+                <p role="alert">{directory.error?.message || tr("production:sequenceChanged")}</p>
+                <Button onClick={() => { void retryScenes(); void directory.refetch(); }}>{tr("common:retry")}</Button>
+              </div>
+            )}
+          </Modal>)}
+      {screening && !screening.script && shots && <SceneScreening projectId={projectId!} title={sceneName}
         shots={screening.selection ? selectedShots : shots} start={screening.start}
         onClose={() => setScreening(undefined)}
         onReview={id => { setScreening(undefined); setPreviewId(id); }} />}

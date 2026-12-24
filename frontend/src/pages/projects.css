@@ -121,6 +121,28 @@
 .project-card-info time { flex-shrink: 0; }
 .project-card-info span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .project-card-info span::before { content: "·"; margin-right: 7px; }
+.project-card-info:has(.project-continue) { align-items: center; min-width: 0; }
+.project-continue {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  flex-shrink: 0;
+  margin: -5px -5px -5px auto;
+  min-height: 32px;
+  padding-inline: 7px;
+  border-radius: 7px;
+  font-weight: 550;
+  color: hsl(var(--fg));
+}
+.project-continue:is(:hover, :focus-visible) { background: hsl(var(--elevated)); }
+@media (pointer: coarse) { .project-continue { min-height: 40px; } }
+@media (prefers-reduced-motion: no-preference) {
+  .project-continue svg { transition: transform .18s ease; }
+  .project-continue:hover svg { transform: translate(1px, -1px); }
+}
 
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .project-cover-image { transition: transform .35s cubic-bezier(.22, .78, .2, 1); }
