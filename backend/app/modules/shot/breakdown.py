@@ -58,7 +58,8 @@ def scene_context(db, scene, text, strategy):
             Asset.project_id == scene.project_id, Asset.deleted_at.is_(None),
         )).all())
         descriptions = "\n".join(
-            f"scene_element_id={e.id} | {e.name}（{e.kind}） {asset_names.get(e.asset_id, '')} {e.direction or e.prompt}"
+            f"scene_element_id={e.id} | {e.name}（{e.kind}） "
+            f"{asset_names.get(e.asset_id, '')} {e.direction or e.prompt}"
             for e in elements
         )
         text += f"\n本场已记录的素材（只引用本镜实际入画的项）\n{descriptions}"
@@ -101,7 +102,8 @@ def save_draft(db, shot, suggestion, names):
 
 def apply_draft(db, scene, shot, suggestion, names, bindings):
     fields = suggestion.model_dump(
-        exclude={"title", "description", "subjects", "source_quotes", "continuity_quotes"}, exclude_none=True
+        exclude={"title", "description", "subjects", "source_quotes", "continuity_quotes"},
+        exclude_none=True
     )
     board = {
         **{k: v for k, v in fields.items() if v != ""},
@@ -194,6 +196,15 @@ def bind_subjects(db, scene, shot, board, subjects, names, bindings):
         if scene.script_position is not None:
             quote = "".join(subject.evidence.split())
             grounded = quote and any(quote in line for line in stage)
+            # Screenplay headings and speaker labels can predate asset creation.
+            # An unbound automatic placeholder must not mask a later, unique,
+            # grounded match. Never undo a manual unlink or alter the scene.
+            if (
+                element and not element.asset_id and not element.manual_binding
+                and asset and grounded and not subject.scene_element_id
+                and not element.reference_hash and not element.direction
+            ):
+                element = None
             # A missing quote does not invalidate a confirmed member of this scene.
             if element:
                 asset = names.by_id.get(element.asset_id)
@@ -232,7 +243,8 @@ def bind_subjects(db, scene, shot, board, subjects, names, bindings):
             bindings.remember(ref.usage, ref.asset_id)
     if pending or previous_subjects:
         board["unresolved_subjects"] = [
-            item for item in previous_subjects if (item.get("type"), item.get("name")) not in processed
+            item for item in previous_subjects
+            if (item.get("type"), item.get("name")) not in processed
         ] + pending
     shot.storyboard = board
 

@@ -163,6 +163,7 @@ def tool_context(run, grants=None, *, task=None):
         input_context={
             "conversation_id": str(run.conversation_id) if run.conversation_id else None,
             "project_files": files,
+            "studio": (getattr(task, "state", None) or {}).get("outline", {}).get("studio", {}),
             file_pins.READS: (getattr(task, "state", None) or {}).get(file_pins.READS, {}),
             "narrowed_scope": bool(root_scope and effective != root_scope),
             "use_memory": bool(run.conversation_id and run.context.get("use_memory")),
@@ -488,6 +489,7 @@ def proposal_estimate(
         or (parent and parent.run_id != run.id)
     ):
         raise NotFound(msg("harness.productionPlanDoesNotBelongToTheCurrentUser"))
+    outline = (getattr(parent, "state", None) or {}).get("outline") or {}
     try:
         requests = []
         for task in steps:
@@ -496,10 +498,19 @@ def proposal_estimate(
             requests.append((context, args))
         quotes = (
             [compiled_quotes[t.key] for t in steps] if compiled_quotes
-            else estimate_batch(db, ctx, requests, pin=collect is not None)
+            else estimate_batch(
+                db, ctx, requests, pin=collect is not None,
+                outline=outline or None,
+            )
         )
         reserved = _reserved(db, run)
-    except (AppError, ValidationError):
+    except (AppError, ValidationError) as exc:
+        # Only return our own actionable checks, never raw provider responses.
+        if getattr(getattr(exc, "message", None), "key", None) in {
+            "harness.storyChanged", "harness.storyPrompt", "harness.frameMismatch",
+            "harness.unboundCast",
+        }:
+            raise
         # A missing model or stale reference must not imply a zero-cost plan.
         # Keep the proposal editable, without exposing provider error details.
         return {"status": "unavailable", "count": len(steps)}
@@ -507,8 +518,10 @@ def proposal_estimate(
         collect.update((step.key, quote) for step, quote in zip(steps, quotes, strict=True))
     costs = [Decimal(str(q["estimated_points"])) for q in quotes]
     total = sum(costs, Decimal(0))
+    window = outline.get("window")
     return {
         "status": "estimated",
+        **({"window": window} if window else {}),
         "count": len(steps),
         "points": format(total, "f"),
         "existing_points": format(reserved, "f"),
@@ -517,6 +530,7 @@ def proposal_estimate(
             {
                 "key": task.key, "points": format(amount, "f"),
                 **({"media_inputs": quote["media_inputs"]} if "media_inputs" in quote else {}),
+                **({"continuity": quote["continuity"]} if quote.get("continuity") else {}),
                 **({
                     field: compiled_quotes[task.key][field] for field in KINDS.values()
                     if field in compiled_quotes[task.key]

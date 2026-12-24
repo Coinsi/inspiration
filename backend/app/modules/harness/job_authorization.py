@@ -138,6 +138,7 @@ def _run(db, ctx, job, snapshot, origin, tool, *, receiving):
             or entry.get("reserved", {}).get("output_storage_bytes") != limits.get("output_bytes")
         ):
             raise Forbidden(msg('harness.resourceReservationForTheProductionTaskHasExpired'))
+    return task
 
 
 def _engineering_sources(db, ctx, snapshot):
@@ -215,7 +216,7 @@ def validate_job(db, job, snapshot=None, *, phase="submit"):
         if not (job.routing_state or {}).get("harness_receipt_recovery"):
             raise Forbidden(msg('harness.oldTasksAreRestoredWithAClearAuthorizationTo'))
         validate_resume_guard(db, job)
-    _run(db, ctx, job, snapshot, origin, tool, receiving=receiving)
+    task = _run(db, ctx, job, snapshot, origin, tool, receiving=receiving)
     if tool == "media.export_timeline":
         return ctx  # validate_render authenticated all tracks against the render reservation.
     if tool == "media.process":
@@ -252,11 +253,16 @@ def validate_job(db, job, snapshot=None, *, phase="submit"):
         sources, refs = snapshot.get("reference_sources", []), snapshot.get("references", [])
         if len(sources) != len(refs):
             raise Forbidden(msg('harness.generateReferentialMaterialMissingVerifiableFixedSources'))
-        _generation_sources(db, ctx, snapshot, sources, refs)
+        spec = task.specification
+        checked_story = (
+            (spec.get("target_binding") or {}).get("story")
+            or (spec.get("contract", {}).get("preflight") or {}).get("story")
+        )
+        _generation_sources(db, ctx, snapshot, sources, refs, checked_story=checked_story)
     return ctx
 
 
-def _generation_sources(db, ctx, snapshot, sources, refs):
+def _generation_sources(db, ctx, snapshot, sources, refs, *, checked_story=None):
     """Validate the full reference set once per side-effect boundary."""
     from sqlalchemy import select
 
@@ -273,6 +279,11 @@ def _generation_sources(db, ctx, snapshot, sources, refs):
             raise Conflict(msg("harness.thePurposeOfTheReferenceMaterialsDoesNotMatch"))
         if not ref.get("blob_hash"):
             raise Forbidden(msg("harness.theProductionTaskLacksADetailedMediaSummary"))
+        # Only the server's shot compiler may supply an asset reference. The
+        # binding above covers the exact source and bytes, including pinned
+        # versions which may differ from the current project cover.
+        if checked_story and source.get("shot_asset_id") and role == "reference":
+            continue
         if canvas and source.get("asset_id") and role == "reference":
             assets.setdefault(uuid.UUID(source["asset_id"]), set()).add(ref["blob_hash"])
         else:

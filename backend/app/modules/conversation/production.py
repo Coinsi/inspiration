@@ -995,7 +995,13 @@ def _progress_job(task, task_jobs, published):
 
 
 def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
-    from app.modules.harness import authoring, cloud_tools, search_contract, web_tools
+    from app.modules.harness import (
+        authoring,
+        cloud_tools,
+        search_contract,
+        stage_control,
+        web_tools,
+    )
     from app.modules.harness import guidance as inbox
     from app.modules.harness.checkpoint import validation_progress
 
@@ -1256,6 +1262,7 @@ def _apply_projection(message, run, rows, task_jobs, jobs, outputs, blocks):
                 t.state.get("turn_intent") == "draft" for t in rows if not t.parent_id
             ),
             "outline": _outline(rows),
+            "workflow": stage_control.progress(run, rows),
             "pause_code": run.error.get("code") if run.status == "paused" else None,
             "engine": run.engine,
             "event_sequence": run.event_sequence,

@@ -166,6 +166,9 @@ def out(db, run, detail=True):
     value["resources"] = resources.summary(run)
     if detail:
         rows = tasks(db, run)
+        from app.modules.harness.stage_control import progress
+
+        value["workflow"] = progress(run, rows)
         value["execution"] = resources.execution_summary(run, rows)
         blocked = retryable_generation_ids(db, run, rows)
         if run.status == "needs_plan_approval":
@@ -447,11 +450,13 @@ def response(db, ctx, run, view):
 def control(db, ctx, run_id, data, *, view="full"):
     db.flush()
     run = get_run(db, ctx, run_id, True)
+    from app.modules.harness import stage_control
+
     revision, before = run.revision, run.status
     control_locked(db, ctx, run, data)
     if run.revision != revision and (
         before in TERMINAL or run.status in TERMINAL
-        or data.action in {"update_limits", "pause", "resume"}
+        or data.action in {"update_limits", "pause", "resume"} | stage_control.ACTIONS
         or (data.action == "reject_tool" and run.status == "needs_attention")
     ):
         publish_transition(db, run)
@@ -519,9 +524,19 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
     row_ids = {t.id for t in rows}
     if not set(data.task_ids) <= row_ids:
         raise NotFound(msg('harness.theSelectedStepDoesNotBelongToThisTask'))
-    if data.action == "pause":
+    from app.modules.harness import stage_control
+
+    if data.action in stage_control.ACTIONS:
+        stage_control.manage(run, rows, data)
+    elif (
+        data.action == "steer" and origin == "local_guidance"
+        and stage_control.revise_local(run, rows, data)
+    ):
+        run.revision += 1
+    elif data.action == "pause":
         if run.status in TERMINAL or run.status == "paused":
             raise Conflict(msg('harness.theTaskThatHasAlreadyEndedCannotBePaused'))
+        stage_control.unschedule(run)
         run.context = {**run.context, "resume_status": run.status}
         run.status = "paused"
     elif data.action == "resume":
@@ -682,7 +697,9 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 if pending.state["outline"].get("edit"):
                     assembly.check_stages(ctx, run, pending)
                 outline.check_quote(db, ctx, pending.state, plan)
-            if media_plan.signature(plan) != pending.state["pending_media_plan"]:
+            if media_plan.signature(plan, pending.state.get("outline")) != (
+                pending.state["pending_media_plan"]
+            ):
                 raise Conflict(msg("harness.invalidProposal"))
         if (run.conversation_id and pending and pending.state.get("pending_quote_pins")
                 and not any(pending.state.get(key) for key in compiled_plans.PENDING.values())):
@@ -758,6 +775,22 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
             accepted = _accept_plans(
                 db, run, [(plan, pending)], current=rows, ctx=ctx, compiled_quotes=quotes
             )
+        if pending and pending.state.get("outline"):
+            from app.modules.harness import director
+
+            known = {str(row.id) for row in rows if row.status == "succeeded"}
+            for child in accepted:
+                inputs = director.dependencies(child)
+                if not set(inputs) <= known:
+                    raise Conflict(msg("harness.designReceipt"))
+                if inputs:
+                    child.dependencies = list(dict.fromkeys([*child.dependencies, *inputs]))
+            if pending.state.get("pending_target"):
+                pending.state = {
+                    **pending.state,
+                    "outline": {**pending.state["outline"], "joining_images": True},
+                    "loaded_tools": [],
+                }
         from app.modules.harness.plan_contracts import authorize_generation
 
         authorize_generation(run, pending, accepted, grant)
@@ -1261,25 +1294,7 @@ def control_locked(db, ctx, run, data, *, server_revision=False, previous_key=No
                 None,
             )
             parent.error = {}
-        run.context = {
-            **run.context,
-            "facts": [
-                *run.context.get("facts", []),
-                {
-                    "id": str(data.request_key),
-                    "kind": "user_decision",
-                    "source_id": str(data.request_key),
-                    "sequence": run.event_sequence + 1,
-                    "text": data.message,
-                    "scope": "project" if not data.task_ids else "selected_tasks",
-                    "evidence": {
-                        "task_ids": [str(v) for v in affected],
-                        "propagation_task_ids": [str(v) for v in aggregators],
-                    },
-                    "required": True,
-                },
-            ],
-        }
+        stage_control.remember(run, data, affected, aggregators)
         run.status, run.plan, run.result = "queued", {}, {}
     if data.action != "steer":
         run.revision += 1
@@ -1366,6 +1381,10 @@ def _graph_rows(db, run, *, maintenance=False, control=None, wait_hints=None, le
     active = [
         t.id for t in rows
         if t.status in states or (pending and t.role == "impact")
+        or (not t.parent_id and (
+            action in {"pause_after_stage", "clear_stage_pause", "revise_stage"}
+            or run.context.get("stage_pause")
+        ))
         or (compact and t.status == "running" and (
             not t.lease_expires_at or t.lease_expires_at <= check_at
         ))
@@ -1388,15 +1407,18 @@ def _graph_rows(db, run, *, maintenance=False, control=None, wait_hints=None, le
     return rows
 
 
-def _load_results(db, run, rows):
+def _load_results(db, run, rows, *, include_specs=False):
     from sqlalchemy import inspect
 
-    pending = [t.id for t in rows if "result" in inspect(t).unloaded]
+    fields = [ProductionTask.result]
+    if include_specs:
+        fields.append(ProductionTask.specification)
+    pending = [t.id for t in rows if any(f.key in inspect(t).unloaded for f in fields)]
     if pending:
         db.scalars(
             select(ProductionTask)
             .where(ProductionTask.run_id == run.id, ProductionTask.id.in_(pending))
-            .options(load_only(ProductionTask.result))
+            .options(load_only(*fields))
         ).all()
 
 
@@ -1434,7 +1456,11 @@ def _reconcile(db, run, rows):
     if aggregations:
         from app.modules.harness.checkpoint import compact_result
 
-        _load_results(db, run, (c for _, children in aggregations for c in children))
+        _load_results(
+            db, run, (c for _, children in aggregations for c in children),
+            include_specs=any(t.state.get("outline", {}).get("joining_images")
+                              for t, _ in aggregations),
+        )
         for task, children in aggregations:
             task.state = {
                 **task.state,
@@ -1442,7 +1468,18 @@ def _reconcile(db, run, rows):
                     {"id": str(c.id), "result": compact_result(c.result)} for c in children
                 ],
             }
-            if (task.state.get("outline") or task.state).get("batch_target"):
+            if task.state.get("outline", {}).get("joining_images"):
+                from app.modules.harness import director
+
+                try:
+                    task.state = director.join_images(task.state, children)
+                except Conflict as exc:
+                    task.status = "failed"
+                    task.error = {
+                        "code": "DESIGN_UNAVAILABLE", **error_fields(exc.message),
+                        "retryable": False,
+                    }
+            elif (task.state.get("outline") or task.state).get("batch_target"):
                 from app.modules.harness import batch_delivery
 
                 task.state = batch_delivery.join(task.state, children)
@@ -1460,6 +1497,10 @@ def _reconcile(db, run, rows):
                         "code": "ASSEMBLY_UNAVAILABLE", **error_fields(exc.message),
                         "retryable": False,
                     }
+    if run.context.get("stage_pause"):
+        from app.modules.harness.stage_control import at_boundary
+
+        at_boundary(db, run, rows)
     if run.status in {"paused", "canceled", "needs_plan_approval"}:
         return
     if run.context.get("guidance_pending"):

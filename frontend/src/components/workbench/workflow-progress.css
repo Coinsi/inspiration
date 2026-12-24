@@ -1,0 +1,113 @@
+.workflow-progress {
+  container-type: inline-size;
+  max-width: 680px;
+  min-width: 0;
+  margin: 10px 0 14px;
+  color: hsl(var(--muted));
+  font-size: 13px;
+  line-height: 1.55;
+}
+.workflow-main, .workflow-title, .workflow-actions, .workflow-pause,
+.workflow-revision > div, .workflow-scheduled {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.workflow-main, .workflow-title, .workflow-revision > div { flex-wrap: wrap; }
+.workflow-main { gap: 3px 10px; }
+.workflow-main .workflow-title, .workflow-progress button.workflow-scheduled {
+  justify-content: flex-start;
+  padding: 0;
+  gap: 7px;
+  border: 0;
+  background: transparent;
+  font-size: inherit;
+  color: inherit;
+  white-space: normal;
+  text-align: start;
+  min-height: 32px;
+}
+.workflow-progress button.workflow-title:hover:not(:disabled),
+.workflow-progress button.workflow-scheduled:hover:not(:disabled) {
+  background: transparent;
+  color: hsl(var(--fg));
+}
+.workflow-title strong { font-weight: 550; color: hsl(var(--fg)); }
+.workflow-title svg { flex: none; }
+.workflow-fraction, .workflow-menu-number { font-variant-numeric: tabular-nums; font-size: 12px; }
+.workflow-fraction { margin-inline-start: auto; white-space: nowrap; }
+.workflow-menu-title, .workflow-menu-number { color: hsl(var(--muted)); }
+.workflow-menu-title { font-size: 12px; margin: 6px 10px; }
+.workflow-menu-number { min-width: 1.3em; text-align: center; }
+.workflow-actions, .workflow-pause { gap: 2px; }
+.workflow-progress .workflow-actions button {
+  padding-inline: 8px;
+  min-width: 32px;
+  min-height: 32px;
+  height: auto;
+  color: hsl(var(--fg));
+  border-color: transparent;
+  background: transparent;
+  font-size: 13px;
+}
+.workflow-pause {
+  gap: 0;
+  border-radius: 9px;
+  border: 1px solid hsl(var(--border));
+}
+.workflow-progress .workflow-pause button + button { padding-inline: 5px; position: relative; }
+.workflow-pause button + button::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -1px;
+  height: 14px;
+  width: 1px;
+  background: hsl(var(--border));
+}
+.workflow-track { display: flex; gap: 4px; margin: 9px 0; }
+.workflow-track > span {
+  position: relative;
+  flex: 1;
+  min-width: 2px;
+  height: 3px;
+  background: hsl(var(--border) / .72);
+  border-radius: 3px;
+}
+.workflow-track > span[data-step="done"] { background: hsl(var(--accent)); }
+.workflow-track > span[data-step="active"] { background: hsl(var(--accent) / .5); }
+.workflow-track > span[data-stop]::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 0;
+  top: -2px;
+  width: 7px;
+  height: 7px;
+  border-radius: 100%;
+  background: hsl(var(--accent));
+}
+.workflow-progress button.workflow-scheduled { min-height: 26px; font-size: 12px; }
+.workflow-progress p { margin: 4px 0; font-size: 12px; }
+.workflow-revision { margin-block: 12px; }
+.workflow-revision textarea { font-size: 14px; min-height: 72px; max-height: 230px; resize: vertical; }
+.workflow-revision > div { justify-content: flex-end; padding-top: 8px; }
+.workflow-revision > div > span { font-size: 12px; flex: 1 1 200px; }
+.workflow-revision button[type="submit"] {
+  color: hsl(var(--bg));
+  background: hsl(var(--fg));
+  border-color: transparent;
+}
+.workflow-revision button[type="submit"]:hover:not(:disabled) { background: hsl(var(--fg) / .86); }
+.plan-shot { padding-block: 8px; }
+.plan-shot + .plan-shot { border-block-start: 1px solid hsl(var(--border) / .65); }
+.plan-continuity { display: grid; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.plan-shot-sources { display: flex; flex-wrap: wrap; gap: 7px 16px; }
+.plan-shot-source { display: flex; align-items: center; min-width: 0; gap: 8px; }
+.plan-shot-source > span { overflow-wrap: anywhere; }
+.plan-continuity .plan-input-image { height: 48px; width: 68px; }
+.plan-shot .plan-shot-prompt { white-space: pre-line; }
+@container (max-width: 480px) {
+  .workflow-main .workflow-title { flex: 1 1 min(75%, 200px); gap: 4px 6px; }
+  .workflow-actions { flex: 1 0 100%; justify-content: flex-end; margin-top: 3px; }
+  .workflow-progress .workflow-actions button { min-width: 36px; min-height: 36px; }
+  .workflow-revision > div > span { flex-basis: 100%; }
+}

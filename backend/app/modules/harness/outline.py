@@ -9,7 +9,7 @@ import uuid
 
 from app.core.errors import Conflict
 from app.core.localization import msg
-from app.modules.harness import assembly, schemas
+from app.modules.harness import assembly, director, schemas
 from app.modules.tools import capabilities
 
 MEDIA = "media.plan"
@@ -22,13 +22,7 @@ READS = frozenset({
     "memory.search", "production.read_history", "production.read_result",
     "project.search_text", "project.read_context",
 })
-SOURCES = {
-    ("story.create_novel", "story.append_chapter"): ("novel", "novel_id"),
-    ("story.create_novel", "story.create_script"): ("chapter", "source_chapter_id"),
-    ("story.append_chapter", "story.create_script"): ("chapter", "source_chapter_id"),
-    ("story.create_script", "story.append_shots"): ("scene", "scene_id"),
-    ("story.append_shots", MEDIA): ("shot", None),
-}
+
 
 
 def current(outline):
@@ -38,9 +32,12 @@ def current(outline):
 
 def names(outline):
     target = current(outline)
-    if target == MEDIA:
-        return ["media.models", MEDIA]
-    if outline.get("sources"):
+    if target in {MEDIA, director.IMAGES}:
+        return ["media.models", target]
+    if outline.get("sources") or (
+        target == director.ASSET and (outline.get("studio", {}).get("script_notes")
+                                      or outline.get("studio", {}).get("chapter_notes"))
+    ):
         return ["project.read", target]
     return [target] if target else []
 
@@ -60,9 +57,12 @@ def _invalid():
 
 def begin(
     ctx, context, run, task, state, tools, edit=None, *, db=None, storyboard=None, clips=None,
+    all_scenes=False, manuscript=None,
 ):
     from app.modules.harness.plan_contracts import CONTRACT_VERSION, snapshot
 
+    if manuscript and (manuscript != "selected" or clips or storyboard or db is None):
+        raise _invalid()
     if clips:
         if (
             clips != "recent" or storyboard or db is None
@@ -83,10 +83,19 @@ def begin(
         or state.get("outline") or state.get("replaces") or state.get("review_decision")
         or state.get("children") or state.get("approved_media_plans")
         or any(
-            s.get("receipt", {}).get("tool") != "capabilities.discover"
+            s.get("receipt", {}).get("tool") not in READS
             for s in state.get("steps", [])
         )
-        or set(before) - DRAFTS
+        or set(before) - DRAFTS - {director.IMAGES}
+        or (director.IMAGES in before and (
+            not suffix or not director.valid(before, storyboard)
+        ))
+        or (all_scenes and (
+            tools.count(director.BOARD) != 1
+            or (director.SCRIPT not in tools and not manuscript)
+            or (director.SCRIPT in tools
+                and tools.index(director.SCRIPT) > tools.index(director.BOARD))
+        ))
         or (not clips and suffix not in (
             [], [MEDIA], [MEDIA, assembly.CREATE], [MEDIA, assembly.CREATE, assembly.EXPORT],
         ))
@@ -121,8 +130,10 @@ def begin(
         requested.add("production.read_history")
     if MEDIA in requested:
         requested.add("media.models")
-    if storyboard or any(
-        SOURCES.get(pair, (None, None))[1] for pair in zip(tools, tools[1:], strict=False)
+    if (
+        storyboard or manuscript
+        or set(before) & {director.BOARD, director.CHAPTER, director.SCRIPT}
+        or (director.BOOK in before and director.ASSET in before)
     ):
         requested.add("project.read")
     offered = {
@@ -141,10 +152,18 @@ def begin(
     for name in sorted(requested):
         contracts.setdefault(name, snapshot(capabilities.get_capability(name)))
     outline = {"tools": tools, "index": 0}
+    if all_scenes:
+        outline["studio"] = {"all_scenes": True}
+    if manuscript:
+        from app.modules.harness import manuscript as selected_source
+        from app.modules.harness import plan_contracts
+
+        plan_contracts.assert_frozen_tool("project.read", frozen, ctx=ctx, context=context)
+        outline = selected_source.bind(db, ctx, context, outline)
     if storyboard:
         from app.modules.harness import plan_contracts, storyboard_source
 
-        if not db or before or not suffix:
+        if not db or before not in ([], [director.IMAGES]) or not suffix:
             raise _invalid()
         plan_contracts.assert_frozen_tool("project.read", frozen, ctx=ctx, context=context)
         storyboard_source.bind(db, ctx, context, run, outline, storyboard)
@@ -164,6 +183,7 @@ def begin(
         state.update(assembly.propose_cut(state, items, tools, 0, outline["edit"]), contract=frozen)
     else:
         state.update(outline=outline, contract=frozen, loaded_tools=names(outline))
+        schedule_read(state, outline)
 
 
 def _files(db, ctx, kind, ids, *, lock=False):
@@ -193,52 +213,30 @@ def confirm(db, ctx, state, review):
     saved = state["review_decision"]["applied"]
     if saved.get("status") != "saved" or not saved.get("resources"):
         raise Conflict(msg("harness.invalidOutline"))
-    outline = {"tools": previous["tools"], "index": previous["index"] + 1}
-    if "edit" in previous:
-        outline["edit"] = previous["edit"]
+    outline = director.confirmed(
+        db, ctx, previous, review, saved["resources"], repeat_asset=state.get("repeat_asset", False)
+    )
     if current(outline) == assembly.EXPORT:
         outline["export"] = assembly.after_approval(previous, saved, review)
-    source = SOURCES.get((review["tool"], current(outline)))
-    if source:
-        kind, argument = source
-        ids = [r["id"] for r in saved["resources"] if r["kind"] == kind]
-        if not ids:
-            raise Conflict(msg("harness.invalidOutline"))
-        db.flush()
-        saved_files = [r for r in saved["resources"] if r["kind"] == kind]
-        if kind == "shot" and all(r.get("expected_updated_at") for r in saved_files):
-            files = [
-                {k: row[k] for k in ("kind", "id", "expected_updated_at")} for row in saved_files
-            ]
-        else:
-            files = _files(db, ctx, kind, ids)
-        if argument:
-            outline.update(sources=files, argument=argument)
-        else:
-            # Keep the approved wording separate from the immutable file pins.
-            # Check the latter again before quoting and before accepting the price.
-            outline["shots"] = files
-            requested = review["arguments"]["shots"]
-            if len(files) != len(requested):
-                raise Conflict(msg("harness.invalidOutline"))
-            if any(row.get("duration_sec") for row in requested):
-                outline["shot_seconds"] = [row.get("duration_sec") for row in requested]
-            outline["descriptions"] = [
-                {k: str(row.get(k) or "")[:100] for k in ("title", "description")}
-                for row in requested
-            ]
     next_state = {**state, "outline": outline, "loaded_tools": names(outline)}
+    next_state.pop("repeat_asset", None)
     if export := outline.get("export"):
         next_state["pending_action"] = {
             "kind": "tool", "tool": assembly.EXPORT, "arguments": export["arguments"],
         }
-    if len(outline.get("sources", [])) == 1:
-        # No model inference should be needed to copy a single server-issued
-        # UUID. This still claims a normal, independently checked read attempt.
-        next_state["pending_action"] = {
-            "kind": "tool", "tool": "project.read", "arguments": dict(outline["sources"][0]),
-        }
+    schedule_read(next_state, outline)
     return next_state
+
+
+def schedule_read(next_state, outline):
+    if len(outline.get("sources", [])) == 1 and not outline.get("read_ids"):
+        # Keep each automatic read independently checked and resumable.
+        source = dict(outline["sources"][0])
+        if source["kind"] in {"chapter", "scene"}:
+            source.update(limit=10_000, offset=outline.get("read_offset", 0))
+        next_state["pending_action"] = {
+            "kind": "tool", "tool": "project.read", "arguments": source,
+        }
 
 
 def check_quote(db, ctx, state, plan=None):
@@ -246,6 +244,10 @@ def check_quote(db, ctx, state, plan=None):
     if outline.get("edit") or outline.get("storyboard"):
         assembly.check_batch(plan, outline)
     if shots := state.get("outline", {}).get("shots"):
+        if plan and len(plan.tasks) != len(shots):
+            from app.core.errors import CapabilityUnsupported
+
+            raise CapabilityUnsupported(msg("harness.shotBatchCount"))
         actual = _files(db, ctx, "shot", [f["id"] for f in shots], lock=True)
         if actual != shots:
             raise Conflict(msg("projectTools.changed"))
@@ -269,7 +271,10 @@ def visible(state):
         result.update(
             sources=sources, argument=outline["argument"], read_ids=outline.get("read_ids", []),
         )
-    if target == MEDIA and outline.get("descriptions"):
+    if outline.get("passages"):
+        result["passages"] = outline["passages"]
+    director.describe(outline, result)
+    if target in {MEDIA, director.IMAGES} and outline.get("descriptions"):
         result["approved_shots"] = outline["descriptions"]
         if timings := outline.get("shot_seconds"):
             result["approved_shots"] = [
@@ -279,19 +284,47 @@ def visible(state):
     return result
 
 
+def model_view(state):
+    """Keep the complete review visible to the server, send only the current page."""
+    from app.modules.harness import draft_parts
+
+    result = visible(state)
+    draft_parts.present(state, result)
+    return result
+
+
 def track_read(state, data):
     outline = state.get("outline")
     if not outline or not outline.get("sources"):
         return
     item = data["item"]
-    if item.get("offset", 0) != 0:
+    offset = item.get("offset", 0)
+    if offset != outline.get("read_offset", 0) or item["id"] in outline.get("read_ids", []):
         return
     for source in outline["sources"]:
-        if source["kind"] == data["kind"] and source["id"] == item["id"]:
-            ids = outline.setdefault("read_ids", [])
-            if item["id"] not in ids:
-                ids.append(item["id"])
-            return
+        if source["kind"] != data["kind"] or source["id"] != item["id"]:
+            continue
+        if (
+            len(outline["sources"]) == 1 and data["kind"] in {"chapter", "scene"}
+            and (offset or item.get("next_offset"))
+        ):
+            # Index page boundaries separately. If a long read no longer fits
+            # the prompt, the model can re-open exactly the omitted passage.
+            passages = outline.setdefault("passages", [])
+            following = item.get("next_offset")
+            passages.append({
+                "offset": offset, "excerpt": director._excerpt(item.get("content", ""), 260),
+                "next_offset": following,
+            })
+            if following and following > offset and len(passages) < 3:
+                # Three full pages cover a whole authored chapter. Longer
+                # imported sources remain explicitly pageable, never marked complete.
+                outline["read_offset"] = following
+                schedule_read(state, outline)
+                return
+            outline.pop("read_offset", None)
+        outline.setdefault("read_ids", []).append(item["id"])
+        return
 
 
 def guard(state, action, *, spec=None):
@@ -310,7 +343,9 @@ def guard(state, action, *, spec=None):
             )
         return
     if isinstance(action, schemas.ToolAction):
-        if action.tool in READS or (target == MEDIA and action.tool == "media.models"):
+        if action.tool in READS or (
+            target in {MEDIA, director.IMAGES} and action.tool == "media.models"
+        ):
             return
         if action.tool in checks:
             if delivery := outline.get("delivery"):
@@ -335,6 +370,7 @@ def guard(state, action, *, spec=None):
                     raise DecisionCorrection(msg("harness.outlineCheckFilm"))
             return
         if action.tool == target:
+            director.guard(outline, action)
             if target == assembly.EXPORT and not assembly.matches(
                 action.arguments, outline["export"]["arguments"]
             ):
@@ -359,6 +395,8 @@ def approved_batch(state, *, spec=None, plan=None):
             **state, "loaded_tools": [],
             "outline": {
                 "tools": outline["tools"], "index": outline["index"], "joining": True, "edit": edit,
+                **({k: outline[k] for k in ("window", "studio", "progress")}
+                   if outline.get("window") else {}),
             },
         }
     finished = {"tools": outline["tools"], "index": len(outline["tools"])}

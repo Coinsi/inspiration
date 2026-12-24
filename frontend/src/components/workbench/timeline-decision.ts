@@ -135,7 +135,7 @@ export function readTimelineDecision(value: unknown): TimelineReview | undefined
 }
 
 const assembly = z.strictObject({
-  sources: z.array(z.strictObject({ id, blob_hash: digest, duration_ms: ms.min(100) })).min(1).max(64),
+  sources: z.array(z.strictObject({ id, blob_hash: digest, duration_ms: ms.min(100) })).min(1).max(100),
   render: z.strictObject({
     height: z.union([z.literal(720), z.literal(1080)]),
     aspect_ratio: z.enum(["16:9", "9:16", "1:1"]), mute: z.boolean(),

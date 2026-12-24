@@ -347,7 +347,7 @@ def prepare(db, ticket, *, reserve_text=False):
     if task.state.get("outline"):
         from app.modules.harness import outline
 
-        packet["outline"] = outline.visible(task.state)
+        packet["outline"] = outline.model_view(task.state)
     if task.state.get("repair_finish"):
         packet["repair_finish"] = True
     if run.conversation_id and (run.context.get("history_truncated") or bundle.get("omitted")):
@@ -712,14 +712,17 @@ def _request_plan(
         from app.modules.harness.plan_quotes import signatures
 
         quotes = {}
-        state["pending_plan_estimate"] = proposal_estimate(
-            db, ctx, run, plan, task, compiled_quotes=compiled_quotes, collect=quotes
-        )
+        try:
+            state["pending_plan_estimate"] = proposal_estimate(
+                db, ctx, run, plan, task, compiled_quotes=compiled_quotes, collect=quotes
+            )
+        except (Conflict, CapabilityUnsupported) as exc:
+            raise DecisionCorrection(exc.message) from exc
         if quotes:
             state["pending_quote_pins"] = signatures(quotes)
             if shot_seconds:
                 state["pending_plan_estimate"]["shot_seconds"] = shot_seconds
-            if state.get("outline", {}).get("storyboard"):
+            if state.get("outline", {}).get("descriptions"):
                 state["pending_plan_estimate"]["shot_names"] = [
                     row["title"] for row in state["outline"]["descriptions"]
                 ]
@@ -733,7 +736,8 @@ def _request_plan(
             raise DecisionCorrection(msg(problem), {"goals": state.get("goals")})
         if quotes and not compiled_quotes and (
             review := chat_inputs.review(
-                run, task, plan, standalone=bool(state.get("pending_media_plan"))
+                run, task, plan, standalone=bool(state.get("pending_media_plan")),
+                estimate=state["pending_plan_estimate"],
             )
         ):
             # One bounded self-correction per proposal boundary. A second
@@ -969,10 +973,24 @@ def _apply_locked_action(db, ticket, locked, action, state):
         and not receipt_only
     ):
         raise DecisionCorrection(msg("harness.batchEstimateRequiresPlan"))
+    if not receipt_only and isinstance(action, schemas.ToolAction):
+        from app.modules.harness import draft_parts
+
+        action = draft_parts.collect(state, action)
+        if action is None:
+            attempt.operation = {
+                **attempt.operation, "phase": "draft_part", "part": state["draft_parts"]["part"],
+            }
+            service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)
+            return
     if state.get("outline") and not receipt_only:
         from app.modules.harness import outline
 
         outline.guard(state, action, spec=task.specification)
+        if isinstance(action, schemas.ToolAction):
+            from app.modules.harness import director
+
+            director.check_capacity(run, state["outline"], action)
     if isinstance(action, schemas.ToolAction) and research.intercept_repeat(
         run, task, state, action
     ):
@@ -989,7 +1007,8 @@ def _apply_locked_action(db, ticket, locked, action, state):
 
         outline.begin(
             ctx, tool_context(run, ticket, task), run, task, state, action.tools, action.edit,
-            db=db, storyboard=action.storyboard, clips=action.clips,
+            db=db, storyboard=action.storyboard, clips=action.clips, all_scenes=action.all_scenes,
+            manuscript=action.manuscript,
         )
         attempt.operation = {**attempt.operation, "phase": "outline", "tools": action.tools}
         service.finish_attempt(db, ticket, locked=locked, status="queued", state=state)
@@ -1200,6 +1219,9 @@ def _apply_locked_action(db, ticket, locked, action, state):
                 from app.modules.harness import video_timing
 
                 context.input_context["story_timings"] = video_timing.from_outline(state)
+                context.input_context["story_shots"] = [
+                    row["id"] for row in state["outline"].get("shots", [])
+                ]
             # Record intent before I/O and release the run lock. Long media reads
             # must not block pause/steering or unrelated workers in this run.
             db.commit()
@@ -1293,6 +1315,8 @@ def _apply_locked_action(db, ticket, locked, action, state):
                 if len(reads) > 64:
                     raise Conflict(msg('harness.theProjectHasTooManyDependenciesToBeProcessed'))
                 state["read_preconditions"] = reads
+        if not receipt_only and task.state.get("draft_parts"):
+            draft_parts.keep_unfinished(state, task.state, action, receipt)
         standalone = (
             schemas.Plan.model_validate(receipt["data"].pop("plan"))
             if action.tool == media_plan.TOOL and receipt["status"] == "succeeded" else None
@@ -1318,7 +1342,7 @@ def _apply_locked_action(db, ticket, locked, action, state):
 
                 state["media_quote"] = media_quote.single(action.arguments, receipt["data"])
         if standalone:
-            signature = media_plan.signature(standalone)
+            signature = media_plan.signature(standalone, state.get("outline"))
             if signature in state.get("approved_media_plans", []):
                 raise DecisionCorrection(msg("harness.batchAlreadyApproved"))
             if run.context.get("graph_size", 1) + len(standalone.tasks) > run.policy["max_tasks"]:
@@ -1347,6 +1371,8 @@ def _apply_locked_action(db, ticket, locked, action, state):
             _request_plan(db, ticket, locked, ctx, state, plan, compiled_quotes=quotes)
             return
         if receipt["status"] == "review_required":
+            if state.get("outline") and action.tool == "project.create_asset":
+                state["repeat_asset"] = action.more
             # A proposal is a non-charging dry run. Compare its actual preview,
             # not just the model arguments, before showing an approval.
             if task.kind == "agent" and state.get("reviewed_actions"):

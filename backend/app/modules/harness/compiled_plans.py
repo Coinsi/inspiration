@@ -87,10 +87,15 @@ def validate_job(db, ctx, task, job, snapshot, *, receiving):
             compiler.current(db, ctx, spec)
     elif task.specification.get("contract", {}).get("preflight", {}).get("binding_digest"):
         raise Forbidden(msg("harness.invalidProposal"))
-    elif not receiving:
-        from app.modules.harness import plan_quotes
+    else:
+        from app.modules.harness import plan_quotes, story_inputs
 
-        plan_quotes.validate_job(task, job, snapshot)
+        preflight = task.specification.get("contract", {}).get("preflight", {})
+        story = preflight.get("story")
+        if not receiving or story:
+            plan_quotes.validate_job(task, job, snapshot)
+        if story and not receiving:
+            story_inputs.restore(db, ctx, story)
 
 
 def model_identity(snapshot):

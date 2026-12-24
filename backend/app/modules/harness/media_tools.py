@@ -109,19 +109,27 @@ def estimate(db, ctx, context, args):
     return estimate_batch(db, ctx, [(context, args)])[0]
 
 
-def estimate_batch(db, ctx, items, *, pin=False):
+def estimate_batch(db, ctx, items, *, pin=False, outline=None):
     ctx = revalidate_context(db, ctx)
     require(ctx.role, "generation.trigger")
     requests = [_create_request(context, args, uuid.UUID(int=0)) for context, args in items]
-    from app.modules.harness import plan_quotes
+    from app.modules.generation import shot_references
+    from app.modules.harness import plan_quotes, story_inputs
 
+    if outline and outline.get("shots"):
+        story_inputs.attach(db, ctx, requests, outline["shots"], outline.get("studio"))
     captured = []
     costs = workbench.estimate_many(
         db, ctx, requests, on_prepared=plan_quotes.collect(captured) if pin else None
     )
     estimates = [_estimate_result(args, cost) for (_, args), cost in zip(items, costs, strict=True)]
     if pin:
-        for estimate, (binding, inputs) in zip(estimates, captured, strict=True):
+        for request, estimate, (binding, inputs) in zip(requests, estimates, captured, strict=True):
+            if request._continuity:
+                estimate.update(
+                    story=story_inputs.pin(request), continuity=shot_references.summary(request),
+                    reference_count=len(inputs),
+                )
             estimate["approval"] = binding
             estimate["media_inputs"] = inputs
     return estimates
@@ -302,7 +310,8 @@ def generate(db, ctx, context, args):
     from app.modules.harness import compiled_plans, video_timing
 
     kind, binding = compiled_plans.binding(task)
-    if kind:
+    story = task.specification.get("contract", {}).get("preflight", {}).get("story")
+    if kind or story:
         previous = _bound_job(db, run, task, request_key)
     else:
         previous = _prior_job(db, ctx, data)
@@ -328,7 +337,17 @@ def generate(db, ctx, context, args):
         else:
             from app.modules.harness import plan_quotes
 
-            job = workbench.create_job(db, ctx, data)
+            if story:
+                from app.modules.harness import story_inputs
+
+                compiled_plans.check_destination(run, task, "shot", story["id"])
+                story_inputs.restore(db, ctx, story, data)
+                _, gen, refs = workbench.prepare(db, ctx, data)
+                job = workbench._persist_job(
+                    db, ctx, data, gen, refs, None, target=("shot", story["id"])
+                )
+            else:
+                job = workbench.create_job(db, ctx, data)
             plan_quotes.validate_job(task, job, job.input_snapshot)
         reserve_run_budget(
             db,

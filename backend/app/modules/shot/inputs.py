@@ -148,21 +148,52 @@ def selected_reference_hashes(data, look, scene_reference=None):
 
 
 def resolved(db, shot, *, preview=False):
-    from app.modules.narrative.scene_elements import roster
+    return resolved_many(db, shot.project_id, [shot], preview=preview)[shot.id]
+
+
+def resolved_many(db, project_id, shots, *, preview=False, revisions=None):
+    """The board and the assistant use the same version/look rules in one batch."""
+    from app.models.narrative import SceneElement
+
+    shots = {s.id: s for s in shots if s.project_id == project_id}
+    groups = {ident: [] for ident in shots}
+    if not shots:
+        return groups
     rows = db.execute(
         select(ShotAssetRef, Asset)
         .join(Asset, Asset.id == ShotAssetRef.asset_id)
-        .where(ShotAssetRef.shot_id == shot.id, Asset.project_id == shot.project_id)
-        .order_by(ShotAssetRef.ordinal, ShotAssetRef.id)
+        .where(ShotAssetRef.shot_id.in_(shots.keys()), Asset.project_id == project_id)
+        .order_by(ShotAssetRef.shot_id, ShotAssetRef.ordinal, ShotAssetRef.id)
+        .execution_options(populate_existing=revisions is not None)
     ).all()
+    if revisions is not None:
+        revisions.update((str(asset.id), asset.updated_at) for _, asset in rows)
+    if not rows:
+        return groups
     floating = [asset for ref, asset in rows if ref.ref_mode != "pinned" and not asset.deleted_at]
     visuals = appearances(db, floating)
-    versions = pinned_versions(db, shot.project_id, (ref for ref, _ in rows))
-    elements = {}
-    if any(
-        ref.ref_mode != "pinned" and (ref.usage or {}).get("scene_element_id") for ref, _ in rows
-    ):
-        elements = {str(e.id): e for e in roster(db, shot.scene_id)}
+    versions = pinned_versions(db, project_id, (ref for ref, _ in rows))
+    scenes = {}
+    for ref, asset in rows:
+        groups[ref.shot_id].append((ref, asset))
+        if ref.ref_mode != "pinned" and (ref.usage or {}).get("scene_element_id"):
+            scenes.setdefault(shots[ref.shot_id].scene_id, {})
+    if scenes:
+        for element in db.scalars(
+            select(SceneElement).where(
+                SceneElement.scene_id.in_(scenes.keys()), SceneElement.active.is_(True)
+            ).execution_options(populate_existing=revisions is not None)
+        ):
+            scenes[element.scene_id][str(element.id)] = element
+    return {
+        ident: _resolve(
+            shot, groups[ident], visuals, versions, scenes.get(shot.scene_id, {}), preview
+        )
+        for ident, shot in shots.items()
+    }
+
+
+def _resolve(shot, rows, visuals, versions, elements, preview):
     result = []
     for ref, asset in rows:
         if preview and asset.deleted_at and ref.ref_mode != "pinned":

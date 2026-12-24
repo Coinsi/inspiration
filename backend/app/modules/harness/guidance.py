@@ -458,6 +458,7 @@ def _apply(db, ctx, run, entry, decision, ids, replacing):
             task_ids=[uuid.UUID(v) for v in ids],
             message=user_text,
         ),
+        origin="local_guidance" if decision.action == "local" else None,
     )
     facts = copy.deepcopy(run.context.get("facts", []))
     for fact in facts:

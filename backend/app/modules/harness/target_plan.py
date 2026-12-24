@@ -9,10 +9,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.core.errors import CapabilityUnsupported, Conflict
 from app.core.localization import label_ref, msg
 from app.core.permissions import require
-from app.modules.generation import asset_sheets, references, workbench
+from app.modules.generation import asset_sheets, references, shot_references, workbench
 from app.modules.generation import service as generation
 from app.modules.generation.model_routing import quote_providers
-from app.modules.harness import project_tools, schemas
+from app.modules.harness import project_tools, schemas, story_inputs
 from app.modules.harness.compiled_plans import model_identity
 from app.modules.harness.media_tools import GenerateArgs, _create_request, _points
 from app.modules.identity.preferences import guide
@@ -92,6 +92,10 @@ def compile_plan(db, ctx, context, args):
         if signature in seen:
             raise Conflict(msg("targetPlan.duplicate"))
         seen.add(signature)
+    story_inputs.attach(
+        db, ctx, requests, [item.target.model_dump(mode="json") for item in args.items],
+        context.input_context.get("studio"),
+    )
     direct = {}
     providers = quote_providers(
         db, ctx.project.id, ctx.user.id, (r.provider for r in requests), direct_snapshots=direct
@@ -125,7 +129,8 @@ def compile_plan(db, ctx, context, args):
             for r, m in zip(request.references, media[offset:end], strict=True)
         ]
         offset = end
-        prompt = request.prompt_override
+        labels.extend(request._shot_labels)
+        prompt = gen.prompt_override
         if request.request_type != "audio":
             prompt = guide(db, ctx.project.id, prompt, "generation")
         prompt, provenance = compose_documents(documents, prompt)
@@ -141,6 +146,7 @@ def compile_plan(db, ctx, context, args):
             "target_type": target.kind,
             "target_id": str(target.id),
             "target_name": title,
+            **({"continuity": shot_references.summary(request)} if request._continuity else {}),
             "code": destination["code"],
             "inputs": labels,
             "sheet": bool(sheet),
@@ -148,6 +154,9 @@ def compile_plan(db, ctx, context, args):
         }
         bindings[key] = {
             "target": target.model_dump(mode="json"),
+            **({
+                "story": story_inputs.pin(request), "sources": shot_references.sources(request)
+            } if request._continuity else {}),
             "metadata": metadata,
             "prompt_hash": fingerprint(payload.prompt),
             "model": model_identity(snapshot),
@@ -161,6 +170,7 @@ def compile_plan(db, ctx, context, args):
         }
         quotes[key] = {
             "target": metadata,
+            **({"media_inputs": bindings[key]["references"]} if request._continuity else {}),
             "binding_digest": fingerprint(bindings[key]),
             "estimated_points": float(price),
             "request_type": gen.request_type.value,
@@ -233,7 +243,7 @@ def validate_job(task, job, snapshot):
         or snapshot.get("provider_params") != binding["params"]
         or snapshot.get("skills") != binding["skills"]
         or snapshot.get("asset_sheet") != binding["sheet"]
-        or snapshot.get("reference_sources") != original["references"]
+        or snapshot.get("reference_sources") != binding.get("sources", original["references"])
         or snapshot.get("references") != binding["references"]
         or fingerprint(snapshot.get("prompt")) != binding["prompt_hash"]
         or model_identity(snapshot) != binding["model"]
@@ -243,7 +253,10 @@ def validate_job(task, job, snapshot):
 
 
 def current(db, ctx, binding):
-    project_tools.bind_files(db, ctx, [Destination.model_validate(binding["target"])])
+    if story := binding.get("story"):
+        story_inputs.restore(db, ctx, story)
+    else:
+        project_tools.bind_files(db, ctx, [Destination.model_validate(binding["target"])])
 
 
 def submit(db, ctx, run, task, args, data, binding):
@@ -251,10 +264,15 @@ def submit(db, ctx, run, task, args, data, binding):
 
     destination = Destination.model_validate(binding["target"])
     check_destination(run, task, destination.kind, destination.id)
+    if story := binding.get("story"):
+        story_inputs.restore(db, ctx, story, data)
     _, gen, refs = workbench.prepare(db, ctx, data)
     job = workbench._persist_job(
         db, ctx, data, gen, refs, None, target=(destination.kind, str(destination.id))
     )
-    current(db, ctx, binding)
+    # The shot recipe was just reloaded above. The dispatch worker repeats
+    # that check in its own transaction before contacting the provider.
+    if not story:
+        current(db, ctx, binding)
     validate_job(task, job, job.input_snapshot)
     return job

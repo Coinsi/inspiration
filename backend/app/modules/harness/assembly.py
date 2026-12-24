@@ -60,6 +60,12 @@ def check_batch(plan, outline):
     # A channel can determine the duration at generation time. Check the
     # lower bound here, and use actual decoded lengths at the join.
     total = sum(s.output_requirements.get("duration_ms", 100) for s in plan.tasks)
+    if group := outline.get("window"):
+        studio = outline["studio"]
+        total += sum(c["duration_ms"] for c in studio.get("clips", ()))
+        total += sum(
+            round((r["seconds"] or .1) * 1000) for r in studio["boards"][group["end"]:]
+        )
     check_size(total, outline["edit"]["render"])
 
 
@@ -99,6 +105,23 @@ def join(state, children):
         or previous["tools"][previous["index"] + 1] != CREATE
     ):
         raise Conflict(msg("harness.assemblyEvidence"))
+    if group := previous.get("window"):
+        from app.modules.harness import director
+
+        studio = previous["studio"]
+        prior = studio.get("clips", [])
+        items = [*prior, *items]
+        if (
+            len(prior) != group["start"] - 1 or len(items) != group["end"]
+            or group["total"] != len(studio["boards"]) or group["total"] > director.MAX_CLIPS
+            or len(items) != len({item["id"] for item in items})
+        ):
+            raise Conflict(msg("harness.assemblyEvidence"))
+        if group["end"] < group["total"]:
+            check_size(sum(item["duration_ms"] for item in items), previous["edit"]["render"])
+            return director.next_batch(state, director.advance(
+                previous, {**studio, "clips": items}, repeat=True,
+            ))
     return propose_cut(state, items, previous["tools"], previous["index"] + 1, previous["edit"])
 
 

@@ -21,6 +21,7 @@ import type { ModelRetry, ProductionRun } from "./ProductionTask";
 import type { MediaOutput } from "./ConversationMedia";
 import { generatedBeforeFailure } from "./production-inspector";
 import { differences, previewChanges, ReviewChanges } from "./ReviewChanges";
+import { stageName, type Workflow } from "./WorkflowProgress";
 import "./conversation-run.css";
 
 export type AgentOptions = {
@@ -81,7 +82,13 @@ type CanvasNodeQuote = {
   inputs: { name: string; node_id: string; type: "reference" | "prompt" }[];
 };
 
+type ShotSources = {
+  id: string; name: string; subjects: string[];
+  inputs: { name: string; role: "first_frame" | "last_frame" | "reference" }[];
+};
+
 type TargetQuote = {
+  continuity?: ShotSources;
   target_type: "shot" | "asset"; target_id: string; target_name: string; code?: string;
   inputs: { name: string; role: "first_frame" | "last_frame" | "reference" }[];
   sheet: boolean; skills: string[];
@@ -136,6 +143,7 @@ export type ChatRun = Partial<AgentOptions> & {
   saved_resources?: SavedResource[];
   book_reading?: ReadingCoverage[];
   reading?: ReadingTrace | null;
+  workflow?: Workflow | null;
   outline?: { tools: string[]; completed: number } | null;
   activity?: { count: number; recent: {
     id: string; tool: string; outcome: string; target?: string; invalid_arguments?: boolean;
@@ -157,7 +165,8 @@ export type ChatRun = Partial<AgentOptions> & {
       restore?: { role: ImageRole; blob_hash: string; video: boolean };
     };
     assembly?: EditSettings;
-    items: { key: string; points: string; media_inputs?: MediaInput[]; canvas?: CanvasNodeQuote; inpaint?: InpaintQuote; target?: TargetQuote }[];
+    window?: Workflow["window"];
+    items: { key: string; points: string; media_inputs?: MediaInput[]; canvas?: CanvasNodeQuote; inpaint?: InpaintQuote; target?: TargetQuote; continuity?: ShotSources }[];
   } | { status: "unavailable"; count: number } | null;
 };
 
@@ -178,7 +187,7 @@ export function snapshot(run: ChatRun, steps: ChatStep[], error?: string, output
     generated: generatedBeforeFailure(run.status, steps, outputs),
     error: run.pause_code || error ? { code: run.pause_code || undefined, message: error } : undefined,
     event_sequence: run.event_sequence, policy: { budget_points: run.limits?.budget_points }, plan: run.plan, plan_estimate: run.plan_estimate,
-    questions: run.questions,
+    questions: run.questions, workflow: run.workflow,
     tasks: steps.map(step => ({
       id: step.id, parent_id: step.parent_id, key: step.id, role: step.role || step.tool, goal: step.message,
       status: step.status, validation: step.validation, error: step.error ? { ...step.error, message: step.error.message || error } : undefined,
@@ -205,7 +214,9 @@ export function RunActivity({ run, onInspect }: { run: ChatRun; onInspect?: () =
   }
   const progress = outline && t("workbench:outlineDone", { done: outline.completed, total: outline.tools.length });
   const active = outline?.tools[outline.completed];
-  const stage = run.status === "paused" ? t("workbench:paused")
+  const showControls = run.workflow?.tools?.length && !["succeeded", "canceled", "failed", "superseded"].includes(run.status);
+  const stage = run.workflow?.draining ? t("workbench:stage.draining")
+    : run.status === "paused" ? t("workbench:paused")
     : run.status === "canceled" ? t("workbench:outlineStopped")
     : run.status === "failed" ? t("workbench:runProblem")
     : run.status === "needs_plan_approval" || run.reviews?.length ? t("workbench:outlineReview")
@@ -214,22 +225,22 @@ export function RunActivity({ run, onInspect }: { run: ChatRun; onInspect?: () =
   return <details className="conversation-run-log">
     <summary>
       <ListChecks size={16} aria-hidden />
-      {outline ? <span className="conversation-outline-title">
+      {showControls ? t("workbench:outlineSteps") : outline ? <span className="conversation-outline-title">
         <span>{progress}</span>
-        {active && <strong>{actionLabel(active)}</strong>}
+        {active && <strong>{stageName(outline.tools, outline.completed)}</strong>}
       </span> : t("workbench:runActivity", { n: activity?.count })}
       <ChevronRight size={14} aria-hidden />
     </summary>
     <div>
       {outline && <ol className="conversation-outline" aria-label={t("workbench:outlineSteps")}>
-        {outline.tools.map((tool, index) => {
+        {outline.tools.map((_, index) => {
           const done = index < outline.completed;
           const current = index === outline.completed;
           return <li key={index} aria-current={current ? "step" : undefined} data-done={done}>
             <span className="conversation-outline-order" aria-hidden>
               {done ? <Check size={12} /> : index + 1}
             </span>
-            <span>{actionLabel(tool)}</span>
+            <span>{stageName(outline.tools, index)}</span>
             {current && <small>{stage}</small>}
           </li>;
         })}
@@ -391,6 +402,30 @@ function TargetSources({ target }: { target: TargetQuote }) {
   </span>;
 }
 
+function Continuity({ projectId, shot, inputs, target }: {
+  projectId: string; shot: ShotSources; inputs?: MediaInput[]; target?: TargetQuote;
+}) {
+  const subjects = shot.subjects.join(" · ");
+  // Automatic references follow any explicitly selected files, in provider order.
+  const labels = target?.inputs || shot.inputs;
+  const extra = (inputs?.length || 0) - labels.length;
+  return <div className="plan-continuity">
+    {subjects && <div>{t("workbench:stage.basedOn", { names: subjects })}</div>}
+    {inputs?.length ? <div className="plan-shot-sources">
+      {inputs.map((item, i) => {
+        const name = labels[i - extra]?.name;
+        const role = inputSummary(inputCounts([item]));
+        return <div className="plan-shot-source" key={i}>
+          {item.kind === "image" && <MediaImage className="plan-input-image" deferUntilVisible
+            src={blobUrl(projectId, item.blob_hash, "thumbnail")} alt={name || role} />}
+          <span>{item.role === "reference" && name ? t("workbench:runTargetRef") : role}
+            {name && name !== shot.name && <> · {name}</>}</span>
+        </div>;
+      })}
+    </div> : inputs && <span>{t("workbench:stage.textOnly")}</span>}
+  </div>;
+}
+
 function planSettings(args: Record<string, unknown> | undefined, shot?: number | null) {
   const video = args?.request_type === "video";
   const options = args?.provider_params;
@@ -516,10 +551,11 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, on
       </div>
     </div>}
     {generate.length === 1 && !inputReview?.text_only && generate[0].arguments?.request_type === "video" &&
+      !quotes.get(generate[0].key)?.continuity && !quotes.get(generate[0].key)?.target?.continuity &&
       <PlanSources projectId={projectId} inputs={quotes.get(generate[0].key)?.media_inputs}/>}
     {generate.length > 0 && <details open={!!mask || ((updated || (!!inputReview && generate.length > 1) ||
         !!targeted || !!estimate?.shot_names || !!estimate?.shot_seconds) && generate.length <= 4)}>
-      <summary>{targeted
+      <summary>{estimate?.window ? t("workbench:stage.range", estimate.window) : targeted
         ? t("workbench:runTargetReview", { n: generate.length })
         : t("workbench:runViewGeneration", { n: generate.length })}</summary>
       {generate.map((step, index) => {
@@ -528,11 +564,14 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, on
         const quote = quotes.get(step.key);
         const provider = String(step.arguments?.provider || "");
         const count = Number(step.arguments?.count) || 1;
-        return <p key={step.key}>
-          {estimate?.shot_names?.[index] && <><strong>
-            {t("workbench:planShotName", { index: index + 1, title: estimate.shot_names[index] })}
-          </strong><br /></>}
-          <strong>{step.goal}</strong>
+        const shot = quote?.continuity || quote?.target?.continuity;
+        return <div key={step.key} className={shot ? "plan-shot" : undefined}><p>
+          {estimate?.shot_names?.[index] && <strong>
+            {t("workbench:planShotName", { index: index + (estimate.window?.start || 1), title: estimate.shot_names[index] })}
+          </strong>}
+          {step.goal !== estimate?.shot_names?.[index] && <>
+            {estimate?.shot_names?.[index] && <br />}<strong>{step.goal}</strong>
+          </>}
           {quote?.target?.code && quote.target.code !== quote.target.target_name &&
             <span> · {quote.target.code}</span>}
           {provider && <span> · {models.get(provider) || provider} × {count}</span>}
@@ -541,13 +580,16 @@ export function PlanDecision({ projectId, run, providers, disabled, onDecide, on
             {t("workbench:planShotTiming", { value: details.shot })}
           </strong>}
           {quote && <span> · <bdi className="plan-price">{t("workbench:runEstimateItem", { points: quote.points })}</bdi></span>}
-          {generate.length > 1 && step.arguments?.request_type === "video" && quote?.media_inputs &&
+          {!shot && generate.length > 1 && step.arguments?.request_type === "video" && quote?.media_inputs &&
             <span> · {inputSummary(inputCounts(quote.media_inputs))}</span>}
           {quote?.canvas && <CanvasSources node={quote.canvas} />}
-          {quote?.target && (quote.target.sheet || quote.target.inputs.length > 0 || quote.target.skills.length > 0) &&
-            <TargetSources target={quote.target} />}
-          {prompt && step.goal !== prompt && <><br />{prompt}</>}
-        </p>;
+          {quote?.target && (quote.target.sheet || (!shot && quote.target.inputs.length > 0) || quote.target.skills.length > 0) &&
+            <TargetSources target={shot ? { ...quote.target, inputs: [] } : quote.target} />}
+          {!shot && prompt && step.goal !== prompt && <><br />{prompt}</>}
+        </p>
+        {shot && <Continuity projectId={projectId} shot={shot} inputs={quote?.media_inputs} target={quote?.target} />}
+        {shot && prompt && step.goal !== prompt && <p className="plan-shot-prompt">{prompt}</p>}
+        </div>;
       })}
     </details>}
     {assembly && <EditOptions value={assembly} disabled={disabled} onChange={setEdited} />}

@@ -10,7 +10,14 @@ from app.core.errors import NotFound
 from app.core.localization import current_language, msg
 from app.models.harness import ProductionRun as Run
 from app.models.harness import ProductionTask as Task
-from app.modules.harness import resources, retry, service, validation_feedback, video_timing
+from app.modules.harness import (
+    resources,
+    retry,
+    service,
+    stage_control,
+    validation_feedback,
+    video_timing,
+)
 from app.modules.harness.checkpoint import validation_progress
 from app.modules.harness.error_copy import localized_error
 
@@ -29,7 +36,7 @@ def _stamp():
     )
     # This checksum is only a conditional read hint. Access checks run every time.
     return func.md5(func.concat_ws(
-        "/", "inspector-v4", current_language(), Run.id, Run.updated_at, Run.status,
+        "/", "inspector-v5", current_language(), Run.id, Run.updated_at, Run.status,
         Run.revision, Run.event_sequence, versions,
     )).label("cursor")
 
@@ -84,10 +91,20 @@ def _steps():
             "total_files", Task.result["total_files"],
         ),
     ))
+    from app.core.jsonb import jsonb_pick
+
+    outline = Task.state["outline"]
+    # Do not serialize the large project source ledger into the inspector.
+    cursor = case((Task.parent_id.is_(None) & outline.is_not(None), func.jsonb_build_object(
+        "outline", jsonb_pick(outline, "tools", "index", "progress", "joining", "joining_images",
+                              "delivery", "export"),
+        "children", Task.state["children"],
+    )))
     step = func.jsonb_build_object(
         "id", Task.id, "parent_id", Task.parent_id, "key", Task.key, "role", Task.role,
         "goal", Task.goal, "status", Task.status, "error", Task.error,
         "state", state, "review", review, "attempts", Task.attempts, "counts", validation,
+        "workflow", cursor,
     )
     return (
         select(func.jsonb_agg(aggregate_order_by(step, *service.task_order()), type_=JSONB))
@@ -116,6 +133,8 @@ def _snapshot(ctx, run_id, known):
             Run.engine, Run.orchestrator, Run.model_provider, Run.status, Run.revision,
             Run.event_sequence, Run.policy, Run.error,
             Run.context["direct_request"].label("direct_request"),
+            Run.context["stage_pause"].label("stage_pause"),
+            Run.context["guidance_pending"].label("guidance_pending"),
             Run.active_elapsed_ms, Run.context["preview_reservations"].label("previews"),
             Run.context["resource_reservations"].label("reservations"),
             case((awaiting, Run.context["pending_plan_task_id"].astext)).label("pending"),
@@ -142,6 +161,8 @@ def read(db, ctx, run_id, known=None):
         context={
             "resource_reservations": value.pop("reservations") or {},
             "preview_reservations": value.pop("previews") or {},
+            "stage_pause": value.pop("stage_pause"),
+            "guidance_pending": value.pop("guidance_pending"),
         },
     )
     value["error"] = localized_error(row.error)
@@ -177,11 +198,14 @@ def read(db, ctx, run_id, known=None):
         elif state and step["status"] != "waiting_plan":
             step["state"] = state
         tasks.append(SimpleNamespace(
-            id=uuid.UUID(step["id"]), status=step["status"], state=state, error=step["error"],
+            id=uuid.UUID(step["id"]), status=step["status"], error=step["error"],
+            state={**state, **{k: v for k, v in (step.pop("workflow") or {}).items() if v}},
+            role=step["role"], parent_id=step["parent_id"],
             attempts=step.pop("attempts"), output=step,
         ))
 
     value["execution"] = resources.execution_summary(run, tasks)
+    value["workflow"] = stage_control.progress(run, tasks)
     blocked = retry.retryable_generation_ids(db, run, tasks)
     for task in tasks:
         if task.error.get("code") == "QUOTA_EXCEEDED" and not resources.needs_limit_update(

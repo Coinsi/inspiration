@@ -16,7 +16,7 @@ class ClipRange(BaseModel):
     duration_ms: int = Field(strict=True, ge=100, le=1_800_000)
 
 
-CutRevision = Annotated[list[ClipRange], Field(min_length=1, max_length=64)]
+CutRevision = Annotated[list[ClipRange], Field(min_length=1, max_length=100)]
 
 
 class Render(BaseModel):

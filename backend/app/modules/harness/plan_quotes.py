@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from app.core.errors import Conflict
 from app.core.localization import msg
+from app.modules.generation import shot_references
 from app.modules.harness.compiled_plans import model_identity
 from app.modules.tools.registry import fingerprint
 
@@ -36,7 +37,7 @@ def collect(target):
                 {"blob_hash": r.blob_hash, "role": r.role, "kind": r.kind}
                 for r in request.references
             ],
-            "reference_sources": [r.model_dump(mode="json") for r in data.references],
+            "reference_sources": shot_references.sources(data),
         }
         target.append((pins(data.provider, snapshot), snapshot["references"]))
 
@@ -47,7 +48,8 @@ def signatures(quotes):
     # A lower cost on one step must not hide a price increase on another.
     return {
         field: fingerprint([
-            (key, item["estimated_points"] if field == "price" else item["approval"][field])
+            (key, item["estimated_points"] if field == "price" else item["approval"][field],
+             *([item["story"]] if field == "inputs" and item.get("story") else []))
             for key, item in quotes.items()
         ])
         for field in ("price", "model", "inputs")
@@ -90,8 +92,10 @@ def validate_job(task, job, snapshot):
     expected = preflight.get("approval")
     if not expected:
         return  # Legacy runs use their original budget and receipt checks.
+    story = preflight.get("story")
     if (
-        job.target_type != "creation"
+        job.target_type != ("shot" if story else "creation")
+        or (story and str(job.target_id) != story["id"])
         or expected != pins(job.provider, snapshot)
         or Decimal(str(preflight["estimated_points"])) != Decimal(str(job.estimated_cost))
     ):

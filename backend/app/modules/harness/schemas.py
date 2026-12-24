@@ -153,6 +153,9 @@ class Control(Strict):
     expected_revision: int = Field(ge=1)
     action: Literal[
         "pause",
+        "pause_after_stage",
+        "clear_stage_pause",
+        "revise_stage",
         "resume",
         "cancel",
         "retry",
@@ -167,6 +170,9 @@ class Control(Strict):
         "resume_receipt",
         "recheck_media",
     ]
+    stage: int | None = Field(
+        default=None, ge=1, le=64, strict=True, exclude_if=lambda v: v is None
+    )
     task_ids: list[uuid.UUID] = Field(default_factory=list, max_length=256)
     message: str = Field(default="", max_length=8000)
     budget_points: int | None = Field(default=None, ge=0, le=1000000)
@@ -181,6 +187,13 @@ class Control(Strict):
 
     @model_validator(mode="after")
     def content(self):
+        if (self.action in {"pause_after_stage", "revise_stage"}) != (self.stage is not None):
+            raise ValueError(render_labels(msg("harness.stageChanged")))
+        if self.action in {"pause_after_stage", "clear_stage_pause", "revise_stage"} and (
+            self.task_ids or self.review_id or self.budget_points is not None
+            or (self.action == "revise_stage") != bool(self.message.strip())
+        ):
+            raise ValueError(render_labels(msg("harness.stageChanged")))
         if (self.action == "restore_image") != (self.restore_role is not None) or (
             self.accept_input_change and self.action != "approve_plan"
         ) or (self.restore_role and (
@@ -252,6 +265,8 @@ class TurnAction(Strict):
 
 class ToolAction(TurnAction):
     kind: Literal["tool"]
+    more: bool = Field(default=False, strict=True, exclude_if=lambda v: not v)
+    part: int | None = Field(default=None, ge=1, le=64, strict=True, exclude_if=lambda v: v is None)
     tool: str = Field(min_length=1, max_length=120)
     arguments: dict = Field(default_factory=dict)
     # A role is a request to bind the one in-focus, already pinned drawing.
@@ -272,7 +287,11 @@ class AssemblyOptions(Strict):
 class OutlineAction(TurnAction):
     kind: Literal["outline"]
     tools: list[Annotated[str, Field(min_length=1, max_length=120)]] = Field(
-        min_length=1, max_length=16
+        min_length=1, max_length=64
+    )
+    all_scenes: bool = Field(default=False, strict=True, exclude_if=lambda v: not v)
+    manuscript: Literal["selected"] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
     )
     storyboard: Literal["selected", "recent"] | None = Field(
         default=None, exclude_if=lambda value: value is None,
@@ -285,13 +304,15 @@ class OutlineAction(TurnAction):
 
     @model_validator(mode="after")
     def outline_entry(self):
+        if self.manuscript and (self.storyboard or self.clips):
+            raise ValueError("Select one source for the production")
         if self.clips:
             if self.storyboard or self.tools not in (
                 ["project.create_timeline"], ["project.create_timeline", "media.export_timeline"],
             ):
                 raise ValueError("An existing video set can only start an edit")
         elif self.storyboard:
-            if self.tools[0] != "media.plan":
+            if self.tools[0] not in {"media.plan", "media.target_plan"}:
                 raise ValueError("A storyboard source requires media.plan first")
         elif len(self.tools) < 2:
             raise ValueError("A one-step outline needs an existing source")

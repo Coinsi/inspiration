@@ -75,6 +75,7 @@ _STATE = (
 )
 _CONTEXT = (
     "guidance_pending",
+    "stage_pause",
     "pending_plan_task_id",
     "generation_context_version",
     "direct_request",
@@ -145,9 +146,13 @@ def task_query(run_ids):
             *(s[k] for k in _STATE),
             case(
                 (s.outline.is_not(None), func.jsonb_strip_nulls(
-                    jsonb_pick(s.outline, "tools", "index", "film", "batch"), type_=JSONB
+                    jsonb_pick(
+                        s.outline, "tools", "index", "film", "batch", "progress",
+                        "joining", "joining_images", "delivery", "export",
+                    ), type_=JSONB
                 ))
             ).label("outline"),
+            case((s.outline.is_not(None), s.children)).label("children"),
             case((visible.status == "waiting_review", s.review)).label("review"),
             case((visible.status == "waiting_input", s.question)).label("question"),
             case((visible.status == "running", visible.model_preview)).label("model_preview"),
@@ -187,6 +192,7 @@ def tasks(db, run_ids):
             for k in (
                 *_STATE,
                 "outline",
+                "children",
                 "review",
                 "question",
                 "model_preview",

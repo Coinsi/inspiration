@@ -4,7 +4,7 @@ import uuid
 from typing import Literal
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import ConfigDict, Field, field_validator
+from pydantic import ConfigDict, Field, PrivateAttr, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -17,7 +17,7 @@ from app.core.media_limits import GENERATION_REFERENCE_LIMIT
 from app.models.creation import Creation
 from app.models.generation import Generation, GenerationJob
 from app.models.identity import Project
-from app.modules.generation import jobs, schemas, service
+from app.modules.generation import jobs, schemas, service, shot_references
 from app.modules.generation import references as reference_media
 from app.modules.generation.references import Reference
 
@@ -28,6 +28,11 @@ RUN = Depends(require_action("generation.trigger"))
 
 
 class Create(schemas.GenerateIn):
+    # Internal only. HTTP and tool requests cannot supply an asset hash or a receipt.
+    _continuity: dict | None = PrivateAttr(default=None)
+    _shot_sources: list = PrivateAttr(default_factory=list)
+    _shot_labels: list = PrivateAttr(default_factory=list)
+
     work_id: uuid.UUID | None = None
     model_config = ConfigDict(extra="forbid")
     request_key: uuid.UUID
@@ -101,11 +106,13 @@ def _prepare_input(data, caps, items):
                 height=item.get("height"),
             )
         )
-    if problem := reference_error(refs, caps):
-        raise CapabilityUnsupported(problem)
     gen = schemas.GenerateIn.model_validate(
         data.model_dump(exclude={"request_key", "references", "work_id"})
     )
+    if data._continuity:
+        shot_references.apply(data, gen, caps, refs)
+    if problem := reference_error(refs, caps):
+        raise CapabilityUnsupported(problem)
     gen.use_references = False
     # The composer exposes one reference path. Avoid combining hidden legacy fields.
     if any((gen.source_generation_id, gen.first_frame_id, gen.last_frame_id)):
@@ -226,7 +233,8 @@ def _persist_job(db, ctx, data, gen, refs, payload, *, target=("creation", None)
     job.input_snapshot = {
         **job.input_snapshot,
         "work_id": str(data.work_id) if data.work_id else None,
-        "reference_sources": [r.model_dump(mode="json") for r in data.references],
+        "reference_sources": shot_references.sources(data),
+        **({"shot_dependencies": shot_references.lineage(data, refs)} if data._continuity else {}),
     }
     if mask:
         generation_id = data.references[0].generation_id

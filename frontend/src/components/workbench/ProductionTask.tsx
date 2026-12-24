@@ -33,6 +33,7 @@ import type { ImageRole } from "./input-summary";
 import { differences, ReviewChanges } from "./ReviewChanges";
 import { ahead, inspectorInterval, shareInspector } from "./production-inspector";
 import { ResourceSettings } from "./ResourceSettings";
+import { WorkflowProgress, type StageChange, type Workflow } from "./WorkflowProgress";
 import { blockedByLimit, stoppedBy } from "./production-limits";
 import "./production-task.css";
 
@@ -93,6 +94,7 @@ type Task = {
 };
 
 export type ProductionRun = {
+  workflow?: Workflow | null;
   id: string;
   generated?: "image" | "video" | "audio" | "media";
   work_id?: string | null;
@@ -122,9 +124,9 @@ export type ProductionRun = {
 export type ProductionControl = {
   request_key: string;
   expected_revision: number;
+  stage?: number;
   action:
-    | "pause"
-    | "resume"
+    | StageChange
     | "cancel"
     | "retry"
     | "resume_receipt"
@@ -686,6 +688,16 @@ export function ProductionTask({
   const reason = issue ? problem?.error?.message || run.error?.message ||
     (brief.status === "uncertain" ? uiText("workbench:taskIssue.unknownHelp") :
       actionable.length > 1 ? "" : uiText("workbench:taskIssue.legacy")) : "";
+  const workflow = run.workflow?.tools?.length && !ended && !issue && run.status !== "failed"
+    ? <WorkflowProgress key={run.id} flow={run.workflow} status={brief.status} revision={run.revision}
+        busy={update.isPending} canResume={!modelConfirmation && !blockedByLimit(run)}
+        onOpen={compact && !detailsOpen ? () => onDetailsChange?.(true) : undefined}
+        onResolve={() => { onDetailsChange?.(true); setModelSettingsOpen(!!modelConfirmation); }}
+        onChange={(action, stage, text) => dispatch({
+          action, stage, request_key: crypto.randomUUID(), expected_revision: run.revision,
+          task_ids: [], message: text ?? "",
+        })} />
+    : null;
   const body = <div className="production-detail-content">
       <header className="production-heading">
         <span className="production-status-icon">
@@ -697,13 +709,13 @@ export function ProductionTask({
           {!compact && <p>{run.goal}</p>}
         </div>
         <div className="production-controls">
-          {run.status === "paused" ? (
+          {!workflow && (run.status === "paused" ? (
             <button
               type="button"
-              disabled={update.isPending || modelConfirmation || blockedByLimit(run)}
+              disabled={update.isPending || run.workflow?.draining || modelConfirmation || blockedByLimit(run)}
               onClick={() => send("resume")}
             >
-              <Play size={14} />{uiText("workbench:continue")}</button>
+              <Play size={14} />{uiText(run.workflow?.draining ? "workbench:stage.draining" : "workbench:continue")}</button>
           ) : (
             !ended &&
             run.status !== "failed" && (
@@ -714,7 +726,7 @@ export function ProductionTask({
               >
                 <Pause size={14} />{uiText("workbench:pause")}</button>
             )
-          )}
+          ))}
           {!ended && run.status !== "failed" && (
             <button
               type="button"
@@ -725,6 +737,7 @@ export function ProductionTask({
           )}
         </div>
       </header>
+      {workflow}
 
       {(run.status === "paused" || modelBeforeRetry) && (
         <div className="production-model-settings">
@@ -1155,7 +1168,8 @@ export function ProductionTask({
       data-status={run.status}
       aria-busy={update.isPending}
     >
-      {compact && !projection?.questions?.some(q=>q.connection) && (!statusCovered || actionable.length > 0) && run.status !== "succeeded" && <div className="production-brief" data-stage={brief.status} data-issue={issue || undefined}>
+      {compact && !detailsOpen && workflow}
+      {compact && !workflow && !projection?.questions?.some(q=>q.connection) && (!statusCovered || actionable.length > 0) && run.status !== "succeeded" && <div className="production-brief" data-stage={brief.status} data-issue={issue || undefined}>
         <button type="button" className="production-brief-toggle" aria-haspopup="dialog" aria-expanded={detailsOpen}
           aria-label={actionable.some(task => task.error?.code === "TECHNICAL_VALIDATION_FAILED") ? uiText("workbench:checkDetails") : undefined}
           title={detailTitle} onClick={() => onDetailsChange?.(true)}>
@@ -1167,10 +1181,10 @@ export function ProductionTask({
           <ChevronRight size={14} aria-hidden="true"/>
         </button>
         {!detailsOpen && issue && !brief.retained && reason && reason !== brief.label && <p className="production-brief-note" role="alert">{reason}</p>}
-        {run.status === "paused" && <button type="button" className="production-brief-action" disabled={update.isPending}
+        {run.status === "paused" && <button type="button" className="production-brief-action" disabled={update.isPending || run.workflow?.draining}
           onClick={() => modelConfirmation || blockedByLimit(run) ? onDetailsChange?.(true) : send("resume")}>
           {modelConfirmation ? uiText("workbench:checkModel")
-            : blockedByLimit(run) ? uiText("workbench:usageResolve") : uiText("workbench:continue")}
+            : blockedByLimit(run) ? uiText("workbench:usageResolve") : uiText(run.workflow?.draining ? "workbench:stage.draining" : "workbench:continue")}
         </button>}
         {modelBeforeRetry && <button type="button" className="production-brief-action"
           disabled={update.isPending} onClick={() => {

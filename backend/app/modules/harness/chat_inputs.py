@@ -130,7 +130,7 @@ def bind_one(run, task, attempt, action):
     })
 
 
-def review(run, task, plan, *, standalone=True):
+def review(run, task, plan, *, standalone=True, estimate=None):
     """A changed input needs a visible decision even under continuous approval."""
     if (not run.conversation_id or not task or task.parent_id or task.key != "coordinator"
             or not (selected := focus(run.context))):
@@ -146,20 +146,42 @@ def review(run, task, plan, *, standalone=True):
         return None
     images = selected["images"]
     refs = [s.arguments.get("references", []) for s in steps]
+    # The shot compiler can supply a checked frame without putting a private
+    # source ID into model-authored arguments. Review the actual priced inputs.
+    quote = estimate or getattr(task, "state", {}).get("pending_plan_estimate") or {}
+    resolved = {
+        row["key"]: row["media_inputs"] for row in quote.get("items", [])
+        if row.get("continuity") and row.get("media_inputs")
+    }
+    has_images = any(
+        r.get("kind") == "image" for group in resolved.values() for r in group
+    )
+    if selected["basis"] == "recent" and has_images and all(
+        any(r["kind"] == "image" for r in resolved.get(s.key, ())) for s in steps
+    ):
+        return None
+
+    def used(image, step, items):
+        return any(_matches(image, ref) for ref in items) or any(
+            image["blob_hash"] == r["blob_hash"] and r["kind"] == "image"
+            and (not image.get("role") or r["role"] == image["role"])
+            for r in resolved.get(step.key, ())
+        )
+
     omitted = [step.key for step, inputs in zip(steps, refs, strict=True)
-               if not any(_matches(img, ref) for img in images for ref in inputs)]
+               if not any(used(img, step, inputs) for img in images)]
     missing = [img for img in images
-               if not any(_matches(img, ref) for group in refs for ref in group)]
+               if not any(used(img, step, group) for step, group in zip(steps, refs, strict=True))]
     # Several outputs in the last message are alternatives, not an instruction
     # to include every picture. An explicit selection or bound draft is stronger.
     if not omitted and (not missing or selected["basis"] == "recent"):
         return None
     result = {
         "basis": selected["basis"], "omitted": omitted,
-        "text_only": not any(refs), "count": len(images),
+        "text_only": not any(refs) and not has_images, "count": len(images),
     }
-    if (standalone and len(plan.tasks) == len(steps) == 1 and len(images) == 1 and not any(refs)
-            and _pinned(run.context, images[0])):
+    if (standalone and len(plan.tasks) == len(steps) == 1 and len(images) == 1
+            and result["text_only"] and _pinned(run.context, images[0])):
         image = images[0]
         result["restore"] = {
             "blob_hash": image["blob_hash"],
@@ -175,7 +197,8 @@ def restore(db, ctx, run, pending, plan, role):
     previous = pending.state.get("pending_plan_estimate") or {}
     if (not check or not check.get("restore") or check != previous.get("input_review")
             or run.context.get("guidance_pending")
-            or media_plan.signature(plan) != pending.state.get("pending_media_plan")):
+            or media_plan.signature(plan, pending.state.get("outline"))
+            != pending.state.get("pending_media_plan")):
         raise Conflict(msg("harness.invalidProposal"))
     image, = focus(run.context)["images"]
     if ((image.get("role") and role != image["role"])
@@ -199,7 +222,7 @@ def restore(db, ctx, run, pending, plan, role):
     actual = quotes[step.key]["media_inputs"]
     if len(actual) != 1 or actual[0]["blob_hash"] != image["blob_hash"]:
         raise Conflict(msg("harness.invalidProposal"))
-    signature = media_plan.signature(plan)
+    signature = media_plan.signature(plan, pending.state.get("outline"))
     if signature in pending.state.get("approved_media_plans", []):
         raise Conflict(msg("harness.batchAlreadyApproved"))
     for key in ("shot_seconds", "shot_names", "assembly"):

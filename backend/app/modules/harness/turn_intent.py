@@ -165,6 +165,9 @@ def bind_plan(run, task, state, plan):
         return
     if outline and outline[-1] == "media.export_timeline":
         media = {"video"}
+    elif outline and outline[state["outline"]["index"]] == "media.target_plan":
+        # The intermediate stills do not settle the goal or change its medium.
+        return
     goals = {g["proof"] for g in required(state, MEDIA)}
     if state.get("goals") and (not goals or (not outline and not media <= goals)):
         return "harness.intentMismatch"

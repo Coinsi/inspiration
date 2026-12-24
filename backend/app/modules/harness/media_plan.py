@@ -76,6 +76,9 @@ def propose(db, ctx, context, args):
     tasks = []
     seen = set()
     timings, original = video_timing.match(context.input_context.get("story_timings"), args.items)
+    shots = context.input_context.get("story_shots")
+    if shots and (len(shots) != len(args.items) or any(i.copies != 1 for i in args.items)):
+        raise CapabilityUnsupported(msg("harness.shotBatchCount"))
     for index, item in enumerate(args.items):
         arguments = item.generation().model_dump(mode="json")
         options = arguments["provider_params"]
@@ -87,6 +90,8 @@ def propose(db, ctx, context, args):
             item.request_type, options, {"media_type": item.request_type, **item.limits()}
         )
         key = fingerprint({k: v for k, v in arguments.items() if k != "count"})
+        if shots:
+            key = (key, shots[index])
         if key in seen:
             raise CapabilityUnsupported(msg("harness.combineIdentical"))
         seen.add(key)
@@ -107,6 +112,15 @@ def propose(db, ctx, context, args):
     }
 
 
-def signature(plan):
+def signature(plan, outline=None):
+    # Identical camera movements on different batches of shots are distinct.
+    # Keep previously stored single-batch signatures valid on deployment.
+    if outline and outline.get("window"):
+        if len(outline.get("shots", [])) != len(plan.tasks):
+            raise CapabilityUnsupported(msg("harness.shotBatchCount"))
+        return fingerprint([
+            (shot["id"], task.arguments)
+            for shot, task in zip(outline["shots"], plan.tasks, strict=True)
+        ])
     # Reordering, relabeling or repeating an approval is not a new creative intent.
     return fingerprint(sorted(fingerprint(task.arguments) for task in plan.tasks))
