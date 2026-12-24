@@ -72,6 +72,7 @@ class Settings(BaseSettings):
     library_staging_reserve_bytes: int = 2 * 1024 * 1024 * 1024
     attachment_cleanup_enabled: bool = True
     attachment_draft_ttl_days: int = Field(default=30, ge=1)
+    billing_worker_embedded: bool = True
     agent_worker_enabled: bool = True
     production_harness_enabled: bool = True
     # A run keeps its scheduler even if deployment defaults change.

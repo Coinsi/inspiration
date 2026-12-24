@@ -185,6 +185,14 @@ async function fixture({
     if (path === "/billing/catalog")
       return send({
         enabled: state.settings.enabled,
+        account: {
+          balance: state.available, member_balance: state.memberships.reduce((sum,item) =>
+            sum + (item.status === "active" ? item.available : 0), 0),
+          next_expiry: state.memberships.find(item => item.status === "active")?.expires_at || null,
+          renew_after: Object.fromEntries(state.memberships.filter(item => item.status === "active")
+            .map(item => [item.plan_id, item.expires_at])),
+          open_orders: state.orders.filter(item => ["pending","paid"].includes(item.status)),
+        },
         packs: state.packs,
         plans: state.plans,
         providers: state.providers,
@@ -196,6 +204,17 @@ async function fixture({
       const offset = Number(url.searchParams.get("offset") || 0);
       const limit = Number(url.searchParams.get("limit") || 100);
       return send(state.memberships.slice(offset, offset + limit));
+    }
+    if (path === "/billing/activity") {
+      const job = { source: "job", kind: "generation", created_at: now, reserved: 600, charged: 450,
+        member: 300, gift: 100, permanent: 50, media: "video", status: "settled" };
+      return send({ items: [
+        { ...job, id: "job:1" },
+        { ...job, id: "job:2", media: "image", status: "released", charged: 0, member: 600, permanent: 0, gift: 0 },
+        { ...job, id: "job:3", media: "audio", status: "reserved", charged: 0, member: 0, permanent: 600, gift: 0 },
+        { source: "entry", kind: "purchase", id: "entry:4", created_at: now, name: "灵感补给",
+          order_id: "order-created", available_delta: 12000, reserved_delta: 0 },
+      ], next: null });
     }
     if (path === "/billing/wallet")
       return send({
@@ -258,6 +277,8 @@ async function fixture({
         return send({ error: { code: "PAYMENT_QUOTE_CHANGED" } }, 409);
       Object.assign(order, {
         pack_name: product.name,
+        pack_id: body().pack_id,
+        provider_id: body().provider_id,
         currency: provider?.currency ?? product.currency,
         amount_minor: amount,
         credits: product.credits,
@@ -437,6 +458,10 @@ async function fixture({
       if (method === "PATCH") Object.assign(state.settings, body());
       return send(state.settings);
     }
+    if (path === "/admin/billing/finance/attention") return send({
+      attention: { requests: 0, overdue: 0, orders: 0, findings: 0 },
+      recovery: { healthy: true, errors: 0 },
+    });
     if (path === "/admin/billing/orders") return send(state.orders);
     if (
       path === "/admin/billing/plans" ||
@@ -564,7 +589,7 @@ async function fixture({
 }
 
 async function screenshot(page, name) {
-  await page.screenshot({ path: resolve(output, `${name}.png`) });
+  await page.screenshot({ path: resolve(output, `${name}.png`), animations: "disabled" });
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth > innerWidth + 1,
   );
@@ -594,10 +619,10 @@ try {
   const user = await fixture();
   await user.page.goto(`${base}/billing`);
   await user.page
-    .getByRole("heading", { name: "选择你的创作套餐", exact: true })
+    .getByRole("heading", { name: "购买永久积分", exact: true })
     .waitFor();
   assert.equal(await user.page.locator(".billing-wallet").count(), 0);
-  await user.page.getByRole("button", { name: "积分包", exact: true }).click();
+  assert.equal(await user.page.locator(".billing-type-tabs").count(), 0);
   await user.page
     .getByRole("button", { name: "创建付款订单", exact: true })
     .waitFor();
@@ -683,13 +708,24 @@ try {
   checks.push(
     "user purchase retry preserves idempotency, reload restores order, GET polling, paid/completed distinction, refund failure preserves reason",
   );
+  await user.page.getByRole("link", { name: "积分明细", exact: true }).click();
+  await user.page.getByText("−4.5", { exact: true }).waitFor();
+  const ledger = user.page.locator(".billing-ledger");
+  assert.match(await ledger.innerText(), /会员 3 · 赠送 1 · 永久 0.5 · 已释放 1.5/);
+  assert.equal(await ledger.locator(".billing-activity-row").count(), 4);
+  await ledger.getByText("预留 6", { exact: true }).waitFor();
+  await ledger.getByText("未扣积分", { exact: true }).waitFor();
+  await screenshot(user.page, "credit-activity");
+  await user.page.setViewportSize({ width: 390, height: 844 });
+  await screenshot(user.page, "credit-activity-phone");
+  await ledger.getByRole("button", { name: "订单详情" }).click();
+  await user.page.getByRole("dialog").getByText("退款待审核", { exact: true }).waitFor();
+  checks.push("credit activity groups usage by job and presents holds, releases and funding sources");
   await user.context.close();
 
   const mobile = await fixture({ width: 390, height: 844, theme: "light" });
   await mobile.page.goto(`${base}/billing`);
-  await mobile.page
-    .getByRole("button", { name: "积分包", exact: true })
-    .click();
+  await mobile.page.getByRole("group", { name: "选择积分包" }).waitFor();
   await mobile.page
     .getByRole("button", { name: "创建付款订单", exact: true })
     .waitFor();
@@ -983,9 +1019,7 @@ try {
     lang: "en",
   });
   await english.page.goto(`${base}/billing`);
-  await english.page
-    .getByRole("button", { name: "Points packs", exact: true })
-    .click();
+  await english.page.locator(".billing-packs").waitFor();
   await english.page
     .getByRole("button", { name: "Create payment order", exact: true })
     .waitFor();
@@ -1185,7 +1219,8 @@ try {
   await easy.page
     .getByRole("button", { name: "确认执行", exact: true })
     .click();
-  await easy.page.getByText("已全额退款", { exact: true }).waitFor();
+  await easy.page.getByRole("dialog").getByText("已全额退款", { exact: true }).waitFor();
+  await easy.page.getByRole("table", {name:"付款订单"}).getByText("已全额退款", {exact:true}).waitFor();
   assert.equal(easy.state.refundResolutions.at(-1).outcome, "succeeded");
   assert.equal(
     await easy.page

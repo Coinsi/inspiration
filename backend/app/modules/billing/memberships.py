@@ -59,13 +59,17 @@ def _term(db: Session, order: BillingOrder) -> MembershipTerm | None:
         .where(MembershipTerm.order_id == order.id)
         .execution_options(populate_existing=True)
     )
+    validate_term(order, term)
+    return term
+
+
+def validate_term(order: BillingOrder, term: MembershipTerm | None) -> None:
     if term is not None and (
         term.user_id != order.user_id
         or term.plan_id != order.plan_id
         or term.credits != order.credits
     ):
         raise Conflict(msg('billing.theMembershipBenefitsDoNotMatchTheOriginalOrder'))
-    return term
 
 
 def fulfill(db: Session, order: BillingOrder, moment: datetime) -> MembershipTerm:
@@ -163,17 +167,17 @@ def for_user(
 
 
 def can_refund(db: Session, order: BillingOrder) -> bool:
-    """Read-only eligibility; approval must check again while holding the account lock."""
-    if (
-        order.plan_id is None
-        or order.status != "completed"
-        or order.refunded_minor != 0
-        or order.refunded_credits != 0
-    ):
-        return False
-    term = _term(db, order)
+    """Recheck under the account lock for any mutation."""
+    return refundable_term(order, _term(db, order))
+
+
+def refundable_term(order: BillingOrder, term: MembershipTerm | None) -> bool:
     return bool(
-        term is not None
+        order.plan_id is not None
+        and order.status == "completed"
+        and not order.refunded_minor
+        and not order.refunded_credits
+        and term is not None
         and term.status == "granted"
         and term.reserved == 0
         and term.available == term.credits
@@ -185,7 +189,7 @@ def hold_refund(db: Session, order: BillingOrder) -> MembershipTerm:
     term = _term(db, order)
     if term is not None and term.status == "refund_pending":
         return term
-    if not can_refund(db, order):
+    if not refundable_term(order, term):
         raise Conflict(msg('billing.membersCanOnlyGetFullRefundsIfTheEntire'))
     term.status = "refund_pending"
     db.flush()

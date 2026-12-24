@@ -597,3 +597,96 @@ def test_deeply_nested_json_in_api_or_signed_event_is_safe_error(provider, order
     ).hexdigest()
     with pytest.raises(ProviderError):
         provider.verify_webhook(raw, {"stripe-signature": f"t={NOW},v1={signature}"})
+
+
+def test_gateway_statement_uses_batched_read_only_charges_and_refunds(provider, monkeypatch):
+    from datetime import date
+
+    def handle(request):
+        assert request.method == "GET"
+        assert request.url.params["expand[]"] == "data.balance_transaction"
+        assert (
+            int(request.url.params["created[lt]"]) - int(request.url.params["created[gte]"])
+            == 86400
+        )
+        if request.url.path == "/v1/charges":
+            data = [
+                dict(
+                    payment(),
+                    object="charge",
+                    id="ch_test",
+                    captured=True,
+                    amount_captured=1234,
+                    payment_intent="pi_fixture",
+                    balance_transaction={"currency": "usd", "fee": 48},
+                )
+            ]
+        else:
+            assert request.url.path == "/v1/refunds"
+            data = [
+                refund(balance_transaction={"currency": "eur", "fee": 10}),
+                refund(status="pending"),
+                refund(status="failed"),
+            ]
+        return httpx.Response(200, json=listing(data))
+
+    calls = mock_http(monkeypatch, handle)
+    paid, refunded = provider.daily_movements(date(2026, 12, 10), "usd")
+    assert len(calls) == 2
+    assert str(paid.order_id) == ORDER_ID and paid.transaction_id == "pi_fixture"
+    assert paid.fee_minor == 48 and paid.amount_minor == 1234
+    assert str(refunded.refund_id) == REFUND_ID and refunded.fee_minor is None
+
+
+def test_daily_statement_streams_beyond_the_single_lookup_limit(provider, monkeypatch):
+    from datetime import date
+
+    size = 1001
+
+    def handle(request):
+        assert request.method == "GET"
+        if request.url.path == "/v1/refunds":
+            return httpx.Response(200, json=listing([]))
+        after = request.url.params.get("starting_after")
+        start = int(after.removeprefix("ch_")) + 1 if after else 0
+        end = min(start + 100, size)
+        rows = [
+            dict(
+                payment(),
+                object="charge",
+                id=f"ch_{i}",
+                payment_intent=f"pi_{i}",
+                captured=True,
+                amount_captured=1234,
+            )
+            for i in range(start, end)
+        ]
+        return httpx.Response(200, json=listing(rows, more=end < size))
+
+    calls = mock_http(monkeypatch, handle)
+    rows = provider.daily_movements(date(2026, 12, 10), "usd")
+    assert len(calls) == 12
+    assert [r.transaction_id for r in rows] == [f"pi_{i}" for i in range(size)]
+
+
+def test_disputes_and_external_refunds_are_verified_review_events(provider):
+    raw, headers = signed_event(refund(), "refund.created")
+    notice = provider.verify_webhook(raw, headers)
+    assert notice.refund_id == REFUND_ID and notice.reference == "re_fixture"
+    dispute = dict(
+        object="dispute",
+        id="dp_example",
+        livemode=False,
+        currency="usd",
+        amount=500,
+        payment_intent="pi_fixture",
+    )
+    raw, headers = signed_event(dispute, "charge.dispute.created")
+    notice = provider.verify_webhook(raw, headers)
+    assert notice.kind == "created" and notice.payment_id == "pi_fixture"
+    with pytest.raises(ProviderError):
+        provider.verify_webhook(raw + b" ", headers)
+    with pytest.raises(ProviderError):
+        provider.verify_webhook(
+            *signed_event({**dispute, "livemode": True}, "charge.dispute.created")
+        )

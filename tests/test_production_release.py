@@ -157,13 +157,14 @@ class DeployFlowTests(unittest.TestCase):
     def test_backend_update_backs_up_and_drains_worker(self):
         result, calls, _ = self.run_deploy(api_change=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("stop -t 120 worker", calls)
+        self.assertIn("stop -t 120 worker temporal-worker billing-worker", calls)
         self.assertIn("pg_dump", calls)
         self.assertNotIn("alembic upgrade", calls)
 
     def test_schema_change_keeps_backup_and_migration(self):
         result, calls, _ = self.run_deploy(schema_change=True, api_change=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLess(calls.index("stop -t 120 api worker web temporal-worker billing-worker"), calls.index("pg_dump"))
         self.assertLess(calls.index("pg_dump"), calls.index("alembic upgrade"))
 
     def test_temporal_profile_follows_production_scheduler_on_upgrade_and_rollback(self):

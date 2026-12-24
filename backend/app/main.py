@@ -165,10 +165,11 @@ async def lifespan(app):
         canvas_stop = start_canvas()
         background_workers["canvas"] = canvas_stop.is_alive
     billing_stop = None
-    if not settings.celery_eager:
+    if settings.billing_worker_embedded and not settings.celery_eager:
         from app.modules.billing.worker import start as start_billing
 
         billing_stop = start_billing()
+        background_workers["billing"] = billing_stop.is_alive
     try:
         mcp = creative_methods.create_server()
         app.state.creative_mcp = mcp.session_manager

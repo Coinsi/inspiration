@@ -5,6 +5,8 @@ import io
 import json
 import logging
 import uuid
+from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
@@ -13,6 +15,7 @@ from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core import audit
@@ -43,7 +46,8 @@ MAX_AMOUNT_MINOR = 10**9
 MAX_CONVERSION_RATE = Decimal("999999.999999")
 # Local cancellation cannot invalidate an EasyPay link. Keep a finite window
 # for late payment recovery, plus one final scan after downtime if necessary.
-EASYPAY_CANCEL_GRACE = timedelta(minutes=30)
+PAYMENT_GRACE = timedelta(minutes=30)
+CHECKOUT_LEASE = timedelta(minutes=2)
 
 
 class PaymentQuoteChanged(Conflict):
@@ -201,6 +205,9 @@ def create_order(
     client_ip: str | None = None,
     is_mobile: bool = False,
     expected_amount_minor: int | None = None,
+    expected_currency: str | None = None,
+    expected_credits: int | None = None,
+    expected_membership_days: int | None = None,
 ) -> BillingOrder:
     if (pack_id is None) == (plan_id is None):
         raise CapabilityUnsupported(msg('billing.selectACreditPackOrMembershipPlan'))
@@ -220,8 +227,16 @@ def create_order(
             raise Conflict(
                 msg("billing.duplicateRequestsContainInconsistentContentWithTheOriginalOrder")
             )
+        if any(expected is not None and expected != stored for expected, stored in (
+            (expected_amount_minor, existing.amount_minor),
+            (expected_currency, existing.currency),
+            (expected_credits, existing.credits),
+            (expected_membership_days, existing.membership_days),
+        )):
+            raise PaymentQuoteChanged(msg("billing.quoteUpdated"))
+        existing_id = existing.id
         db.commit()
-        return ensure_checkout(db, existing.id)
+        return ensure_checkout(db, existing_id)
 
     preferences = config(db)
     product = (
@@ -231,6 +246,8 @@ def create_order(
     if not preferences.enabled:
         raise CapabilityUnsupported(msg('billing.currentlyNotAvailableForPurchase'))
     if not product or not product.active or not provider or not provider.active:
+        if expected_amount_minor is not None:
+            raise PaymentQuoteChanged(msg("billing.thisProductOrPaymentChannelHasBeenRemoved"))
         raise CapabilityUnsupported(msg('billing.thisProductOrPaymentChannelHasBeenRemoved'))
     quote = settlement_quote(product, provider.currency, preferences.subscription_usd_to_cny_rate)
     if quote is None:
@@ -240,10 +257,20 @@ def create_order(
             and product.currency == "usd"
             and provider.currency == "cny"
         ):
-            raise PaymentQuoteChanged("人民币结算报价已失效，请刷新套餐并重新确认支付方式")
+            raise PaymentQuoteChanged(msg("billing.cnyQuoteExpired"))
         raise CapabilityUnsupported(msg('billing.thisPaymentChannelDoesNotSupportTheCurrencyOf'))
-    if quote.conversion_rate is not None and expected_amount_minor != quote.amount_minor:
-        raise PaymentQuoteChanged("支付金额已更新，请刷新套餐并重新确认人民币实付金额")
+    duration = (
+        memberships.duration_days(product.duration, product.duration_unit)
+        if isinstance(product, MembershipPlan) else None
+    )
+    if (
+        (quote.conversion_rate is not None and expected_amount_minor is None)
+        or (expected_amount_minor is not None and expected_amount_minor != quote.amount_minor)
+        or (expected_currency is not None and expected_currency != quote.currency)
+        or (expected_credits is not None and expected_credits != product.credits)
+        or (expected_membership_days is not None and expected_membership_days != duration)
+    ):
+        raise PaymentQuoteChanged(msg("billing.quoteUpdated"))
     provider_for(provider)
     timestamp = now()
     pending = db.scalar(
@@ -261,11 +288,7 @@ def create_order(
         user_id=user_id,
         pack_id=pack_id,
         plan_id=plan_id,
-        membership_days=(
-            memberships.duration_days(product.duration, product.duration_unit)
-            if isinstance(product, MembershipPlan)
-            else None
-        ),
+        membership_days=duration,
         provider_id=provider.id,
         idempotency_key=idempotency_key,
         pack_name=product.name,
@@ -284,10 +307,11 @@ def create_order(
     db.add(order)
     db.flush()
     oid = order.id
+    easy = provider.kind == "easypay"
     # Persist the server-priced order before making a request upstream.
     db.commit()
     order = ensure_checkout(db, oid)
-    if provider.kind == "easypay" and not order.provider_order_id:
+    if easy and not order.provider_order_id:
         order = find_order(db, oid, lock=True)
         if order.status == "pending" and not order.provider_order_id:
             # The first explicit recovery should not inherit the normal initial
@@ -299,24 +323,39 @@ def create_order(
 
 
 def ensure_checkout(db: Session, order_id: uuid.UUID) -> BillingOrder:
-    order = find_order(db, order_id)
-    if order.status != "pending" or order.provider_order_id or order.expires_at <= now():
+    order = find_order(db, order_id, lock=True)
+    moment = now()
+    if (order.status != "pending" or order.provider_order_id or order.expires_at <= moment
+            or (order.checkout_lease_until and order.checkout_lease_until > moment)):
         return order
-    adapter = provider_for(db.get(BillingProvider, order.provider_id))
+    provider = db.get(BillingProvider, order.provider_id)
+    if not provider.active or not config(db).enabled:
+        return order
+    adapter = provider_for(provider)
     request = checkout_request(order)
-    # All adapters use the same upstream key for retries of this order.
+    # Claim locally before network I/O as well as reusing the merchant's idempotency key.
+    # A dead worker loses its claim; a delayed response must not clear the successor's.
+    lease = order.checkout_lease_until = moment + CHECKOUT_LEASE
     db.commit()
     try:
         result = adapter.create_checkout(request)
     except ProviderError:
-        # A timeout may have happened after the provider created the checkout.
-        # Keep this order so the same key is reused for a retry.
         logger.warning("Checkout session creation did not confirm order=%s", order_id)
-        return find_order(db, order_id)
+        order = find_order(db, order_id, lock=True)
+        if order.checkout_lease_until == lease:
+            order.checkout_lease_until = None
+            if order.status == "pending" and not order.provider_order_id:
+                order.check_issue = "checkout_unconfirmed"
+            db.flush()
+        return order
     order = find_order(db, order_id, lock=True)
+    if order.checkout_lease_until != lease:
+        return order
+    order.checkout_lease_until = None
     if order.provider_order_id and order.provider_order_id != result.provider_order_id:
         raise Conflict(msg('billing.thePaymentChannelReturnedADifferentOrderNumber'))
     if order.status == "pending":
+        order.check_issue = None
         order.provider_order_id = result.provider_order_id
         order.checkout_url = result.checkout_url
         order.qr_payload = result.qr_payload
@@ -339,8 +378,11 @@ def confirm_payment(db: Session, provider_id: uuid.UUID, evidence: PaymentEviden
         order.provider_order_id,
     ):
         raise Conflict(msg('billing.thePaymentPlatformOrderNumberDoesNotMatchTheOriginal'))
-    if evidence.state == "expired" and order.status == "pending":
+    if evidence.state == "expired" and order.status in {"pending", "expired"}:
         order.status = "expired"
+        order.closing_check_until = None
+        order.check_issue = None
+        order.next_check_at = order.expires_at + PAYMENT_GRACE + timedelta(minutes=1)
         db.flush()
     if evidence.state != "paid":
         return order
@@ -364,9 +406,16 @@ def confirm_payment(db: Session, provider_id: uuid.UUID, evidence: PaymentEviden
             order.paid_at = now()
         order.provider_order_id = evidence.provider_order_id or order.provider_order_id
         order.payment_id = evidence.payment_id
+        order.check_issue = None
+        order.checkout_lease_until = None
+        order.closing_check_until = None
         order.status = "paid"
         order.next_check_at = now()
-        db.flush()
+        try:
+            db.flush()
+        except IntegrityError as exc:
+            db.rollback()
+            raise Conflict(msg("billing.transactionAlreadyUsed")) from exc
     return order
 
 
@@ -383,6 +432,7 @@ def fulfill_order(db: Session, order_id: uuid.UUID) -> BillingOrder:
         memberships.fulfill(db, order, moment)
         action = "billing.membership_granted"
     order.status = "completed"
+    order.check_issue = None
     order.completed_at = moment
     audit.record(
         db,
@@ -409,54 +459,92 @@ def process_confirmation(
 
 def check_order(db: Session, order_id: uuid.UUID, *, worker: bool = False) -> BillingOrder:
     order = find_order(db, order_id, lock=True)
+    moment = now()
+    if worker and order.next_check_at > moment:
+        return order
     if order.status == "paid":
         return fulfill_order(db, order_id)
     if order.status not in {"pending", "expired", "cancelled", "failed"}:
         return order
-    moment = now()
     provider = db.get(BillingProvider, order.provider_id)
     local_cancelled = order.status == "cancelled" and provider.kind == "easypay"
-    cancel_deadline = order.expires_at + EASYPAY_CANCEL_GRACE
-    if worker and order.status == "cancelled":
-        if not local_cancelled or order.next_check_at > cancel_deadline:
+    deadline = order.closing_check_until or (order.expires_at + PAYMENT_GRACE)
+    expiring = order.status == "pending" and order.expires_at <= moment
+    if (
+        worker
+        and not expiring
+        and order.status != "pending"
+        and (not order.closing_check_until or order.next_check_at > deadline)
+    ):
+        return order
+    if (
+        order.next_check_at == deadline
+        and moment < deadline
+        and (local_cancelled or order.status == "expired")
+    ):
+        return order
+    if not worker and not expiring:
+        if order.last_check_at and order.last_check_at > moment - timedelta(seconds=15):
             return order
-    if worker and order.next_check_at > moment:
+        if order.status == "pending" and order.next_check_at > moment + timedelta(seconds=45):
+            return order
+    if expiring:
+        # Expiry ends checkout, never the right to receive a verified late payment.
+        order.status = "expired"
+        order.closing_check_until = deadline
+        order.checkout_lease_until = None
+    if order.checkout_lease_until and order.checkout_lease_until > moment:
         return order
-    if local_cancelled and order.next_check_at == cancel_deadline and moment < cancel_deadline:
-        # A clamped final scan is due at the deadline, not repeatedly during
-        # the manual check's normal 45-second early window.
-        return order
-    if not worker and order.next_check_at > moment + timedelta(seconds=45):
-        return order
-    if local_cancelled:
-        # next_check_at beyond the deadline is a durable final-scan marker.
-        # Persist it before querying, including when the provider is unavailable.
-        order.next_check_at = (
-            min(moment + timedelta(minutes=1), cancel_deadline)
-            if moment < cancel_deadline
-            else moment + timedelta(minutes=1)
-        )
-    else:
-        order.next_check_at = moment + timedelta(
-            minutes=60 if worker and order.expires_at < moment else 1
-        )
-    if order.status == "pending" and not order.provider_order_id and order.expires_at > moment:
+    closing = order.status == "expired" or local_cancelled
+    order.last_check_at = moment
+    # Mark the final scan durably even on network failure or process interruption.
+    # Older pending orders may already have next_check_at well beyond this deadline.
+    order.next_check_at = (
+        min(moment + timedelta(minutes=1), deadline)
+        if closing and moment < deadline
+        else moment + timedelta(minutes=1)
+    )
+    if closing and moment >= deadline:
+        order.closing_check_until = None
+        order.check_issue = "final_check_unconfirmed"
+    provider_id, kind = provider.id, provider.kind
+    retry_checkout = (
+        order.status == "pending" and not order.provider_order_id and order.expires_at > moment
+    )
+    if retry_checkout:
         db.commit()
         order = ensure_checkout(db, order_id)
-        if not order.provider_order_id and provider.kind != "easypay":
+        if order.status != "pending":
             return order
-        # EasyPay may have accepted the original merchant UUID even when its
-        # checkout response was lost. Its authenticated query validates that
-        # merchant order, amount, currency, and trade number without a new order.
-    provider_id = order.provider_id
+        if not order.provider_order_id and kind != "easypay":
+            return order
+        # EasyPay can authenticate an earlier purchase by merchant UUID alone.
     request = checkout_request(order)
     provider_reference = order.provider_order_id
-    db.commit()
-    adapter = provider_for(provider)
-    evidence = adapter.query_order(request, provider_reference)
-    if evidence.order_id != str(order_id):
-        raise Conflict(msg('billing.theQueryReturnedADifferentPaymentOrder'))
-    return process_confirmation(db, provider_id, evidence)
+    try:
+        adapter = provider_for(provider)
+        db.commit()
+        evidence = adapter.query_order(request, provider_reference)
+        if evidence.order_id != str(order_id):
+            raise Conflict(msg("billing.theQueryReturnedADifferentPaymentOrder"))
+        result = process_confirmation(db, provider_id, evidence)
+        if result.last_check_at == moment and result.status in {"expired", "cancelled", "pending"}:
+            if result.check_issue != "checkout_unconfirmed" or result.status != "pending":
+                result.check_issue = None
+        return result
+    except (ProviderError, Conflict) as exc:
+        db.rollback()
+        result = find_order(db, order_id, lock=True)
+        if result.last_check_at == moment and result.status in {"pending", "expired", "cancelled"}:
+            result.check_issue = (
+                "payment_mismatch"
+                if isinstance(exc, Conflict)
+                else "final_check_unconfirmed"
+                if closing and moment >= deadline
+                else "query_unconfirmed"
+            )
+            db.commit()
+        raise
 
 
 def cancel_order(db: Session, order_id: uuid.UUID, user_id: uuid.UUID) -> BillingOrder:
@@ -470,7 +558,8 @@ def cancel_order(db: Session, order_id: uuid.UUID, user_id: uuid.UUID) -> Billin
         # site's checkout; callbacks and bounded queries can still confirm a
         # payment made using an already issued link.
         order.status = "cancelled"
-        order.next_check_at = min(now(), order.expires_at + EASYPAY_CANCEL_GRACE)
+        order.closing_check_until = order.expires_at + PAYMENT_GRACE
+        order.next_check_at = min(now(), order.closing_check_until)
         audit.record(
             db,
             action="billing.order_cancelled",
@@ -517,7 +606,20 @@ def qr_image(payload: str) -> str | None:
     return "data:image/png;base64," + base64.b64encode(png.getvalue()).decode("ascii")
 
 
-def refund_view(refund: BillingRefund, *, manual_resolution_allowed: bool = False) -> dict:
+def can_resolve_legacy(refund: BillingRefund, moment: datetime) -> bool:
+    return bool(
+        refund.status == "pending"
+        and refund.attempted_at is not None
+        and (
+            refund.check_issue == "manual_review"
+            or refund.attempted_at <= moment - timedelta(minutes=5)
+        )
+    )
+
+
+def refund_view(
+    refund: BillingRefund, *, manual_resolution_allowed: bool = False, admin: bool = False
+) -> dict:
     return {
         "id": refund.id,
         "status": refund.status,
@@ -526,28 +628,105 @@ def refund_view(refund: BillingRefund, *, manual_resolution_allowed: bool = Fals
         "reason": refund.reason,
         "created_at": refund.created_at,
         "manual_resolution_allowed": manual_resolution_allowed,
+        "resolved_at": refund.resolved_at,
+        **(
+            {
+                "check_issue": refund.check_issue,
+                "provider_refund_id": refund.provider_refund_id,
+                "submitted_at": refund.submitted_at,
+            }
+            if admin
+            else {}
+        ),
     }
 
 
 def order_view(
     db: Session, order: BillingOrder, *, admin: bool = False, include_checkout: bool = True
 ) -> dict:
-    provider = db.get(BillingProvider, order.provider_id)
-    refunds = list(
-        db.scalars(
-            select(BillingRefund)
-            .where(BillingRefund.order_id == order.id)
-            .order_by(BillingRefund.created_at.desc())
+    return order_views(db, [order], admin=admin, include_checkout=include_checkout)[0]
+
+
+def order_views(
+    db: Session,
+    rows: Iterable[BillingOrder],
+    *,
+    admin: bool = False,
+    include_checkout: bool = False,
+) -> list[dict]:
+    """Resolve references once per page. Never load provider secrets or build QR codes for lists."""
+    page = list(rows)
+    if not page:
+        return []
+    providers = {
+        row.id: row
+        for row in db.execute(
+            select(BillingProvider.id, BillingProvider.kind, BillingProvider.allow_refunds).where(
+                BillingProvider.id.in_({item.provider_id for item in page})
+            )
         )
+    }
+    by_order: dict[uuid.UUID, list[BillingRefund]] = defaultdict(list)
+    for item in db.scalars(
+        select(BillingRefund)
+        .where(BillingRefund.order_id.in_([row.id for row in page]))
+        .order_by(BillingRefund.created_at.desc(), BillingRefund.id.desc())
+    ):
+        by_order[item.order_id].append(item)
+    plan_orders = [row.id for row in page if row.plan_id is not None]
+    terms = (
+        {
+            term.order_id: term
+            for term in db.scalars(
+                select(MembershipTerm).where(MembershipTerm.order_id.in_(plan_orders))
+            )
+        }
+        if plan_orders
+        else {}
+    )
+    owners = (
+        dict(
+            db.execute(
+                select(User.id, User.email).where(User.id.in_({item.user_id for item in page}))
+            )
+            .tuples()
+            .all()
+        )
+        if admin
+        else {}
     )
     moment = now()
-    can_checkout = (
-        not admin and include_checkout and order.status == "pending" and order.expires_at > moment
-    )
-    term = db.get(MembershipTerm, order.id) if order.plan_id is not None else None
+    return [
+        _order_view(
+            row,
+            providers[row.provider_id],
+            by_order[row.id],
+            terms.get(row.id),
+            owners.get(row.user_id),
+            moment,
+            admin,
+            include_checkout,
+        )
+        for row in page
+    ]
+
+
+def _order_view(
+    order: BillingOrder,
+    provider,
+    refunds: list[BillingRefund],
+    term: MembershipTerm | None,
+    email: str | None,
+    moment: datetime,
+    admin: bool,
+    include_checkout: bool,
+) -> dict:
+    memberships.validate_term(order, term)
+    status = "expired" if order.status == "pending" and order.expires_at <= moment else order.status
+    can_checkout = not admin and include_checkout and status == "pending"
     result = {
         "id": order.id,
-        "status": order.status,
+        "status": status,
         "type": "membership" if order.plan_id is not None else "credits",
         "plan_id": order.plan_id,
         "membership_days": order.membership_days,
@@ -565,7 +744,7 @@ def order_view(
         "refunded_minor": order.refunded_minor,
         "cancel_allowed": (
             not admin
-            and order.status == "pending"
+            and status == "pending"
             and (provider.kind == "easypay" or bool(order.provider_order_id))
         ),
         "cancel_mode": "local" if provider.kind == "easypay" else "provider",
@@ -573,8 +752,9 @@ def order_view(
             refund_view(
                 item,
                 manual_resolution_allowed=(
-                    admin and provider.kind == "easypay" and item.status == "pending"
+                    admin and provider.kind == "easypay" and can_resolve_legacy(item, moment)
                 ),
+                admin=admin,
             )
             for item in refunds
         ],
@@ -584,7 +764,7 @@ def order_view(
             and order.status == "completed"
             and order.refunded_minor < order.amount_minor
             and not any(item.status in {"requested", "pending"} for item in refunds)
-            and (order.plan_id is None or memberships.can_refund(db, order))
+            and (order.plan_id is None or memberships.refundable_term(order, term))
         ),
     }
     if order.conversion_rate is not None:
@@ -594,6 +774,13 @@ def order_view(
             "rate": rate_text(order.conversion_rate),
         }
     if admin:
-        owner = db.get(User, order.user_id)
-        result.update(user_id=order.user_id, user_email=owner.email if owner else None)
+        result.update(
+            user_id=order.user_id,
+            user_email=email,
+            provider_id=order.provider_id,
+            provider_order_id=order.provider_order_id,
+            payment_id=order.payment_id,
+            check_issue=order.check_issue,
+            last_check_at=order.last_check_at,
+        )
     return result

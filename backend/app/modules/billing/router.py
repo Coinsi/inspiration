@@ -3,16 +3,17 @@
 import ipaddress
 import re
 import uuid
+from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
-from sqlalchemy import String, cast, func, or_, select
+from sqlalchemy import String, case, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session, aliased, defer
 from starlette.concurrency import run_in_threadpool
 
 from app.core import audit
@@ -37,9 +38,9 @@ from app.models.billing import (
 )
 from app.models.generation import GenerationJob
 from app.models.identity import User
-from app.modules.billing import memberships, orders, refunds
+from app.modules.billing import activity, finance, memberships, orders, refunds, statements
 from app.modules.billing import wallet as credit_wallet
-from app.modules.billing.providers import provider_catalog, validate_provider_config
+from app.modules.billing.providers import ReviewNotice, provider_catalog, validate_provider_config
 
 router = APIRouter(tags=["billing"])
 DB = Annotated[Session, Depends(get_db, scope="function")]
@@ -124,9 +125,28 @@ class CheckoutIn(Input):
     provider_id: uuid.UUID
     idempotency_key: uuid.UUID
     expected_amount_minor: Money | None = None
+    expected_currency: Currency | None = None
+    expected_credits: Credits | None = None
+    expected_membership_days: int | None = Field(default=None, strict=True, ge=1, le=3650)
 
 
 class RefundIn(Input):
+    reason: Reason
+    idempotency_key: uuid.UUID | None = None
+
+
+class StatementIn(Input):
+    provider_id: uuid.UUID
+    day: date
+    content: str = Field(max_length=statements.MAX_BYTES)
+    confirm: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+
+
+class SyncIn(Input):
+    enabled: bool = Field(strict=True)
+
+
+class FindingIn(Input):
     reason: Reason
 
 
@@ -250,14 +270,85 @@ def _audit(db, user, action, ident=None):
     audit.record(db, action=action, user_id=user.id, target_type="billing", target_id=ident)
 
 
+def _member_summary(db: Session, user_id: uuid.UUID, moment) -> dict:
+    term = MembershipTerm
+    active = (term.status == "granted") & (term.starts_at <= moment) & (term.expires_at > moment)
+    terms = db.execute(
+        select(
+            term.plan_id,
+            func.max(term.expires_at).label("until"),
+            func.min(term.expires_at).filter(active & (term.available > 0)).label("current_expiry"),
+            func.sum(term.available).filter(active).label("remaining"),
+            func.sum(term.reserved + case(
+                (term.status == "refund_pending", term.available), else_=0,
+            )).label("held"),
+        )
+        .where(
+            term.user_id == user_id,
+            term.status.in_(("granted", "refund_pending")),
+            or_(term.expires_at > moment, term.reserved > 0, term.status == "refund_pending"),
+        )
+        .group_by(term.plan_id)
+    ).all()
+    return {
+        "member_balance": sum(int(row.remaining or 0) for row in terms),
+        "member_reserved": sum(int(row.held or 0) for row in terms),
+        "next_expiry": min(
+            (row.current_expiry for row in terms if row.current_expiry), default=None
+        ),
+        "renew_after": {str(row.plan_id): row.until for row in terms if row.until > moment},
+    }
+
+
+def purchase_context(db: Session, user_id: uuid.UUID) -> dict:
+    """Bounded purchase context; no ledger history, checkout links or per-plan requests."""
+    moment = orders.now()
+    open_orders = db.execute(
+        select(
+            BillingOrder.id,
+            BillingOrder.pack_name,
+            BillingOrder.pack_id,
+            BillingOrder.plan_id,
+            BillingOrder.status,
+            BillingOrder.provider_id,
+            BillingOrder.currency,
+            BillingOrder.amount_minor,
+            BillingOrder.credits,
+            BillingOrder.membership_days,
+            BillingOrder.expires_at,
+        )
+        .where(
+            BillingOrder.user_id == user_id,
+            or_(
+                BillingOrder.status == "paid",
+                (BillingOrder.status == "pending") & (BillingOrder.expires_at > moment),
+            ),
+        )
+        .order_by(BillingOrder.created_at.desc(), BillingOrder.id.desc())
+        .limit(orders.MAX_ACTIVE_ORDERS + 1)
+    )
+    return {
+        "balance": db.scalar(
+            select(CreditAccount.available).where(CreditAccount.user_id == user_id)
+        )
+        or 0,
+        **_member_summary(db, user_id, moment),
+        "open_orders": [dict(row._mapping) for row in open_orders],
+    }
+
+
 @router.get("/billing/catalog")
-def catalog(db: DB, _: Current):
+def catalog(db: DB, user: Current, include_account: bool = False):
     preferences = orders.config(db)
+    context = {"account": purchase_context(db, user.id)} if include_account else {}
     if not preferences.enabled:
-        return {"enabled": False, "packs": [], "plans": [], "providers": []}
+        return {"enabled": False, "packs": [], "plans": [], "providers": [], **context}
     providers = list(
         db.scalars(
-            select(BillingProvider).where(BillingProvider.active).order_by(BillingProvider.name)
+            select(BillingProvider)
+            .options(defer(BillingProvider.config_enc))
+            .where(BillingProvider.active)
+            .order_by(BillingProvider.name, BillingProvider.id)
         )
     )
     currencies = {provider.currency for provider in providers}
@@ -294,6 +385,7 @@ def catalog(db: DB, _: Current):
             view["payment_amounts"] = converted
         plan_views.append(view)
     return {
+        **context,
         "enabled": True,
         "packs": [
             _pack_view(pack)
@@ -308,17 +400,48 @@ def catalog(db: DB, _: Current):
     }
 
 
+@router.get("/billing/activity")
+def credit_activity(
+    db: DB,
+    user: Current,
+    limit: int = Query(20, ge=1, le=50),
+    before: str | None = Query(None, max_length=100),
+):
+    return activity.page(db, user.id, limit=limit, before=before)
+
+
 @router.get("/billing/wallet")
-def wallet(db: DB, user: Current):
-    account = db.get(CreditAccount, user.id)
-    entries = db.scalars(
-        select(CreditEntry)
-        .where(CreditEntry.user_id == user.id)
-        .order_by(CreditEntry.created_at.desc(), CreditEntry.id.desc())
-        .limit(50)
+def wallet(db: DB, user: Current, include_membership: bool = False, include_entries: bool = True):
+    if include_membership:
+        account, purchase_enabled = db.execute(
+            select(CreditAccount, BillingSettings.enabled)
+            .select_from(User)
+            .outerjoin(CreditAccount, CreditAccount.user_id == User.id)
+            .outerjoin(BillingSettings, BillingSettings.id == 1)
+            .where(User.id == user.id)
+        ).one()
+    else:
+        account = db.get(CreditAccount, user.id)
+    entries = (
+        db.scalars(
+            select(CreditEntry)
+            .where(CreditEntry.user_id == user.id)
+            .order_by(CreditEntry.created_at.desc(), CreditEntry.id.desc())
+            .limit(50)
+        )
+        if include_entries
+        else ()
     )
     return {
         **credit_wallet.balance_view(account),
+        **(
+            {
+                "purchase_enabled": bool(purchase_enabled),
+                **_member_summary(db, user.id, orders.now()),
+            }
+            if include_membership
+            else {}
+        ),
         "entries": [
             {
                 "id": entry.id,
@@ -464,12 +587,13 @@ def list_orders(
 ):
     rows = db.scalars(
         select(BillingOrder)
+        .options(defer(BillingOrder.checkout_url), defer(BillingOrder.qr_payload))
         .where(BillingOrder.user_id == user.id)
         .order_by(BillingOrder.created_at.desc(), BillingOrder.id.desc())
         .limit(limit)
         .offset(offset)
     )
-    return [orders.order_view(db, row, include_checkout=False) for row in rows]
+    return orders.order_views(db, rows)
 
 
 @router.post("/billing/orders")
@@ -489,6 +613,9 @@ def create_order(data: CheckoutIn, request: Request, db: DB, user: Current):
         client_ip=address,
         is_mobile=any(item in user_agent for item in ("mobile", "android", "iphone", "ipad")),
         expected_amount_minor=data.expected_amount_minor,
+        expected_currency=data.expected_currency,
+        expected_credits=data.expected_credits,
+        expected_membership_days=data.expected_membership_days,
     )
     return orders.order_view(db, row)
 
@@ -511,7 +638,7 @@ def cancel_order(order_id: uuid.UUID, db: DB, user: Current):
 
 @router.post("/billing/orders/{order_id}/refund-request")
 def request_refund(order_id: uuid.UUID, data: RefundIn, db: DB, user: Current):
-    refunds.make_request(db, order_id, user.id, data.reason)
+    refunds.make_request(db, order_id, user.id, data.reason, idempotency_key=data.idempotency_key)
     return orders.order_view(db, orders.find_order(db, order_id, user_id=user.id))
 
 
@@ -529,12 +656,25 @@ def _receive_notification(
     if is_get and provider.kind != "easypay":
         raise HTTPException(status_code=405, detail="Method Not Allowed", headers={"Allow": "POST"})
     try:
-        evidence = orders.provider_for(provider).verify_webhook(raw, headers)
+        adapter = orders.provider_for(provider)
+        kind = provider.kind
+        # EasyPay verifies notifications with a live merchant query.
+        db.commit()
+        evidence = adapter.verify_webhook(raw, headers)
     except ValueError as exc:
         raise CapabilityUnsupported(msg('billing.paymentNotificationVerificationFailed')) from exc
-    if evidence is not None:
-        orders.process_confirmation(db, provider_id, evidence)
-    return provider.kind
+    if isinstance(evidence, ReviewNotice):
+        finance.process_notice(db, provider_id, evidence)
+    elif evidence is not None:
+        try:
+            orders.process_confirmation(db, provider_id, evidence)
+        except (Conflict, NotFound, CapabilityUnsupported):
+            if evidence.state == "paid":
+                db.rollback()
+                finance.payment_alert(db, provider_id, evidence)
+                db.commit()
+            raise
+    return kind
 
 
 @router.post("/billing/webhook/{provider_id}", include_in_schema=False, status_code=204)
@@ -761,12 +901,70 @@ def create_provider(data: ProviderIn, db: DB, user: Super):
 def update_provider(provider_id: uuid.UUID, data: ProviderEdit, db: DB, user: Super):
     row = db.get(BillingProvider, provider_id)
     if row is None:
-        raise NotFound(msg('billing.paymentChannelDoesNotExist'))
+        raise NotFound(msg("billing.paymentChannelDoesNotExist"))
     # Credentials stay attached to this instance for historical orders. A new
     # merchant account gets a separate instance and its own callback URL.
     row.name, row.active, row.allow_refunds = data.name, data.active, data.allow_refunds
     _audit(db, user, "billing.provider_updated", row.id)
     return _provider_view(row)
+
+
+@router.get("/admin/billing/finance/attention")
+def finance_attention(db: DB, _: Super):
+    return finance.operations(db)
+
+
+@router.get("/admin/billing/finance")
+def finance_overview(db: DB, _: Super, day: date | None = None):
+    return finance.dashboard(db, day or orders.now().date())
+
+
+@router.get("/admin/billing/finance/findings")
+def finance_findings(
+    db: DB,
+    _: Super,
+    resolved: bool = False,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
+):
+    return finance.findings(db, resolved=resolved, offset=offset, limit=limit)
+
+
+@router.post("/admin/billing/finance/findings/{finding_id}/resolve")
+def resolve_finding(db: DB, user: Super, finding_id: uuid.UUID, data: FindingIn):
+    return finance.resolve(db, finding_id, user.id, data.reason)
+
+
+@router.post("/admin/billing/finance/statements")
+def reconcile_statement(db: DB, user: Super, data: StatementIn):
+    return statements.reconcile(
+        db,
+        data.provider_id,
+        data.day,
+        statements.parse_csv(data.content),
+        actor=user.id,
+        confirm=data.confirm,
+    )
+
+
+@router.patch("/admin/billing/finance/providers/{provider_id}/sync")
+def sync_statements(db: DB, user: Super, provider_id: uuid.UUID, data: SyncIn):
+    return finance.configure_sync(db, provider_id, data.enabled, user.id)
+
+
+@router.get("/admin/billing/finance/export")
+def export_ledger(db: DB, user: Super, provider_id: uuid.UUID, day: date, template: bool = False):
+    content = statements.export_csv(db, provider_id, day, user.id, template=template)
+    name = "template" if template else f"ledger-{day.isoformat()}"
+    return Response(
+        content,
+        media_type="text/csv",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": f'attachment; filename="billing-{name}.csv"',
+        },
+    )
 
 
 @router.get("/admin/billing/orders")
@@ -779,10 +977,36 @@ def admin_orders(
     order_id: uuid.UUID | None = None,
     search: Annotated[str | None, Query(min_length=1, max_length=254)] = None,
     refund_attention: bool = False,
+    attention: Literal["requests", "overdue", "orders"] | None = None,
 ):
-    stmt = select(BillingOrder)
-    if status is not None:
+    stmt = select(BillingOrder).options(
+        defer(BillingOrder.checkout_url), defer(BillingOrder.qr_payload)
+    )
+    moment = orders.now()
+    if status == "expired":
+        stmt = stmt.where(
+            or_(
+                BillingOrder.status == "expired",
+                (BillingOrder.status == "pending") & (BillingOrder.expires_at <= moment),
+            )
+        )
+    elif status == "pending":
+        stmt = stmt.where(BillingOrder.status == "pending", BillingOrder.expires_at > moment)
+    elif status is not None:
         stmt = stmt.where(BillingOrder.status == status)
+    if attention == "orders":
+        stmt = stmt.where(finance.order_attention(moment))
+    elif attention:
+        condition = (
+            finance.attention(moment)
+            if attention == "overdue"
+            else BillingRefund.status == "requested"
+        )
+        stmt = stmt.where(
+            select(BillingRefund.id)
+            .where(BillingRefund.order_id == BillingOrder.id, condition)
+            .exists()
+        )
     if order_id is not None:
         stmt = stmt.where(BillingOrder.id == order_id)
     if search and search.strip():
@@ -793,6 +1017,8 @@ def admin_orders(
                 User.username.icontains(term, autoescape=True),
                 cast(BillingOrder.id, String).icontains(term, autoescape=True),
                 cast(BillingOrder.user_id, String).icontains(term, autoescape=True),
+                BillingOrder.provider_order_id == term,
+                BillingOrder.payment_id == term,
             )
         )
     if refund_attention:
@@ -809,7 +1035,7 @@ def admin_orders(
         .limit(limit)
         .offset(offset)
     )
-    return [orders.order_view(db, row, admin=True) for row in rows]
+    return orders.order_views(db, rows, admin=True)
 
 
 @router.post("/admin/billing/orders/{order_id}/check")

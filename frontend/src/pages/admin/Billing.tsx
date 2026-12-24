@@ -6,6 +6,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Plus, RefreshCw, ShieldCheck } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { financePath, isOrderQueue, issueLabel, queueLabel, type Operations } from "@/lib/billingFinance";
 import {
   billingCurrencies,
   billingDate,
@@ -35,10 +36,12 @@ import { Empty, ErrorNotice, Heading, Loading } from "./shared";
 import { useAdminUnsaved } from "./navigation";
 import { Reservations } from "./BillingReservations";
 import { BillingPlans } from "./BillingPlans";
+import { BillingFinance, OperationsNotice } from "./BillingFinance";
 import "../billing.css";
 
 type Tab =
   | "orders"
+  | "finance"
   | "plans"
   | "packs"
   | "providers"
@@ -46,6 +49,7 @@ type Tab =
   | "reservations";
 const getTabs = localizedData((): [Tab, string][] => ([
   ["orders", uiText("administration:orderAndRefunds")],
+  ["finance", uiText("billing:financeTab")],
   ["plans", uiText("administration:membershipPlan")],
   ["packs", uiText("administration:pointsPack")],
   ["providers", uiText("administration:paymentChannels")],
@@ -73,13 +77,16 @@ export default function AdminBilling() {
 function BillingManager({ viewerId }: { viewerId: string }) {
   const { t: uiText } = useI18n();
   const [params, setParams] = useSearchParams();
-  const [tab, setTab] = useState<Tab>(params.get("tab") === "reservations" ? "reservations" : "orders");
+  const [tab, setTab] = useState<Tab>(() => getTabs().find(([key]) => params.get("tab") === key)?.[0] ?? "orders");
   const [editPack, setEditPack] = useState<CreditPack | "new" | null>(null);
   const [editProvider, setEditProvider] = useState<
     PaymentProvider | "new" | null
   >(null);
   const [selected, select] = useState<string | null>(null);
-  const [filter, setFilter] = useState("");
+  const [filter, setFilter] = useState(() => {
+    const queue = params.get("attention") ?? "";
+    return isOrderQueue(queue) ? queue : "";
+  });
   const [search, setSearch] = useState(params.get("order") ?? "");
   const [searchTerm, setSearchTerm] = useState(params.get("order") ?? "");
   const [offset, setOffset] = useState(0);
@@ -100,8 +107,15 @@ function BillingManager({ viewerId }: { viewerId: string }) {
     offset: String(offset),
   });
   if (searchTerm) orderParams.set("search", searchTerm);
-  if (filter && filter !== "refund") orderParams.set("status", filter);
+  if (isOrderQueue(filter)) orderParams.set("attention", filter);
+  else if (filter && filter !== "refund") orderParams.set("status", filter);
   if (filter === "refund") orderParams.set("refund_attention", "true");
+  const ops = useQuery({
+    queryKey: ["admin", "billing", "attention"],
+    queryFn: ({ signal }) => api.get<Operations>(`${financePath}/attention`, { signal }),
+    enabled: tab === "orders",
+    refetchInterval: 60_000,
+  });
   const orders = useQuery({
     queryKey: ["admin", "billing", "orders", orderParams.toString()],
     queryFn: ({ signal }) =>
@@ -141,7 +155,21 @@ function BillingManager({ viewerId }: { viewerId: string }) {
       api.get<BillingSettings>("/admin/billing/settings", { signal }),
     enabled: tab === "settings" || tab === "providers",
   });
-  const order = orders.data?.find((item) => item.id === selected);
+  // A successful action can remove the order from a filtered list while its receipt is open.
+  const inList = tab === "orders" && !orders.isPlaceholderData
+    ? orders.data?.find((row) => row.id === selected) : undefined;
+  const detail = useQuery({
+    queryKey: ["admin", "billing", "detail", selected],
+    enabled: !!selected && !inList,
+    queryFn: async ({ signal }) => {
+      const rows = await api.get<PaymentOrder[]>(
+        `/admin/billing/orders?order_id=${encodeURIComponent(selected!)}&limit=1`, { signal },
+      );
+      return rows.find((row) => row.id === selected) ?? null;
+    },
+    staleTime: 15_000,
+  });
+  const order = inList ?? detail.data;
   const filtered = orders.data ?? [];
 
   async function refresh() {
@@ -176,6 +204,7 @@ function BillingManager({ viewerId }: { viewerId: string }) {
     try {
       const updated = await api.post<PaymentOrder>(path, body);
       if (updated?.id) {
+        qc.setQueryData(["admin", "billing", "detail", updated.id], updated);
         qc.setQueriesData<PaymentOrder[]>(
           { queryKey: ["admin", "billing", "orders"] },
           (current) =>
@@ -215,7 +244,7 @@ function BillingManager({ viewerId }: { viewerId: string }) {
       return;
     setSettingsDirty(false);
     setTab(next);
-    setParams(next === "reservations" ? {tab: next} : {}, {replace: true});
+    setParams(next === "orders" ? {} : { tab: next }, { replace: true });
     setError(null);
   }
   return (
@@ -238,23 +267,42 @@ function BillingManager({ viewerId }: { viewerId: string }) {
         ))}
       </nav>
       {error != null && !selected && <ErrorNotice error={error} />}
-      {tab !== "reservations" && tab !== "plans" && currentQuery.error && (
+      {tab !== "reservations" && tab !== "plans" && tab !== "finance" && currentQuery.error && (
         <ErrorNotice
           error={currentQuery.error}
           retry={() => void currentQuery.refetch()}
         />
       )}
-      {tab !== "reservations" && tab !== "plans" && currentQuery.isLoading && (
+      {tab !== "reservations" && tab !== "plans" && tab !== "finance" && currentQuery.isLoading && (
         <Loading />
       )}
       {tab === "reservations" && <Reservations />}
       {tab === "plans" && <BillingPlans />}
+      {tab === "finance" && <BillingFinance
+        onInspect={(queue, id) => {
+          if (id) {
+            setError(null);
+            select(id);
+            return;
+          }
+          setFilter(queue ?? "");
+          setSearch("");
+          setSearchTerm("");
+          setOffset(0);
+          setError(null);
+          setTab("orders");
+          setParams(queue ? { attention: queue } : {}, { replace: true });
+        }}
+      />}
+      {tab === "orders" && ops.data && (
+        <OperationsNotice data={ops.data} onOpen={() => void changeTab("finance")} />
+      )}
       {tab === "orders" && orders.data && (
         <section className="admin-panel">
           <div className="billing-toolbar">
             <Input
               aria-label={uiText("administration:searchForOrderNumberOrUser")}
-              placeholder={uiText("administration:orderNumberUserEmailOrUserId")}
+              placeholder={uiText("billing:orderSearch")}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -263,11 +311,15 @@ function BillingManager({ viewerId }: { viewerId: string }) {
               value={filter}
               onValueChange={(value) => {
                 setFilter(value);
+                setParams(isOrderQueue(value) ? { attention: value } : {}, { replace: true });
                 setOffset(0);
               }}
             >
               <option value="">{uiText("administration:allStates")}</option>
               <option value="refund">{uiText("administration:refundProcessingRequired")}</option>
+              {(["requests", "overdue", "orders"] as const).map((key) => (
+                <option key={key} value={key}>{queueLabel(key)}</option>
+              ))}
               {(
                 [
                   "pending",
@@ -335,7 +387,8 @@ function BillingManager({ viewerId }: { viewerId: string }) {
                         <span className={`billing-status is-${item.status}`}>
                           {paymentOrderLabel(item)}
                         </span>
-                        {item.refunds.length > 0 && (
+                        {item.check_issue && <small className="billing-table-note">{issueLabel(item.check_issue)}</small>}
+                        {item.refunds.length > 0 && ["failed", "rejected"].includes(item.refunds[0].status) && (
                           <small className="billing-table-note">
                             {refundLabel(item.refunds[0].status)}
                           </small>
@@ -545,11 +598,15 @@ function BillingManager({ viewerId }: { viewerId: string }) {
       </Modal>
       <Modal
         open={!!selected}
+        closeDisabled={busy}
         onClose={() => select(null)}
         title={uiText("administration:paymentOrders")}
         width={680}
       >
         {error != null && <ErrorNotice error={error} />}
+        {!order && detail.isLoading && <Loading />}
+        {!order && detail.error && <ErrorNotice error={detail.error} retry={detail.refetch} />}
+        {!order && detail.isSuccess && <Empty>{uiText("administration:noPaymentOrdersMatchingTheCriteriaFound")}</Empty>}
         {order && (
           <>
             <p className="billing-muted billing-order-user">{uiText("administration:user")}{order.user_email || order.user_id}
@@ -579,7 +636,7 @@ function BillingManager({ viewerId }: { viewerId: string }) {
             />
             {order.refunds
               .filter(
-                (r) => r.status !== "succeeded" && r.status !== "rejected",
+                (r) => r.status === "requested" || r.status === "pending",
               )
               .map((refund) => (
                 <div className="billing-refund-operation" key={refund.id}>
@@ -611,8 +668,7 @@ function BillingManager({ viewerId }: { viewerId: string }) {
                         >{uiText("administration:rejectionOfApplication")}</Button>
                       </>
                     )}
-                    {(refund.status === "pending" ||
-                      refund.status === "failed") && (
+                    {refund.status === "pending" && (
                       <Button
                         variant="outline"
                         disabled={busy}

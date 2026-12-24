@@ -75,9 +75,9 @@ trap rollback ERR
 if [[ -n "$previous" && -f "$previous/compose.yml" && ( "$backend_changed" == true || "$schema_changed" == true ) ]]; then
     # Frontend-only updates leave API and long-running workers alone.
     if [[ "$schema_changed" == true ]]; then
-        "${compose[@]}" --profile temporal stop -t 120 api worker web temporal-worker
+        "${compose[@]}" --profile temporal stop -t 120 api worker web temporal-worker billing-worker
     else
-        "${compose[@]}" --profile temporal stop -t 120 worker temporal-worker
+        "${compose[@]}" --profile temporal stop -t 120 worker temporal-worker billing-worker
     fi
     "${compose[@]}" exec -T postgres pg_dump -U inspiration -d inspiration -Fc > "$root/backups/before-$(date -u +%Y%m%dT%H%M%SZ)-$release.dump"
 fi

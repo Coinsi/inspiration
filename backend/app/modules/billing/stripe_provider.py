@@ -15,14 +15,21 @@ import hmac
 import json
 import re
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
 
 import httpx
 
-from .providers import Checkout, CheckoutRequest, PaymentEvidence, ProviderError, RefundEvidence
+from .providers import (
+    Checkout,
+    CheckoutRequest,
+    PaymentEvidence,
+    ProviderError,
+    RefundEvidence,
+    ReviewNotice,
+)
 
 _API = "https://api.stripe.com"
 _VERSION = "2026-11-18.endive"
@@ -237,11 +244,14 @@ class StripeProvider:
             raise ProviderError("Untrusted Stripe Checkout URL")
         return Checkout(provider_order_id=evidence.provider_order_id, checkout_url=checkout_url)
 
-    def _list(self, path: str, params: dict[str, str]) -> list[dict[str, Any]]:
-        items = []
+    def _iter_items(
+        self, path: str, params: dict[str, str], *, max_pages: int = _MAX_PAGES
+    ) -> Iterator[dict[str, Any]]:
+        # Retain at most one page of expanded payment details. The callers fully
+        # exhaust this iterator or fail without applying a partial result.
         query = {**params, "limit": "100"}
         seen = set()
-        for _ in range(_MAX_PAGES):
+        for _ in range(max_pages):
             result = self._request("GET", path, params=query)
             page = result.get("data")
             if (
@@ -251,9 +261,9 @@ class StripeProvider:
                 or type(result.get("has_more")) is not bool
             ):
                 raise ProviderError("Invalid Stripe list response")
-            items.extend(page)
+            yield from page
             if not result["has_more"]:
-                return items
+                return
             cursor = page[-1].get("id") if page else None
             if not isinstance(cursor, str) or cursor in seen:
                 raise ProviderError("Incomplete Stripe reconciliation")
@@ -274,7 +284,7 @@ class StripeProvider:
             end = int(order.expires_at.timestamp())
             matches = [
                 item
-                for item in self._list(
+                for item in self._iter_items(
                     "/v1/checkout/sessions",
                     {
                         "created[gte]": str(end - 86400),
@@ -316,7 +326,76 @@ class StripeProvider:
             pass
         return self.query_order(order, provider_order_id)
 
-    def verify_webhook(self, raw: bytes, headers: Mapping[str, str]) -> PaymentEvidence | None:
+    def daily_movements(self, day, currency):
+        """Read-only, opted-in direct merchant statement. Never mix settlement currencies."""
+        from .statements import MAX_ROWS, Movement, window
+
+        start, end = window(day)
+        params = {
+            "created[gte]": str(int(start.timestamp())),
+            "created[lt]": str(int(end.timestamp())),
+            "expand[]": "data.balance_transaction",
+        }
+        items = []
+        for kind, path in (("payment", "/v1/charges"), ("refund", "/v1/refunds")):
+            for obj in self._iter_items(path, params, max_pages=(MAX_ROWS + 99) // 100):
+                if kind == "payment" or "livemode" in obj:
+                    self._mode(obj)
+                if obj.get("object") != ("charge" if kind == "payment" else "refund"):
+                    raise ProviderError("Invalid Stripe statement item")
+                if obj.get("status") != "succeeded" or _currency(obj.get("currency")) != currency:
+                    continue
+                if kind == "payment" and obj.get("captured") is not True:
+                    continue
+                if len(items) >= MAX_ROWS:
+                    raise ProviderError("Stripe daily statement exceeds the reconciliation limit")
+                amount = _money(
+                    obj.get("amount_captured") if kind == "payment" else obj.get("amount")
+                )
+                txn = obj.get("balance_transaction")
+                fee = None
+                if (
+                    isinstance(txn, dict)
+                    and txn.get("currency") == currency
+                    and type(txn.get("fee")) is int
+                ):
+                    fee = txn["fee"]
+                metadata = obj.get("metadata") or {}
+                if not isinstance(metadata, dict):
+                    raise ProviderError("Invalid Stripe metadata")
+
+                def reference(key, fields=metadata):
+                    value = fields.get(key)
+                    try:
+                        return UUID(value) if isinstance(value, str) else None
+                    except ValueError:
+                        return None
+
+                if kind == "payment":
+                    payment = obj.get("payment_intent")
+                    ident = (
+                        _identifier(payment, "pi_")
+                        if payment
+                        else _identifier(obj.get("id"), "ch_")
+                    )
+                else:
+                    ident = _identifier(obj.get("id"), "re_")
+                items.append(
+                    Movement(
+                        kind,
+                        ident,
+                        reference("order_id"),
+                        reference("refund_id") if kind == "refund" else None,
+                        currency,
+                        amount,
+                        fee,
+                    )
+                )
+        return items
+
+    def verify_webhook(
+        self, raw: bytes, headers: Mapping[str, str]
+    ) -> PaymentEvidence | ReviewNotice | None:
         if len(raw) > _MAX_WEBHOOK_BYTES:
             raise ProviderError("Invalid Stripe notification")
         header = {key.lower(): value for key, value in headers.items()}.get("stripe-signature", "")
@@ -354,6 +433,39 @@ class StripeProvider:
         event_type = event.get("type")
         if not isinstance(event_type, str):
             raise ProviderError("Invalid Stripe event type")
+        if event_type in {
+            "charge.dispute.created",
+            "charge.dispute.closed",
+            "charge.dispute.funds_withdrawn",
+            "charge.dispute.funds_reinstated",
+            "refund.created",
+            "refund.updated",
+            "refund.failed",
+        }:
+            data = event.get("data")
+            obj = data.get("object") if isinstance(data, dict) else None
+            is_refund = event_type.startswith("refund.")
+            if not isinstance(obj, dict) or obj.get("object") != (
+                "refund" if is_refund else "dispute"
+            ):
+                raise ProviderError("Invalid Stripe review event")
+            # Refund objects omit livemode. The containing event mode was checked above.
+            if "livemode" in obj:
+                self._mode(obj)
+            metadata = obj.get("metadata") or {}
+            return ReviewNotice(
+                kind="refund" if is_refund else event_type.split(".")[-1],
+                reference=_identifier(obj.get("id"), "re_" if is_refund else "dp_"),
+                payment_id=_identifier(obj.get("payment_intent"), "pi_")
+                if obj.get("payment_intent")
+                else _identifier(obj.get("charge"), "ch_"),
+                amount_minor=_money(obj.get("amount")),
+                currency=_currency(obj.get("currency")),
+                state=obj.get("status") if is_refund else None,
+                refund_id=metadata.get("refund_id")
+                if is_refund and isinstance(metadata, dict)
+                else None,
+            )
         if event_type not in {
             "checkout.session.completed",
             "checkout.session.async_payment_succeeded",
@@ -422,7 +534,7 @@ class StripeProvider:
     def _find_refund(self, payment_id: str, refund_id: str) -> dict[str, Any] | None:
         matches = [
             item
-            for item in self._list("/v1/refunds", {"payment_intent": payment_id})
+            for item in self._iter_items("/v1/refunds", {"payment_intent": payment_id})
             if isinstance(item.get("metadata"), dict)
             and item["metadata"].get("refund_id") == refund_id
         ]

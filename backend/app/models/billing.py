@@ -1,13 +1,14 @@
 """Payment orders and the personal points ledger."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -17,6 +18,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -73,6 +75,8 @@ class BillingProvider(Base, TimestampMixin):
     config_enc: Mapped[bytes] = mapped_column(LargeBinary)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     allow_refunds: Mapped[bool] = mapped_column(Boolean, default=True)
+    statement_from: Mapped[date | None] = mapped_column(Date)
+    statement_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class MembershipPlan(Base, TimestampMixin):
@@ -140,6 +144,10 @@ class BillingOrder(Base, TimestampMixin):
     payment_id: Mapped[str | None] = mapped_column(String(200))
     checkout_url: Mapped[str | None] = mapped_column(Text)
     qr_payload: Mapped[str | None] = mapped_column(Text)
+    checkout_lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    closing_check_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    check_issue: Mapped[str | None] = mapped_column(String(32))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     next_check_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -178,6 +186,13 @@ class BillingOrder(Base, TimestampMixin):
         ),
         Index("ix_billing_order_reconcile", "status", "next_check_at"),
         Index("ix_billing_order_plan_id", "plan_id"),
+        Index("ix_billing_order_paid", "paid_at", "provider_id"),
+        Index("ix_billing_order_completed", "completed_at"),
+        Index("ix_billing_order_closing", "next_check_at", "id",
+              postgresql_where=text("closing_check_until IS NOT NULL")),
+        Index("ix_billing_order_pending_review", "check_issue",
+              postgresql_where=text("check_issue IS NOT NULL")),
+        Index("ix_billing_order_owner_time", "user_id", "created_at", "id"),
     )
 
 
@@ -194,6 +209,10 @@ class BillingRefund(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(24), default="requested")
     provider_refund_id: Mapped[str | None] = mapped_column(String(200))
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    attempted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    check_issue: Mapped[str | None] = mapped_column(String(32))
     next_check_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
@@ -204,6 +223,70 @@ class BillingRefund(Base, TimestampMixin):
             name="ck_billing_refund_status",
         ),
         Index("ix_billing_refund_reconcile", "status", "next_check_at"),
+        Index("ix_billing_refund_resolved", "resolved_at", "order_id"),
+        Index("ix_billing_refund_provider_ref", "provider_refund_id"),
+    )
+
+
+class BillingRecovery(Base):
+    """Shared scheduling and health for API fallback and dedicated reconcilers."""
+    __tablename__ = "billing_recovery"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    token: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True))
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    checked: Mapped[int] = mapped_column(Integer, server_default="0")
+    errors: Mapped[int] = mapped_column(Integer, server_default="0")
+    audited_through: Mapped[date | None] = mapped_column(Date)
+    __table_args__ = (CheckConstraint("id = 1", name="ck_billing_recovery_singleton"),)
+
+
+class BillingStatement(Base, TimestampMixin):
+    """One canonical daily channel statement per provider. Never store raw uploads."""
+    __tablename__ = "billing_statement"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    provider_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("billing_provider.id"))
+    day: Mapped[date] = mapped_column(Date)
+    currency: Mapped[str] = mapped_column(String(3))
+    source: Mapped[str] = mapped_column(String(20))
+    digest: Mapped[str] = mapped_column(String(64))
+    review_digest: Mapped[str] = mapped_column(String(64))
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user.id"))
+    row_count: Mapped[int] = mapped_column(Integer)
+    paid_minor: Mapped[int] = mapped_column(BigInteger)
+    refunded_minor: Mapped[int] = mapped_column(BigInteger)
+    fee_minor: Mapped[int | None] = mapped_column(BigInteger)
+    __table_args__ = (
+        UniqueConstraint("provider_id", "day", name="uq_billing_statement_day"),
+        Index("ix_billing_statement_day", "day"),
+    )
+
+
+class BillingFinding(Base, TimestampMixin):
+    """Review items, with a stable key to deduplicate retries and an audited disposition."""
+    __tablename__ = "billing_finding"
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    key: Mapped[str] = mapped_column(String(64), unique=True)
+    source: Mapped[str] = mapped_column(String(24))
+    code: Mapped[str] = mapped_column(String(40))
+    day: Mapped[date] = mapped_column(Date)
+    provider_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("billing_provider.id"))
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user.id"))
+    order_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("billing_order.id"))
+    reference: Mapped[str | None] = mapped_column(String(200))
+    currency: Mapped[str | None] = mapped_column(String(3))
+    expected_minor: Mapped[int | None] = mapped_column(BigInteger)
+    actual_minor: Mapped[int | None] = mapped_column(BigInteger)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("user.id"))
+    resolution: Mapped[str | None] = mapped_column(String(500))
+    __table_args__ = (
+        Index("ix_billing_finding_review", "resolved_at", "created_at"),
+        Index("ix_billing_finding_order", "order_id"),
     )
 
 
@@ -218,6 +301,7 @@ class CreditAccount(Base, TimestampMixin):
     welcome_processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
+        Index("ix_credit_account_updated", "updated_at", "user_id"),
         CheckConstraint("available >= 0 and reserved >= 0", name="ck_credit_account_balance"),
         CheckConstraint(
             "grant_available between 0 and available and grant_reserved between 0 and reserved",
@@ -241,6 +325,14 @@ class CreditEntry(Base, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("kind", "reference_id", name="uq_credit_entry_operation"),
         Index("ix_credit_entry_user_created", "user_id", "created_at"),
+        Index("ix_credit_entry_created", "created_at", "user_id"),
+        Index(
+            "ix_credit_entry_activity", "user_id", "created_at", "id",
+            postgresql_where=text(
+                "kind NOT IN ('generation_reserve', 'generation_settle', 'generation_release', "
+                "'refund_settle', 'refund_release')"
+            ),
+        ),
     )
 
 
@@ -255,6 +347,7 @@ class CreditReservation(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(16), default="reserved")
 
     __table_args__ = (
+        Index("ix_credit_reservation_activity", "user_id", "created_at", "job_id"),
         CheckConstraint("units > 0 and settled_units >= 0", name="ck_credit_reservation_units"),
         CheckConstraint("grant_units between 0 and units", name="ck_credit_reservation_grants"),
         CheckConstraint(
@@ -308,6 +401,8 @@ class MembershipTerm(Base, TimestampMixin):
         ),
         Index("ix_membership_term_user_plan", "user_id", "plan_id", "expires_at"),
         Index("ix_membership_term_user_expiry", "user_id", "expires_at"),
+        Index("ix_membership_term_activity", "user_id", "created_at", "order_id"),
+        Index("ix_membership_term_updated", "updated_at", "order_id"),
     )
 
 
@@ -327,4 +422,5 @@ class MembershipAllocation(Base, TimestampMixin):
             name="ck_membership_allocation_units",
         ),
         Index("ix_membership_allocation_order", "order_id"),
+        Index("ix_membership_allocation_updated", "updated_at", "order_id"),
     )

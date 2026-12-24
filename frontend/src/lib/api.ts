@@ -196,7 +196,11 @@ export async function downloadBlob(
   hash: string,
   filename: string,
 ) {
-  const response = await fetchApi(`/api/v1/projects/${projectId}/blobs/${hash}`, {
+  return downloadApiFile(`/projects/${projectId}/blobs/${hash}`, filename);
+}
+
+export async function downloadApiFile(path: string, filename: string) {
+  const response = await fetchApi(`/api/v1${path}`, {
     headers: { Authorization: `Bearer ${getToken() ?? ""}` },
   });
   if (!response.ok) {

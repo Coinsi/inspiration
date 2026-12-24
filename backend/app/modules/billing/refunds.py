@@ -62,7 +62,8 @@ def make_request(
             )
         )
         if existing:
-            if (existing.amount_minor, existing.reason) != (amount_minor, reason):
+            if (existing.requested_by != actor or existing.reason != reason
+                    or (amount_minor is not None and existing.amount_minor != amount_minor)):
                 raise Conflict(msg('billing.duplicateRequestDoesNotMatchTheOriginalRefundContent'))
             return existing
     active = db.scalar(
@@ -118,6 +119,7 @@ def reject(db: Session, refund_id: uuid.UUID, actor: uuid.UUID) -> BillingRefund
     if refund.status != "requested":
         raise Conflict(msg('billing.theCurrentRefundCannotBeDenied'))
     refund.status = "rejected"
+    refund.resolved_at = orders.now()
     _audit(db, "billing.refund_rejected", order, refund, actor)
     db.flush()
     return refund
@@ -174,6 +176,8 @@ def _finalize(
         order.refunded_minor += refund.amount_minor
         order.refunded_credits += refund.credits
     refund.status = outcome
+    refund.resolved_at = orders.now()
+    refund.check_issue = None
     db.flush()
     return refund
 
@@ -203,6 +207,7 @@ def apply_result(
         raise Conflict(msg('billing.theRefundAmountCurrencyOrNumberOnThePaymentPlatform'))
     if result.provider_refund_id:
         refund.provider_refund_id = result.provider_refund_id
+    refund.check_issue = None
     if result.state == "pending":
         db.flush()
         return refund
@@ -237,6 +242,8 @@ def resolve_easypay_refund(
         return refund
     if refund.status != "pending":
         raise Conflict(msg('billing.theEasypayRefundThatIsAwaitingVerificationCanConfirm'))
+    if not orders.can_resolve_legacy(refund, orders.now()):
+        raise Conflict(msg("billing.refundInProgress"))
     _finalize(db, order, refund, outcome)
     audit.record(
         db,
@@ -261,27 +268,16 @@ def check_refund(
     if refund.status != "pending":
         return refund
     provider = db.get(BillingProvider, order.provider_id)
-    if provider.kind == "easypay":
-        if not start:
-            return refund
-        # Only the approval request may dispatch this legacy refund. Hold its
-        # locks through the attempt so an operator cannot resolve it in flight.
-        adapter = orders.provider_for(provider)
-        try:
-            evidence = adapter.create_refund(
-                orders.checkout_request(order),
-                order.payment_id,
-                str(refund_id),
-                refund.amount_minor,
-            )
-        except ProviderError:
-            logger.warning("EasyPay refund requires merchant reconciliation refund=%s", refund_id)
-            return refund
-        return apply_result(db, refund_id, evidence, confirmed_legacy_response=True)
     moment = orders.now()
+    legacy = provider.kind == "easypay"
+    if refund.attempted_at is not None and (legacy or start):
+        return refund
     if not start and (
         (worker and refund.next_check_at > moment)
-        or (not worker and refund.next_check_at > moment + timedelta(seconds=45))
+        or (
+            not worker and refund.next_check_at > moment
+            and refund.last_check_at and refund.last_check_at > moment - timedelta(seconds=15)
+        )
     ):
         return refund
     adapter = orders.provider_for(provider)
@@ -289,28 +285,41 @@ def check_refund(
     payment_id = order.payment_id
     provider_refund_id = refund.provider_refund_id
     amount_minor = refund.amount_minor
-    # Some providers expire their idempotency keys. Outside the retry window,
-    # preserve the hold and use upstream lookup/manual confirmation only.
-    may_create = refund.submitted_at and moment - refund.submitted_at < timedelta(hours=12)
-    refund.next_check_at = moment + timedelta(minutes=1)
+    # Persist a single dispatch claim *before* contacting the gateway. An approved
+    # but never claimed refund is recoverable. A lost response is query-only.
+    dispatch = refund.attempted_at is None and not provider_refund_id
+    if dispatch:
+        refund.attempted_at = moment
+        refund.check_issue = "dispatch_unconfirmed"
+    refund.last_check_at = moment
+    refund.next_check_at = moment + (
+        timedelta(minutes=15)
+        if refund.submitted_at and moment - refund.submitted_at > timedelta(hours=1)
+        else timedelta(minutes=1)
+    )
     db.commit()
     try:
-        if start:
+        if dispatch:
             evidence = adapter.create_refund(request, payment_id, str(refund_id), amount_minor)
         else:
-            try:
-                # A successful full refund can close the original trade. Look
-                # for the refund itself before attempting to recreate it.
-                evidence = adapter.query_refund(
-                    request, payment_id, str(refund_id), provider_refund_id
-                )
-            except ProviderError:
-                if provider_refund_id or not may_create:
-                    raise
-                evidence = adapter.create_refund(request, payment_id, str(refund_id), amount_minor)
-    except ProviderError:
-        # Network uncertainty is neither success nor a reason to restore
-        # points. The saved refund key is reused by later reconciliation.
+            evidence = adapter.query_refund(
+                request, payment_id, str(refund_id), provider_refund_id
+            )
+        result = apply_result(db, refund_id, evidence, confirmed_legacy_response=legacy)
+        if legacy and result.status == "pending":
+            result.check_issue = "manual_review"
+        return result
+    except (ProviderError, Conflict) as exc:
+        # A query failure is not evidence of absence, nor permission to issue money again.
+        db.rollback()
+        _, current = _pair(db, refund_id)
+        if current.status == "pending" and current.last_check_at == moment:
+            current.check_issue = (
+                "manual_review" if legacy else
+                "refund_mismatch" if isinstance(exc, Conflict) else "query_unconfirmed"
+            )
+            db.commit()
+        if isinstance(exc, Conflict):
+            raise
         logger.warning("Upstream refund could not be confirmed refund=%s", refund_id)
-        return _pair(db, refund_id)[1]
-    return apply_result(db, refund_id, evidence)
+        return current

@@ -38,6 +38,12 @@ def background_status():
         result[name] = (
             "disabled" if settings.celery_eager else "ok" if check and check() else "unavailable"
         )
+    if settings.billing_worker_embedded and not settings.celery_eager:
+        check = background_workers.get("billing")
+        result["billing"] = "ok" if check and check() else "unavailable"
+    else:
+        # Standalone recovery has a separate process probe and dashboard heartbeat.
+        result["billing"] = "disabled"
     return result
 
 

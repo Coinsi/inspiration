@@ -12,6 +12,7 @@ x-app: &app
   environment:
     DATABASE_URL: postgresql+psycopg://inspiration:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/inspiration
     REDIS_URL: redis://redis:6379/0
+    BILLING_WORKER_EMBEDDED: "false"
     WEB_SEARCH_ENDPOINT: ${WEB_SEARCH_ENDPOINT:-http://search:8080/search}
     CLOUD_DRIVE_ORIGIN: ${CLOUD_DRIVE_ORIGIN:-https://coinisi.com}
   volumes:
@@ -127,6 +128,20 @@ services:
       timeout: 20s
       start_period: 60s
       retries: 5
+
+  billing-worker:
+    <<: *app
+    command: [python, -m, app.modules.billing.worker]
+    mem_limit: 320m
+    cpus: 0.6
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -m, app.modules.billing.worker, --health]
+      interval: 45s
+      timeout: 15s
+      start_period: 30s
+      retries: 3
 
   temporal-worker:
     <<: *app

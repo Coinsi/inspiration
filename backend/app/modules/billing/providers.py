@@ -21,6 +21,7 @@ __all__ = [
     "Checkout",
     "CheckoutRequest",
     "PaymentEvidence",
+    "ReviewNotice",
     "Provider",
     "ProviderError",
     "RefundEvidence",
@@ -69,6 +70,18 @@ class RefundEvidence:
     currency: str | None = None
 
 
+@dataclass(frozen=True)
+class ReviewNotice:
+    """Authenticated processor event. Never authorizes any movement of funds."""
+    kind: str
+    reference: str
+    payment_id: str
+    amount_minor: int
+    currency: str
+    refund_id: str | None = None
+    state: str | None = None
+
+
 class Provider(Protocol):
     def create_checkout(self, order: CheckoutRequest) -> Checkout: ...
 
@@ -78,7 +91,9 @@ class Provider(Protocol):
 
     def close_order(self, order: CheckoutRequest, provider_order_id: str) -> PaymentEvidence: ...
 
-    def verify_webhook(self, raw: bytes, headers: Mapping[str, str]) -> PaymentEvidence | None: ...
+    def verify_webhook(
+        self, raw: bytes, headers: Mapping[str, str]
+    ) -> PaymentEvidence | ReviewNotice | None: ...
 
     def create_refund(
         self, order: CheckoutRequest, payment_id: str, refund_id: str, amount_minor: int

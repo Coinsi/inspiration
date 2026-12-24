@@ -43,7 +43,18 @@ export interface PaymentProvider {
   allow_refunds?: boolean;
 }
 
+export interface PurchaseAccount {
+  balance: number;
+  member_balance: number;
+  next_expiry: string | null;
+  renew_after: Record<string, string>;
+  open_orders: Array<Pick<PaymentOrder,
+    "id" | "pack_name" | "plan_id" | "membership_days" | "currency" | "amount_minor" | "credits" | "expires_at"
+  > & { pack_id: string | null; provider_id: string; status: "pending" | "paid" }>;
+}
+
 export interface BillingCatalog {
+  account?: PurchaseAccount;
   enabled: boolean;
   packs: CreditPack[];
   plans?: MembershipPlan[];
@@ -51,6 +62,10 @@ export interface BillingCatalog {
 }
 
 export interface CreditWallet {
+  purchase_enabled?: boolean;
+  member_balance?: number;
+  member_reserved?: number;
+  next_expiry?: string | null;
   available: number;
   reserved: number;
   grant_available?: number;
@@ -72,6 +87,10 @@ export interface PaymentRefund {
   reason: string;
   created_at: string;
   manual_resolution_allowed?: boolean;
+  provider_refund_id?: string | null;
+  check_issue?: string | null;
+  submitted_at?: string | null;
+  resolved_at?: string | null;
 }
 
 export interface PaymentOrder {
@@ -83,6 +102,11 @@ export interface PaymentOrder {
   status: "pending" | "paid" | "completed" | "expired" | "cancelled" | "failed";
   pack_name: string;
   provider_name: string;
+  provider_id?: string;
+  provider_order_id?: string | null;
+  payment_id?: string | null;
+  check_issue?: string | null;
+  last_check_at?: string | null;
   currency: string;
   amount_minor: number;
   credits: number;
@@ -307,7 +331,15 @@ export function membershipAnnualPricing(
   };
 }
 
+export function ongoingRefund(order: PaymentOrder) {
+  return order.refunds?.find(r => r.status === "pending" || r.status === "requested");
+}
+
 export function paymentOrderLabel(order: PaymentOrder, locale: Lang = currentLanguage()) {
+  if (order.refunded_minor >= order.amount_minor) return uiText("billing:fullyRefunded", { lng: locale });
+  const refund = ongoingRefund(order);
+  if (refund) return refundLabel(refund.status, locale);
+  if (order.refunded_minor > 0) return uiText("billing:partialRefund", { lng: locale });
   if (order.type !== "membership") return orderLabel(order.status, locale);
   if (order.status === "paid")
     return uiText("billing:paidActivatingMembership", { lng: locale });
