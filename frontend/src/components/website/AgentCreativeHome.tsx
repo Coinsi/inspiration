@@ -1,13 +1,10 @@
-import { Trans } from "react-i18next";
 import { message as uiText } from "@/lib/localization";
 import { useEffect, useRef, useState } from "react";
-import { ArrowRight, ArrowUpRight, Cable, Pause, Play, Terminal } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Pause, Play, Terminal } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
-import { agentClient } from "@/lib/agentClients";
 import { type CreativeMethod, methodPicker } from "@/lib/creativeMethods";
 import { useInViewport } from "@/lib/use-in-viewport";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
-import AgentClientTabs from "./AgentClientTabs";
 import MethodStill from "./MethodStill";
 
 const scenes: Record<string, { title: string; label: string; link: string; art: string }> = {
@@ -44,7 +41,6 @@ function sceneFor(method: CreativeMethod) {
 
 function CreativeStage({ methods }: { methods: CreativeMethod[] }) {
   const [params, setParams] = useSearchParams();
-  const client = agentClient(params.get("client"));
   const selectedScene = methods.find((item) => item.id === params.get("scene"));
   const [current, setCurrent] = useState(selectedScene?.id ?? methods[0].id);
   const [paused, setPaused] = useState(!!selectedScene);
@@ -81,7 +77,6 @@ function CreativeStage({ methods }: { methods: CreativeMethod[] }) {
     next.set("scene", id);
     setParams(next, { replace: true, preventScrollReset: true });
   }
-  const clientQuery = params.has("client") ? "?client=" + client.id : "";
   return (
     <section
       ref={frame}
@@ -109,31 +104,19 @@ function CreativeStage({ methods }: { methods: CreativeMethod[] }) {
         onMouseEnter={() => setInteracting(true)}
         onMouseLeave={() => setInteracting(false)}
       >
-        <AgentClientTabs panelId="creative-scene" onSelect={() => setPaused(true)} />
-        <div
-          role="tabpanel"
-          id="creative-scene"
-          aria-labelledby={"creative-scene-tab-" + client.id}
-          className="stage-copy"
-        >
+        <div className="stage-copy">
           <h1>
-            <span><Trans i18nKey="agents:creativePartner" values={{ name: client.name }} components={{ em: <em key={client.id} /> }} /></span>
             <strong key={method.id}>{scene.title}</strong>
           </h1>
           <p key={method.id}>{method.description}</p>
           <div className="stage-actions">
             <Link
               className="stage-primary"
-              to={methodPicker(method.id, "external") + "&client=" + client.id}
+              to={methodPicker(method.id)}
             >
-              <img
-                src={"/images/agent-clients/" + client.id + ".webp"}
-                alt=""
-                width="19"
-                height="19"
-              />{uiText("agents:startCreatingWithName", { name: client.name })}<ArrowRight size={16} />
+              {uiText("agents:useInMyProject")}<ArrowRight size={16} />
             </Link>
-            <Link className="stage-case" to={"/for-agents/" + method.id + clientQuery}>
+            <Link className="stage-case" to={"/for-agents/" + method.id}>
               {scene.link}
               <ArrowUpRight size={15} />
             </Link>
@@ -172,8 +155,6 @@ function CreativeStage({ methods }: { methods: CreativeMethod[] }) {
 }
 
 export default function AgentCreativeHome({ methods }: { methods: CreativeMethod[] }) {
-  const [params] = useSearchParams();
-  const query = params.has("client") ? "?client=" + agentClient(params.get("client")).id : "";
   return (
     <>
       <CreativeStage methods={methods} />
@@ -184,7 +165,7 @@ export default function AgentCreativeHome({ methods }: { methods: CreativeMethod
         <h2 id="method-list-title">{uiText("tasks:creationMethod")}</h2>
         <div className="method-grid">
           {methods.map((item) => (
-            <Link key={item.id} className="method-card" to={"/for-agents/" + item.id + query}>
+            <Link key={item.id} className="method-card" to={"/for-agents/" + item.id}>
               <MethodStill method={item} />
               <div>
                 <h3>
@@ -197,11 +178,8 @@ export default function AgentCreativeHome({ methods }: { methods: CreativeMethod
           ))}
         </div>
       </section>
-      <nav id="connect" className="method-width creative-routes" aria-label={uiText("agents:chooseAConnectionMethod")}>
-        <Link to={"/for-agents/connect" + query}>
-          <Cable size={19} />{uiText("agents:connectAnExternalAssistant")}<ArrowRight size={16} />
-        </Link>
-        <Link to={"/for-agents/cli" + query}>
+      <nav className="method-width creative-routes" aria-label={uiText("agents:commandLine")}>
+        <Link to="/for-agents/cli">
           <Terminal size={19} />{uiText("agents:useTheCliInATerminal")}<ArrowRight size={16} />
         </Link>
       </nav>

@@ -7,7 +7,7 @@ import { MaterialShotPicker } from "@/components/MaterialShotPicker";
 import "./library-detail.css";
 import { SelectField } from "@/components/ui/select-field";
 import { Lightbox } from "@/components/ImageViewer";
-import { MaterialTabs, MaterialViewTools } from "@/components/MaterialTabs";
+import { MaterialHeading, MaterialTabs, MaterialViewTools } from "@/components/MaterialTabs";
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -25,7 +25,6 @@ import {
   Upload,
   ChevronRight,
   Maximize2,
-  Plus,
   SlidersHorizontal,
   LayoutGrid,
   List,
@@ -54,11 +53,9 @@ import { LibraryUpload } from "@/components/LibraryUpload";
 import { LibraryReuse } from "@/components/LibraryReuse";
 import { LibraryOrganization } from "@/components/LibraryOrganization";
 import {
-  LibraryProcessing,
   LibraryProcessingControl,
 } from "@/components/LibraryProcessing";
 import {
-  LibrarySearch,
   LibraryIndexControl,
   LibraryAnnotation,
   type SegmentResult,
@@ -108,8 +105,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
   const locale = useI18n().lang,
     base = `/projects/${projectId}/library`,
     qc = useQueryClient();
-  const [deleted] = useState(false),
-    [search, setSearch] = useState("");
+  const [search, setSearch] = useState("");
   const [query, setQuery] = useState(""),
     [page, setPage] = useState(0),
     [sort, setSort] = useState("recent");
@@ -125,28 +121,19 @@ function LibraryContent({ projectId }: { projectId: string }) {
     }, 250);
     return () => clearTimeout(timer);
   }, [search]);
-  const [view, setView] = useState("browse");
-  const { key: navigationKey } = useLocation();
-  useEffect(() => {
-    // The search and processing tabs also link here from within the library.
-    if (params.get("prepare") === "processing" || params.get("prepare") === "index") {
-      setView("browse");
-    }
-  }, [navigationKey, params]);
   const [displayOptionsOpen, setDisplayOptionsOpen] = useState(false);
   const [organizing, setOrganizing] = usePersistentState(
     `library.organizing.${projectId}`,
     false,
   );
   const [reuseOpen, setReuseOpen] = useState(false);
-  const [segment, setSegment] = useState<SegmentResult | null>(null);
   const [openId, setOpenId] = useState(params.get("media") || ""),
     [impactId, setImpactId] = useState("");
   const [upload, setUpload] = useState<{
     mediaId?: string;
     resume?: MediaVersion;
     mediaType?: MediaType;
-  } | null>(params.get("import") === "1" ? {} : null);
+  } | null>(canEdit && params.get("import") === "1" ? {} : null);
   const list = useQuery({
     queryKey: [
       "library",
@@ -154,7 +141,6 @@ function LibraryContent({ projectId }: { projectId: string }) {
       "catalog",
       "cards",
       mediaType,
-      deleted,
       query,
       page,
       sort,
@@ -162,7 +148,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
     ],
     queryFn: () =>
       api.get<{ items: LibraryCard[]; total: number }>(
-        `${base}/catalog?${new URLSearchParams({ view: "cards", deleted: String(deleted), query, offset: String(page * 24), sort, ...(mediaType === "all" ? {} : { media_type: mediaType }), ...(folderId ? { folder_id: folderId } : folder === "root" ? { root_only: "true" } : {}) })}`,
+        `${base}/catalog?${new URLSearchParams({ view: "cards", query, offset: String(page * 24), sort, ...(mediaType === "all" ? {} : { media_type: mediaType }), ...(folderId ? { folder_id: folderId } : folder === "root" ? { root_only: "true" } : {}) })}`,
       ),
     refetchInterval: q => q.state.data?.items.some(processing) ? 4000 : 45_000,
   });
@@ -215,34 +201,22 @@ function LibraryContent({ projectId }: { projectId: string }) {
   useEffect(() => {
     if (params.get("media")) {
       setOpenId(params.get("media")!);
-      setSegment(null);
     }
   }, [params]);
   const open = detail.data;
   const filtered = list.data?.items || [];
   return (
     <div className="studio-page material-workspace unified-materials">
-      <header className="materials-heading">
-        <div>
-          <h1 className="text-xl font-semibold">
-            {uiText("library:filesVersions")}
-          </h1>
-        </div>
-        {canEdit && (
-          <Button onClick={() => setUpload({})}>
-            <Plus className="h-4 w-4" />
-            {uiText("library:importMedia")}
-          </Button>
-        )}
-      </header>
+      <MaterialHeading
+        projectId={projectId}
+        title={uiText("library:filesVersions")}
+        onUpload={canEdit ? () => setUpload({}) : undefined}
+      />
       <div className="materials-navigation">
         <MaterialTabs projectId={projectId} />
-        <MaterialViewTools view={view} onChange={setView}>
-          <ActionMenuItem onSelect={() => {
-            setOrganizing(view !== "browse" || !organizing);
-            setView("browse");
-          }}>
-            {view === "browse" && organizing
+        <MaterialViewTools projectId={projectId} view="files">
+          <ActionMenuItem onSelect={() => setOrganizing(!organizing)}>
+            {organizing
               ? uiText("library:closeFolderManagement")
               : uiText("library:foldersBulkActions")}
           </ActionMenuItem>
@@ -259,18 +233,6 @@ function LibraryContent({ projectId }: { projectId: string }) {
           {uiText("library:theOriginalIsUnavailableOrInTheTrashIndependentFrames")}
         </p>
       )}
-      {view === "processing" ? (
-        <LibraryProcessing projectId={projectId} />
-      ) : view === "search" ? (
-        <LibrarySearch
-          projectId={projectId}
-          onSelect={(r) => {
-            setSegment(r);
-            setOpenId(r.media_id);
-          }}
-        />
-      ) : (
-        <>
           <div
             className="mb-2 flex flex-wrap gap-2"
             role="group"
@@ -400,13 +362,11 @@ function LibraryContent({ projectId }: { projectId: string }) {
               <h2 className="text-base font-medium">
                 {search
                   ? uiText("library:noMatches")
-                  : deleted
-                    ? uiText("nar.trashEmpty")
-                    : folder !== "all"
+                  : folder !== "all"
                       ? uiText("library:noMediaInThisFolder")
                       : uiText("library:bringInYourFirstMedia")}
               </h2>
-              {canEdit && !deleted && !search && (
+              {canEdit && !search && (
                 <Button onClick={() => setUpload({})}>
                   {uiText("library:chooseMedia")}
                 </Button>
@@ -466,7 +426,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
                             />
                           </label>
                         )}
-                        {!deleted && cover ? (
+                        {cover ? (
                           <MediaImage
                             src={blobUrl(projectId, cover, "thumbnail")}
                             alt={item.name}
@@ -483,17 +443,14 @@ function LibraryContent({ projectId }: { projectId: string }) {
                                 kind === "audio" ? "h-12 w-12" : "h-5 w-5"
                               }
                             />
-                            {deleted
-                              ? uiText("library:inTrash")
-                              : mediaStatus(v?.status || "uploading", locale)}
+                            {mediaStatus(v?.status || "uploading", locale)}
                           </div>
                         )}
-                        {!deleted && ready && (
+                        {ready && (
                           <button
                             className="absolute inset-0 grid place-items-center bg-black/0 transition-colors hover:bg-black/15 focus-visible:bg-black/20"
                             aria-label={`${uiText("common:previewScenerelationgraph")} ${item.name}`}
                             onClick={() => {
-                              setSegment(null);
                               setOpenId(item.id);
                             }}
                           >
@@ -536,31 +493,17 @@ function LibraryContent({ projectId }: { projectId: string }) {
                           </p>
                         )}
                         <div className="flex flex-wrap gap-2">
-                          {deleted ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={action.isPending}
-                              onClick={() =>
-                                action.mutate(`${item.id}/restore`)
-                              }
-                            >
-                              {uiText("library:restore")}
-                            </Button>
-                          ) : (
-                            <>
                               {ready && (
                                 <Button
                                   size="sm"
                                   onClick={() => {
-                                    setSegment(null);
                                     setOpenId(item.id);
                                   }}
                                 >
                                   {uiText("library:previewReference")}
                                 </Button>
                               )}
-                              {v?.status === "uploading" && (
+                              {canEdit && v?.status === "uploading" && (
                                 <Button
                                   size="sm"
                                   onClick={() => setUpload({ resume: v })}
@@ -568,7 +511,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
                                   {uiText("library:resumeUpload")}
                                 </Button>
                               )}
-                              {v?.status === "failed" && (
+                              {canEdit && v?.status === "failed" && (
                                 <Button
                                   size="sm"
                                   disabled={action.isPending}
@@ -579,7 +522,7 @@ function LibraryContent({ projectId }: { projectId: string }) {
                                   {uiText("library:retryProcessing")}
                                 </Button>
                               )}
-                              {(v?.status === "uploading" ||
+                              {canEdit && (v?.status === "uploading" ||
                                 v?.status === "failed") && (
                                 <Button
                                   size="sm"
@@ -604,10 +547,8 @@ function LibraryContent({ projectId }: { projectId: string }) {
                                   </ActionMenuItem>
                                 </ActionMenu>
                               )}
-                            </>
-                          )}
                         </div>
-                        {!deleted && ready && (
+                        {ready && (
                           <>
                             <LibraryProcessingControl
                               projectId={projectId}
@@ -656,8 +597,6 @@ function LibraryContent({ projectId }: { projectId: string }) {
               )}
             </>
           )}
-        </>
-      )}
       {upload && (
         <LibraryUpload
           key={upload.resume?.id || upload.mediaId || "new"}
@@ -684,12 +623,11 @@ function LibraryContent({ projectId }: { projectId: string }) {
           </Button>
         </p>
       )}
-      {open && !open.deleted_at && !deleted && (
+      {open && !open.deleted_at && (
         <LibraryDetail
-          key={`${open.id}.${segment?.id || params.get("version") || "detail"}`}
+          key={`${open.id}.${params.get("version") || "detail"}`}
           projectId={projectId}
           item={open}
-          segment={segment}
           onClose={() => {
             setOpenId("");
             if (params.has("media")) {
@@ -715,7 +653,6 @@ function LibraryContent({ projectId }: { projectId: string }) {
           onClose={() => setReuseOpen(false)}
           onDone={(result) => {
             setReuseOpen(false);
-            setView("videos");
             refresh();
             const next = new URLSearchParams(params);
             next.set("media", result.media_id);

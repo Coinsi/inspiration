@@ -20,6 +20,7 @@ from app.models.shot import Shot, ShotAssetRef
 from app.modules.generation import editing, prompt_visuals
 from app.modules.generation.schemas import OptimizePromptIn
 from app.storage import cas
+from tests.model_fixture import channel_profile
 from tests.test_media_workflow import studio  # noqa: F401
 
 
@@ -150,7 +151,8 @@ def test_shortcut_sends_picture_to_writer_and_reports_text_only(studio, monkeypa
     with sessions() as db:
         canvas = cas.put_bytes(db, png("navy"), "image/png")
         asset = Asset(project_id=project_id, code="GATE", type="scene", name="旧城门")
-        llm = ProviderConfig(
+        llm = channel_profile(
+            db,
             project_id=project_id,
             provider_name="cloud_llm",
             kind="llm",
@@ -182,7 +184,8 @@ def test_shortcut_sends_picture_to_writer_and_reports_text_only(studio, monkeypa
     assert messages[-1][-1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
 
     with sessions() as db:
-        db.get(ProviderConfig, model_id).config = {"model": "draft", **profile(0).config}
+        row = db.get(ProviderConfig, model_id)
+        row.config = {**row.config, **profile(0).config}
         db.commit()
     result = client.post(path, json=body)
     assert result.status_code == 200, result.text

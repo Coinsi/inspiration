@@ -94,7 +94,7 @@ export function SchedulerHealth() {
         <div className="ops-signals">
           <p>{t("administration:ops.signalExamples", { n: sample_limit })}</p>
           {items.map((item) => (
-            <Link key={item.id} to={"/admin/agents?detail=production:" + item.id}>
+            <Link key={item.id} to={"/admin/tasks?kind=production&detail=production:" + item.id}>
               <div>
                 <strong>{item.project_name}</strong> · {item.user_name} <small>#{short(item.id)}</small>
               </div>

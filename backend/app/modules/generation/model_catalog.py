@@ -122,7 +122,10 @@ class RouteDirectory:
 
     def __init__(self, db, project_id, routes=None, *, kind=None, provider_names=()):
         self.project_id = uuid.UUID(str(project_id)) if project_id is not None else None
-        profiles = select(ProviderConfig).where(ProviderConfig.project_id == project_id)
+        profiles = select(ProviderConfig).where(
+            ProviderConfig.project_id == project_id,
+            ProviderConfig.channel_profile(),
+        )
         if kind:
             profiles = profiles.where(ProviderConfig.kind == kind)
         if routes is not None:
@@ -384,6 +387,7 @@ def clear_profile_defaults(db, project_id, modality):
     for profile in db.scalars(
         select(ProviderConfig).where(
             ProviderConfig.project_id == project_id,
+            ProviderConfig.channel_profile(),
             ProviderConfig.config["is_default"].as_boolean().is_(True),
         )
     ):
@@ -396,7 +400,7 @@ def clear_profile_defaults(db, project_id, modality):
 
 
 def clear_default(db, ctx, modality):
-    """Clear both routed and legacy defaults without disabling any model."""
+    """Clear both routed and channel defaults without disabling any model."""
     lock_model_scope(db, ctx.project.id)
     for row in rows(db, ctx.project.id):
         if row.modality == modality and row.definition.get("is_default"):

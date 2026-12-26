@@ -10,23 +10,13 @@ from app.models.enums import JobStatus, RequestType
 from app.modules.skill.schemas import SkillUse
 
 
-class ProviderConfigIn(BaseModel):
-    provider_name: str
-    kind: str = "generation"
-    enabled: bool = True
-    endpoint: str | None = None
-    token: str | None = None  # 写入即加密
-    config: dict = Field(default_factory=dict)
-    capabilities: dict = Field(default_factory=dict)
-
-
 class ProviderConfigOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: uuid.UUID
     provider_name: str
     kind: str
     enabled: bool
-    endpoint: str | None
+    endpoint: str | None = None
     config: dict
     capabilities: dict
     # Derived for the picker only. Never accepted as a submission contract.

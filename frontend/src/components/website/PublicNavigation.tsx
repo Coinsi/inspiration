@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, Bot, Clapperboard, Download, Home, Images } from "lucide-react";
+import { ArrowRight, BookOpen, GalleryHorizontalEnd, Clapperboard, Download, Home, Images } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useI18n } from "@/lib/i18n";
 import { AppearanceControls } from "../AppearanceControls";
@@ -22,7 +22,7 @@ export function PublicHeader({ brand, active, projectUrl, accountUrl, accountLab
       <Link className="portal-brand" to="/"><Clapperboard size={25} /><span>{brand}</span></Link>
       <nav aria-label={uiText("website:globalNavigation")}>
         <Link to="/" aria-current={active === "home" ? "page" : undefined}><Home size={17} />{uiText("website:home")}</Link>
-        <Link to="/for-agents" aria-current={active === "agents" ? "page" : undefined}><Bot size={17} />{uiText("agents:forAgents")}</Link>
+        <Link to="/for-agents" aria-current={active === "agents" ? "page" : undefined}><GalleryHorizontalEnd size={17} />{uiText("agents:creativeMethods")}</Link>
         <Link to={projectUrl}><Images size={17} />{uiText("website:allProjects")}</Link>
         <Link to="/blog" aria-current={active === "blog" ? "page" : undefined}><BookOpen size={17} />{uiText("website:blog")}</Link>
         <Link to="/download" aria-current={active === "download" ? "page" : undefined}><Download size={17} />{uiText("img.download")}</Link>
@@ -41,7 +41,7 @@ export function PublicFooter({ brand, footer }: { brand: string; footer?: string
   return <footer className="portal-footer portal-width" data-site-section="footer">
     <Link className="portal-brand" to="/"><Clapperboard size={22} />{brand}</Link>
     <p>{footer ?? uiText("website:forThoseWhoCreateWithDedicationLeaveASpace")}</p>
-    <Link to="/for-agents">{uiText("agents:forAgents")}</Link>
+    <Link to="/for-agents">{uiText("agents:creativeMethods")}</Link>
     <Link to="/blog">{uiText("website:blog")}</Link>
     <Link to="/download">{uiText("website:clientDownload")}</Link>
     <GitHubLink />

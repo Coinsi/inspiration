@@ -8,6 +8,7 @@ from pathlib import Path
 from app.models.agent import AgentRun
 from app.models.narrative import Scene
 from app.models.shot import Shot
+from tests.cli_auth import OAUTH, authorize
 from tests.test_media_workflow import post_ok, studio  # noqa: F401
 
 
@@ -112,7 +113,6 @@ def test_add_example_once_and_preserve_creator_edits(studio):  # noqa: F811
 
 def test_remote_storyboard_pagination(studio):  # noqa: F811
     client, sessions, ids = studio
-    root = f"/api/v1/projects/{ids['project']}"
     with sessions.begin() as db:
         first = db.get(Shot, uuid.UUID(ids["shot"]))
         first_scene = db.get(Scene, first.scene_id)
@@ -133,12 +133,12 @@ def test_remote_storyboard_pagination(studio):  # noqa: F811
             deleted_at=datetime.now(UTC),
         ))
         second_id = str(second.id)
-    key = post_ok(client, root + "/agent/connection", {})["token"]
+    key = authorize(client, "inspiration-cli", [ids["project"]])["access_token"]
     headers = {"Authorization": "Bearer " + key, "Accept": "application/json, text/event-stream"}
 
     def rpc(method, params):
         response = client.post(
-            root + "/mcp", headers=headers,
+            "/api/v1/mcp", headers=headers,
             json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params},
         )
         assert response.status_code == 200, response.text
@@ -168,10 +168,10 @@ def test_remote_storyboard_pagination(studio):  # noqa: F811
 def test_remote_mcp_reads_proposes_and_returns_web_review(studio):  # noqa: F811
     client, sessions, ids = studio
     root = f"/api/v1/projects/{ids['project']}"
-    path = root + "/mcp"
+    path = "/api/v1/mcp"
     assert client.post(path, json={}).status_code == 401
-    assert client.get(root + "/agent/connection").json()["active"] is False
-    key = post_ok(client, root + "/agent/connection", {})["token"]
+    assert client.get(OAUTH + "/connections").json() == []
+    key = authorize(client, "inspiration-cli", [ids["project"]])["access_token"]
     headers = {
         "Authorization": "Bearer " + key,
         "Accept": "application/json, text/event-stream",
@@ -194,7 +194,8 @@ def test_remote_mcp_reads_proposes_and_returns_web_review(studio):  # noqa: F811
         return json.loads(result["content"][0]["text"])
 
     assert call("check_connection", {})["project_id"] == ids["project"]
-    assert client.get(root + "/agent/connection").json()["last_used_at"]
+    grant = client.get(OAUTH + "/connections").json()[0]
+    assert grant["last_used_at"]
     assert (
         call("read_creative_method", {"method_id": "shot-continuity", "revision": 1})["target"]
         == "shot"
@@ -227,12 +228,5 @@ def test_remote_mcp_reads_proposes_and_returns_web_review(studio):  # noqa: F811
     assert call("read_creative_run", {"run_id": run["id"]})["status"] == "succeeded"
     with sessions() as db:
         assert db.get(Shot, uuid.UUID(ids["shot"])).title == "雨巷特写"
-    rotated = post_ok(client, root + "/agent/connection", {})["token"]
+    assert client.delete(OAUTH + "/connections/" + grant["id"]).status_code == 204
     assert client.post(path, headers=headers, json=packet).status_code == 401
-    assert client.delete(root + "/agent/connection").status_code == 204
-    assert (
-        client.post(
-            path, headers={**headers, "Authorization": "Bearer " + rotated}, json=packet
-        ).status_code
-        == 401
-    )

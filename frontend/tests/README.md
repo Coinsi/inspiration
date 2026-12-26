@@ -66,7 +66,11 @@ These scripts use TEST_ISOLATED_PREVIEW=1, APP_URL, ARTIFACT_DIR and PLAYWRIGHT_
 - `library-reuse-live.mjs`：需要VIDEO_FIXTURE，创建两个隔离QA项目，实测原片复用/播放/引用、跨项目删除保护、回收恢复和移动布局；输出report.json供后续目录验收使用。
 - `library-folders-live.mjs`：需要VIDEO_FIXTURE与REUSE_REPORT，创建QA项目，实测层级目录、指定目录上传与复用、批量移动且引用不变、目录编辑和非空删除保护。
 
-- `studio-entry-live.mjs`：需要TEST_ISOLATED_PREVIEW=1、APP_URL、ARTIFACT_DIR、PLAYWRIGHT_MODULE、TEST_PROJECT_ID（已存在的隔离QA项目）。使用演示账号验证真实登录失败/成功、密码显示、项目搜索、首页与工作台想法传递、刷新与移动导航、明暗布局；不新建项目，不启动Agent或生成。仅登录请求修改会话。
+- `studio-entry-live.mjs` 在已有的隔离项目验证登录、搜索、创作草稿刷新、文件管理往返与移动导航。设置 `TEST_ISOLATED_PREVIEW=1`、`APP_URL`、`ARTIFACT_DIR`、`PLAYWRIGHT_MODULE`、`TEST_PROJECT_ID`、`TEST_EMAIL` 和 `TEST_PASSWORD`。
+- `workspace-continuity-live.mjs` 需要隔离预览变量和演示账号。新建项目，验证 90 个镜头下的检索与引用、对话草稿、分镜滚动恢复、提示词冲突，以及空任务列表和已有任务详情。只创建离线测试任务。
+- `agents-home-cli-live.mjs` 与 `creative-methods-live.mjs` 需要隔离服务的 `APP_URL`、`PLAYWRIGHT_MODULE`、`TEST_EMAIL` 和 `TEST_PASSWORD`。前者校验六个安装包，在本机运行 CLI，浏览器授权后提交和审批镜头修改，再退出并检查撤销。后者验证方法预览、带入项目及对话草稿恢复。
+- `agent-live.mjs` 需要隔离预览变量和单独准备的 `ARTIFACT_DIR/fixture.json`。仅在测试项目已配置真实模型且明确允许调用时运行。它会消耗模型额度，批准并写入指定镜头的修改。
+- `platform-models-browser.mjs` 与 `provider-workspace-browser.mjs` 使用本地模拟响应，覆盖后台渠道编辑、模型列表、个人服务、权限与窄屏布局。先构建前端，再从 frontend 目录执行。
 
 - `generation-studio-regression.mjs`：需要APP_URL、ARTIFACT_DIR、PLAYWRIGHT_MODULE，拦截全部API；验证生成草稿刷新/账号/对象隔离、指令复用确认、图片参考参数、筛选、过期估算、提交锁定、失败重试和390px布局，不调用真实模型。
 - `creative-workspace-live.mjs`：需要TEST_ISOLATED_PREVIEW=1、APP_URL、ARTIFACT_DIR、PLAYWRIGHT_MODULE；新建专用QA项目，使用真实离线Mock生成并钦定，验证镜头切换及延迟提交响应、画布分支复制的连线和目标、撤销/重做/保存恢复、分组与容量边界、明暗主题和窄屏。会保留QA项目与生成结果；不得指向主数据库。

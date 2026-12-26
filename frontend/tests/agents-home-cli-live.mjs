@@ -16,6 +16,7 @@ const base = new URL(APP_URL).origin;
 const { chromium, devices } = await import(pathToFileURL(PLAYWRIGHT_MODULE).href);
 const browser = await chromium.launch({ channel: "chrome" });
 const context = await browser.newContext({
+  locale: "zh-CN",
   viewport: { width: 1280, height: 850 },
   reducedMotion: "no-preference",
   permissions: ["clipboard-read", "clipboard-write"],
@@ -82,25 +83,11 @@ async function mobileTargetSelection() {
     });
     try {
       const screen = await phone.newPage();
-      await screen.goto(base + "/for-agents/cli?client=claude");
+      await screen.goto(base + "/for-agents/cli");
       await screen.getByText("选择要安装 CLI 的电脑系统").waitFor();
       assert.equal(await screen.locator(".cli-mast a[download]").count(), 0);
-      await screen.getByRole("tab", { name: "WorkBuddy" }).click();
-      const tabs = screen.getByRole("tablist", { name: "选择你的 Agent" });
-      const clipped = await tabs.getByRole("tab").evaluateAll(async (buttons) => {
-        await document.fonts.ready;
-        return buttons
-          .filter((button) => {
-            const bounds = button.getBoundingClientRect();
-            const label = document.createRange();
-            label.selectNodeContents(button.querySelector("span"));
-            return [...label.getClientRects()].some(
-              (rect) => rect.left < bounds.left || rect.right > bounds.right,
-            );
-          })
-          .map((button) => button.textContent);
-      });
-      assert.deepEqual(clipped, [], "Assistant names must fit their tap targets");
+      assert.equal(await screen.locator(".cli-mast [role=tab]").count(), 0);
+      assert.ok(await screen.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await screen.getByRole("button", { name: "Windows", exact: true }).click();
       const target = screen.getByRole("link", { name: "下载 Windows 版" });
       assert.equal(
@@ -125,7 +112,7 @@ async function navigationGeometry() {
   for (const width of [320, 390, 768, 960, 1440, 2336]) {
     await page.setViewportSize({ width, height: 850 });
     let baseline;
-    for (const label of ["创作灵感", "MCP 接入", "CLI 命令行", "创作灵感"]) {
+    for (const label of ["创作灵感", "Inspiration CLI", "创作灵感"]) {
       await nav.getByRole("link", { name: label }).click();
       await page.waitForFunction(
         (current) =>
@@ -177,7 +164,7 @@ function verifyBinary(bytes, system, arch) {
 }
 const clipboard = () =>
   page.evaluate(async () => (await navigator.clipboard.readText()).replace(/\r\n/g, "\n"));
-const nav = page.getByRole("navigation", { name: "For Agents 导航" });
+const nav = page.getByRole("navigation", { name: "创作方法与命令行工具" });
 let projectId, headers;
 try {
   await page.goto(base + "/for-agents");
@@ -186,27 +173,20 @@ try {
   // Watch one genuine timed advance, then take over manually.
   await stage.getByRole("heading", { name: /寻找素材片段/ }).waitFor({ timeout: 12000 });
   await stage.getByRole("button", { name: "打磨角色设定" }).click();
-  await stage.getByRole("tab", { name: "Codex", exact: true }).click();
-  await stage.getByRole("heading", { name: /Codex.*打磨角色设定/ }).waitFor();
-  const start = stage.getByRole("link", { name: "用 Codex 开始创作" });
-  assert.equal(
-    await start.getAttribute("href"),
-    "/projects?method=character-brief&via=external&client=codex",
-  );
+  await stage.getByRole("heading", { name: /打磨角色设定/ }).waitFor();
+  assert.equal(await stage.getByRole("tab").count(), 0);
+  const start = stage.getByRole("link", { name: "在我的项目中使用" });
+  assert.equal(await start.getAttribute("href"), "/projects?method=character-brief");
   await start.click();
   await page.waitForURL("**/login?next=*");
-  assert.ok(new URL(page.url()).searchParams.get("next").includes("client=codex"));
+  assert.equal(new URL(page.url()).searchParams.get("next"), "/projects?method=character-brief");
   await page.goBack();
-  await nav.getByRole("link", { name: "MCP 接入" }).click();
-  assert.equal(
-    await page.getByRole("tab", { name: "Codex", exact: true }).getAttribute("aria-selected"),
-    "true",
-  );
-  await nav.getByRole("link", { name: "CLI 命令行" }).click();
+  assert.equal(await nav.getByRole("link").count(), 2);
+  await nav.getByRole("link", { name: "Inspiration CLI" }).click();
   await page.getByRole("heading", { name: "Inspiration CLI", exact: true }).waitFor();
   await navigationGeometry();
   await mobileTargetSelection();
-  await nav.getByRole("link", { name: "CLI 命令行" }).click();
+  await nav.getByRole("link", { name: "Inspiration CLI" }).click();
   const manifest = await (await context.request.get(base + "/cli/downloads/sha256sums.txt")).text();
   for (const system of ["Windows", "macOS", "Linux"]) {
     await page.getByRole("button", { name: system, exact: true }).click();
@@ -245,9 +225,7 @@ try {
   assert.ok((await clipboard()).endsWith('search "雨夜街景" --mode annotated'));
   await page.getByRole("button", { name: "复制登录命令" }).click();
   assert.ok((await clipboard()).includes(base) && (await clipboard()).endsWith(" login"));
-  await page.getByRole("button", { name: "复制 CLI 启动提示词" }).click();
   const link = page.getByRole("link", { name: "下载 " + hostOS + " 版" });
-  assert.ok((await clipboard()).includes(base + (await link.getAttribute("href"))));
   const downloadEvent = page.waitForEvent("download");
   await link.click();
   const download = await downloadEvent;
@@ -261,39 +239,15 @@ try {
   assert.deepEqual(JSON.parse(await cli(["methods", "--json"])), catalogue);
   assert.equal(JSON.parse(await cli(["methods", "character-brief"])).id, "character-brief");
   await assert.rejects(cli(["check"]), (error) => error.stderr.includes("login"));
-  await page.getByRole("tab", { name: "Claude Code", exact: true }).click();
-  const panel = page.getByRole("tabpanel", { name: "Claude Code" });
-  await panel.getByText("查看完整提示词", { exact: true }).click();
-  assert.ok(
-    (await panel.locator("details[open] pre").innerText()).includes(
-      await link.getAttribute("href"),
-    ),
-  );
-  await panel.getByRole("button", { name: "复制 CLI 启动提示词" }).click();
-  assert.equal(
-    await clipboard(),
-    [
-      await panel.locator(".cli-prompt p").innerText(),
-      await panel.locator("details pre").innerText(),
-    ].join("\n\n"),
-  );
-  await page.getByRole("tab", { name: "Claude Code" }).press("ArrowRight");
-  assert.equal(
-    await page.getByRole("tab", { name: "WorkBuddy" }).getAttribute("aria-selected"),
-    "true",
-  );
-  await page.getByRole("tab", { name: "ChatGPT", exact: true }).click();
   assert.equal(new URL(page.url()).searchParams.get("arch"), hostArch);
-  assert.equal(await page.getByRole("button", { name: "复制 CLI 启动提示词" }).count(), 0);
-  await page.getByRole("link", { name: "打开 ChatGPT 接入指南" }).click();
-  await page.getByRole("heading", { name: "连接 ChatGPT" }).waitFor();
+  assert.equal(await page.locator('a[href*="/for-agents/connect"]').count(), 0);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await nav.getByRole("link", { name: "创作灵感" }).click();
   assert.equal(await stage.getByRole("button", { name: "暂停场景轮播" }).count(), 0);
-  await stage.getByRole("heading", { name: /ChatGPT.*检查分镜穿帮/ }).waitFor();
+  await stage.getByRole("heading", { name: /检查分镜穿帮/ }).waitFor();
   await stage.getByRole("button", { name: "寻找素材片段" }).click();
   assert.equal(await stage.locator("h1 strong").evaluate((el) => el.getAnimations().length), 0);
-  await nav.getByRole("link", { name: "CLI 命令行" }).click();
+  await nav.getByRole("link", { name: "Inspiration CLI" }).click();
   const firstLogin = await startLogin();
   await page.goto(firstLogin.url);
   await page.waitForURL("**/login?next=*");
@@ -357,29 +311,23 @@ try {
   const repeated = JSON.parse(await cli(args));
   assert.equal(first.run.id, repeated.run.id);
   assert.equal(first.review_path, "/projects/" + projectId + "/agent?run=" + first.run.id);
-  const decision = await context.request.post(
-    projectApi + "/agent/runs/" + first.run.id + "/steps/" + first.run.steps[0].id + "/decision",
-    { headers, data: { action: "approve" } },
+  await page.goto(base + first.review_path);
+  await page.getByRole("button", { name: "应用修改并继续" }).waitFor();
+  await page.reload();
+  const decision = page.waitForResponse((r) =>
+    r.request().method() === "POST" &&
+    r.url() === projectApi + "/agent/runs/" + first.run.id + "/steps/" + first.run.steps[0].id + "/decision",
   );
-  assert.ok(decision.ok());
+  await page.getByRole("button", { name: "应用修改并继续" }).click();
+  assert.ok((await decision).ok());
   assert.equal(JSON.parse(await cli(["run", first.run.id])).status, "succeeded");
-  const settings =
-    base + "/projects/" + projectId + "/settings?section=connections&client=cli&os=windows";
-  await page.goto(settings);
-  await page.getByRole("button", { name: "复制登录命令" }).click();
-  assert.ok((await clipboard()).endsWith(" login --project " + projectId));
-  await page.getByRole("link", { name: "已授权的应用" }).first().waitFor();
-  assert.equal(
-    (
-      await (
-        await context.request.get(projectApi + "/agent/connection/chatgpt", { headers })
-      ).json()
-    ).active,
-    false,
-  );
+  await page.goto(base + "/account/connections");
+  await page.getByRole("article").filter({ hasText: name }).waitFor();
+  assert.equal((await context.request.get(projectApi + "/agent/connection/chatgpt", { headers })).status(), 404);
   const denied = await startLogin(projectId);
   await page.goto(denied.url);
   await page.getByRole("button", { name: "拒绝授权" }).click();
+  await page.waitForURL(url => url.hostname === "127.0.0.1" && url.pathname === "/callback");
   assert.equal(await denied.exited, 1);
   assert.equal(JSON.parse(await cli(["check"])).project_id, projectId);
   await cli(["logout"]);
@@ -392,6 +340,7 @@ try {
   const again = await startLogin(projectId);
   await page.goto(again.url);
   await page.getByRole("button", { name: "允许连接" }).click();
+  await page.getByText(/已连接 Inspiration 项目/).waitFor();
   assert.equal(await again.exited, 0);
   await page.goto(base + "/account/connections");
   await page.getByRole("article").filter({ hasText: name }).getByRole("button", { name: "撤销授权" }).click();

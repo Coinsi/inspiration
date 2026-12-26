@@ -110,10 +110,9 @@ def update(db: Session, ctx: ProjectContext, asset_id: uuid.UUID, data: schemas.
 def list_assets(
     db: Session, project_id: uuid.UUID, *, type_: AssetType | None = None,
     status: VersionStatus | None = None, q: str | None = None, tag: str | None = None,
-    deleted: bool = False, scope: StoryScope | None = None,
+    scope: StoryScope | None = None,
 ) -> list[Asset]:
-    stmt = select(Asset).where(Asset.project_id == project_id)
-    stmt = stmt.where(Asset.deleted_at.is_not(None)) if deleted else stmt.where(Asset.deleted_at.is_(None))
+    stmt = select(Asset).where(Asset.project_id == project_id, Asset.deleted_at.is_(None))
     if type_ is not None:
         stmt = stmt.where(Asset.type == type_)
     if status is not None:

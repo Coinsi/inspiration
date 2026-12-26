@@ -17,8 +17,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      // OAuth metadata and resource indicators use the public origin seen by the client.
-      "^/(?:\\.well-known/oauth-|api/v1/(?:agent-oauth/|mcp(?:$|[?])|oauth/userinfo|projects/[^/]+/(?:mcp|agent/connection/(?:chatgpt|cli))))": {
+      // The CLI checks the public origin of its authorization and project URLs.
+      "^/api/v1/(?:agent-oauth/|mcp(?:$|[?])|oauth/userinfo|projects/[^/]+/(?:mcp|agent/connection/cli))": {
         target: process.env.VITE_API_PROXY_TARGET || "http://localhost:8000",
         changeOrigin: false,
       },

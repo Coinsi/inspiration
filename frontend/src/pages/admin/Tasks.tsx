@@ -85,23 +85,35 @@ type Detail = Task &
     conversation_id?: string;
     run_id?: string;
   };
-export default function AdminTasks({ agents = false }: { agents?: boolean }) {
+export default function AdminTasks() {
   const { t: uiText, lang } = useI18n();
   const { params, set, setParams, offset } = useFilters();
-  const kind = agents ? "production" : params.get("kind") || "",
+  const kind = params.get("kind") || "",
     state = params.get("state") || "",
     search = params.get("search") || "",
     user = params.get("user_id") || "",
     project = params.get("project_id") || "",
     detail = params.get("detail") || "";
-  const reset = agents ? "/admin/agents" : "/admin/tasks";
+  const agents = kind === "production";
+  const reset = "/admin/tasks";
+  function selectKind(nextKind: string) {
+    const next = new URLSearchParams(params);
+    if (nextKind) next.set("kind", nextKind);
+    else next.delete("kind");
+    if (nextKind !== "generation")
+      ["model", "channel", "request_type"].forEach((key) => next.delete(key));
+    if (nextKind === "production" && state === "ready") next.delete("state");
+    next.delete("offset");
+    next.delete("detail");
+    setParams(next);
+  }
   const order = params.get("order") || "created";
   const period = params.get("period") || "";
   const applied = ["model", "channel", "request_type", "since", "until"].filter((k) => params.has(k));
   const filtered = Boolean(
     search ||
     state ||
-    (!agents && kind) ||
+    kind ||
     project ||
     user ||
     applied.length ||
@@ -124,12 +136,18 @@ export default function AdminTasks({ agents = false }: { agents?: boolean }) {
   return (
     <>
       <Heading
-        title={agents ? uiText("administration:ops.runs") : uiText("nav.tasks")}
+        title={uiText("nav.tasks")}
         description={uiText("administration:metadataOnly")}
       >
-        <Button variant="outline" disabled={q.isFetching} onClick={() => void q.refetch()}>
-          {uiText("common:refresh")}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant={agents ? "default" : "outline"} aria-pressed={agents}
+            onClick={() => selectKind(agents ? "" : "production")}>
+            {uiText("administration:ops.runs")}
+          </Button>
+          <Button variant="outline" disabled={q.isFetching} onClick={() => void q.refetch()}>
+            {uiText("common:refresh")}
+          </Button>
+        </div>
       </Heading>
       <div className="admin-filters">
         <SearchBox
@@ -137,28 +155,16 @@ export default function AdminTasks({ agents = false }: { agents?: boolean }) {
           placeholder={uiText("administration:searchForProjectNameUserNicknameOrTaskNumber")}
           onSearch={(v) => set("search", v)}
         />
-        {!agents && (
-          <StudioSelect
-            aria-label={uiText("administration:taskType")}
-            value={kind}
-            onValueChange={(v) => {
-              const next = new URLSearchParams(params);
-              if (v) next.set("kind", v);
-              else next.delete("kind");
-              if (v !== "generation")
-                ["model", "channel", "request_type"].forEach((key) => next.delete(key));
-              next.delete("offset");
-              setParams(next);
-            }}
-          >
-            <option value="">{uiText("administration:allTaskTypes")}</option>
-            {Object.entries(kinds).map(([v, label]) => (
-              <option key={v} value={v}>
-                {label}
-              </option>
-            ))}
-          </StudioSelect>
-        )}
+        <StudioSelect
+          aria-label={uiText("administration:taskType")}
+          value={kind}
+          onValueChange={selectKind}
+        >
+          <option value="">{uiText("administration:allTaskTypes")}</option>
+          {Object.entries(kinds).map(([v, label]) => (
+            <option key={v} value={v}>{label}</option>
+          ))}
+        </StudioSelect>
         <StudioSelect
           aria-label={uiText("administration:taskStatus")}
           value={state}

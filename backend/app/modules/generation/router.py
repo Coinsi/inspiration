@@ -20,7 +20,6 @@ router = APIRouter(prefix="/projects/{project_id}", tags=["generation"])
 router.include_router(shot_batches.router)
 router.include_router(scene_import_router)
 TRIGGER = require_action("generation.trigger")
-PROVIDER_MANAGE = require_action("provider.manage")
 QUOTA_MANAGE = require_action("quota.manage")
 
 
@@ -220,15 +219,6 @@ def upload_media(
 
 
 # ── 供应商 / 配额 ──
-@router.put("/providers", response_model=schemas.ProviderConfigOut)
-def configure_provider(
-    data: schemas.ProviderConfigIn,
-    ctx: ProjectContext = Depends(PROVIDER_MANAGE),
-    db: Session = Depends(get_db, scope="function"),
-):
-    return schemas.ProviderConfigOut.model_validate(service.configure_provider(db, ctx, data))
-
-
 @router.get("/providers", response_model=list[schemas.ProviderConfigOut])
 def list_providers(
     ctx: ProjectContext = Depends(get_project_context),
@@ -242,18 +232,6 @@ def list_providers(
         for p in service.list_providers(db, ctx.project.id, user_id=ctx.user.id)
         if manage or (p["enabled"] and not p["config"].get("hidden_from_catalog"))
     ]
-
-
-@router.post("/providers/test")
-def test_provider(
-    data: schemas.ProviderConfigIn,
-    ctx: ProjectContext = Depends(PROVIDER_MANAGE),
-    db: Session = Depends(get_db, scope="function"),
-):
-    ok, message = service.test_provider(
-        db, ctx.project.id, data.provider_name, data.kind, data.endpoint, data.token, data.config
-    )
-    return {"ok": ok, "message": message}
 
 
 @router.put("/quota", response_model=schemas.QuotaOut)

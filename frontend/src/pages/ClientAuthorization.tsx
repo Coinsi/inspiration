@@ -11,8 +11,12 @@ type Grant = { id: string; client: string; callback: string; projects: string[];
 function completeRequest(params: URLSearchParams) {
   try {
     const callback = new URL(params.get("redirect_uri") ?? "");
-    return ["http:", "https:"].includes(callback.protocol) &&
-      !!params.get("client_id")?.trim() && params.get("response_type") === "code" &&
+    const id = params.get("client_id");
+    const profile = (params.get("scope") ?? "").split(" ").includes("profile");
+    return (id === "inspiration-cli" || (id === "inspiration-desktop" && profile)) &&
+      /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}\/callback$/.test(params.get("redirect_uri") ?? "") &&
+      Number(callback.port) >= 1024 && /^[A-Za-z0-9_-]{43,128}$/.test(params.get("state") ?? "") &&
+      params.get("response_type") === "code" &&
       params.get("code_challenge_method") === "S256" &&
       /^[A-Za-z0-9_-]{43}$/.test(params.get("code_challenge") ?? "") &&
       Array.from(params.keys()).every(key => params.getAll(key).length === 1);
@@ -68,7 +72,7 @@ export default function ClientAuthorization({ consent = false }: { consent?: boo
       if (
         destination.origin !== expected.origin ||
         destination.pathname !== expected.pathname ||
-        !["https:", "http:"].includes(destination.protocol)
+        destination.protocol !== "http:" || destination.username || destination.password || destination.hash
       )
         throw Error(t("agents:invalidAuthorizationReturnUrl"));
       window.location.assign(destination.href);
@@ -197,8 +201,8 @@ export default function ClientAuthorization({ consent = false }: { consent?: boo
                 </Button>
               </article>
             ))}
-            <Link className="studio-link" to="/for-agents/connect">
-              {t("agents:mcpConnectionGuide")}
+            <Link className="studio-link" to="/for-agents/cli">
+              {t("agents:commandLine")}
             </Link>
           </>
         )}

@@ -10,23 +10,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.models.base import Base, ProjectScopedMixin, TimestampMixin, uuid_pk
 
 
-class AgentConnection(Base):
-    __tablename__ = "agent_connection"
-
-    project_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("project.id", ondelete="CASCADE"), primary_key=True
-    )
-    user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("user.id", ondelete="CASCADE"), primary_key=True
-    )
-    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
-    auth_version: Mapped[int] = mapped_column(Integer)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-
-
 class AgentOAuthGrant(Base):
-    """A client grant for one legacy project or an explicit set of account projects."""
+    """Access approved for a native client and explicitly selected projects."""
 
     __tablename__ = "agent_oauth_grant"
 
@@ -50,13 +35,6 @@ class AgentOAuthGrant(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     __table_args__ = (Index("ix_agent_oauth_member", "project_id", "user_id"),)
-
-
-class OAuthClient(Base):
-    __tablename__ = "oauth_public_client"
-    id: Mapped[uuid.UUID] = uuid_pk()
-    name: Mapped[str] = mapped_column(String(100))
-    redirect_uris: Mapped[list] = mapped_column(JSONB)
 
 
 class UsedRefreshToken(Base):

@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { clientSuffix, methodIntent, projectMethod, useCreativeMethods } from "@/lib/creativeMethods";
+import { methodIntent, projectMethod, useCreativeMethods } from "@/lib/creativeMethods";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui/header-menu";
 import { Button } from "@/components/ui/button";
@@ -80,15 +80,8 @@ export default function Projects() {
   const methods = useCreativeMethods(!!intent);
   const methodName = intent ? methods.data?.find(m => m.id === intent.slug)?.name : undefined;
   const requested = searchParams.get("launch") || "workbench";
-  const connecting = requested === "connections";
   const launchRoute = ["workbench", "canvas", "director", "scripts", "bible", "storyboard", "assets", "cuts"].includes(requested) ? requested : "workbench";
-  const client = searchParams.get("client");
-  const cli = connecting && client === "cli";
-  const system = searchParams.get("os");
-  const osQuery = cli && (system === "windows" || system === "macos" || system === "linux" || system === "unix") ? "&os=" + system : "";
-  const guideQuery = client ? "?client=" + encodeURIComponent(client) : "";
-  const guideUrl = cli ? "/for-agents/cli" + (osQuery ? "?" + osQuery.slice(1) : "") : "/for-agents/connect" + guideQuery;
-  const cliLogin = cli && searchParams.get("client_id") === "inspiration-cli";
+  const cliLogin = requested === "connections" && searchParams.get("client") === "cli" && searchParams.get("client_id") === "inspiration-cli";
   const projectUrl = (id: string) => {
     if (cliLogin) {
       const auth = new URLSearchParams();
@@ -98,7 +91,7 @@ export default function Projects() {
       auth.set("resource", window.location.origin + "/api/v1/projects/" + id + "/mcp");
       return "/projects/" + id + "/agent-consent?" + auth;
     }
-    return intent ? projectMethod(id, intent.slug, intent.mode, client) : `/projects/${id}/${connecting ? "settings?section=connections" + clientSuffix(client) + osQuery : launchRoute}`;
+    return intent ? projectMethod(id, intent.slug) : `/projects/${id}/${launchRoute}`;
   };
   const { me } = useAuth();
   const { t: tr, lang } = useI18n();
@@ -364,10 +357,10 @@ export default function Projects() {
         </header>
 
         <main className="home-content">
-          {intent || connecting ? <header className="space-y-2">
-            <Link className="text-sm text-muted-foreground hover:underline" to={intent ? `/for-agents/${intent.slug}${guideQuery}` : guideUrl}>← {connecting ? uiText("agents:backToConnectionGuide") : uiText("agents:backToCreativeMethods")}</Link>
-            <h1 className="text-2xl font-medium">{cli ? uiText("agents:chooseAProjectForTheCli") : connecting ? uiText("agents:chooseAProjectForYourExternalAssistant") : uiText("agents:chooseAProjectToContinueValue", { value: methodName ? `「${methodName}」` : uiText("agents:creativeTask") })}</h1>
-            <p className="text-sm text-muted-foreground">{cli ? cliLogin ? uiText("agents:afterChoosingAProjectConfirmThatThisDeviceMay") : uiText("agents:afterChoosingAProjectYouCanViewTheLocal") : connecting || intent?.mode === "external" ? uiText("agents:yourExternalAssistantConnectsOnlyToTheProjectYou") : uiText("agents:chooseTheMaterialsToWorkOnInTheNext")}{uiText("agents:youCanAlsoCreateAProject")}</p>
+          {intent || cliLogin ? <header className="space-y-2">
+            <Link className="text-sm text-muted-foreground hover:underline" to={intent ? `/for-agents/${intent.slug}` : "/for-agents/cli"}>← {cliLogin ? uiText("agents:backToConnectionGuide") : uiText("agents:backToCreativeMethods")}</Link>
+            <h1 className="text-2xl font-medium">{cliLogin ? uiText("agents:chooseAProjectForTheCli") : uiText("agents:chooseAProjectToContinueValue", { value: methodName ? `「${methodName}」` : uiText("agents:creativeTask") })}</h1>
+            <p className="text-sm text-muted-foreground">{cliLogin ? uiText("agents:afterChoosingAProjectConfirmThatThisDeviceMay") : uiText("agents:chooseTheMaterialsToWorkOnInTheNext")}{uiText("agents:youCanAlsoCreateAProject")}</p>
           </header> : featured && me && <StudioScenes film={featured} userId={me.user.id}
             suspended={!!currentFilm || open || trashOpen || !!coverProject || drawerOpen || !!deleting || !!term}
             openStudy={index => setStudy({ film: featured, index })} />}
@@ -417,7 +410,7 @@ export default function Projects() {
                     const receipt = crypto.randomUUID();
                     qc.setQueryData(pendingManuscript(me.user.id, p.id, receipt), manuscript);
                     navigate(`/projects/${p.id}/narrative`, { state: { manuscript: receipt } });
-                  } else if (intent || connecting) navigate(projectUrl(p.id));
+                  } else if (intent || cliLogin) navigate(projectUrl(p.id));
                 }} />
             )}
             {trashOpen && (
@@ -505,7 +498,7 @@ export default function Projects() {
               </div>
             )}
           </section>
-          {!intent && !connecting && !search && <FilmReel placement="projects" inactive={!!currentFilm} onSelect={film => setStudy({ film })} />}
+          {!intent && !cliLogin && !search && <FilmReel placement="projects" inactive={!!currentFilm} onSelect={film => setStudy({ film })} />}
           {currentFilm && <Screening film={currentFilm} startShot={study?.index} onClose={closeStudy}
             draftKey={returning ? draftKey || undefined : undefined} />}
         </main>

@@ -41,19 +41,8 @@ import {
 } from "@/lib/api";
 import "./shot-workspace.css";
 import { Modal } from "@/components/ui/modal";
+import { projectReturnPath } from "@/lib/workspace-links";
 import { ShotMediaReferences } from "@/components/ShotMediaReferences";
-
-function projectReturnPath(value: string | null, base: string) {
-  if (!value?.startsWith(base + "/")) return null;
-  try {
-    const url = new URL(value, window.location.origin);
-    if (url.origin !== window.location.origin || !url.pathname.startsWith(base + "/")) return null;
-    if (/%(?:2f|5c)/i.test(url.pathname)) return null;
-    return url;
-  } catch {
-    return null;
-  }
-}
 
 export default function Shots() {
   useI18n();
@@ -80,7 +69,8 @@ function ShotsWorkspace() {
   const referenceTab = search.get("ref") === "media" ? "media" : "assets";
   const underlyingTab = referencesOpen ? search.get("workspace") || "overview" : requestedTab;
   const mtab = underlyingTab === "review" || underlyingTab === "overview" ? underlyingTab : "gen";
-  const returnTo = projectReturnPath(search.get("return"), base);
+  const back = projectReturnPath(search.get("return"), base);
+  const returnTo = back ? new URL(back, window.location.origin) : null;
   const returnLabel = returnTo?.pathname === base + "/cuts" ? uiText("cinema:frameBack") :
     returnTo?.pathname.startsWith(base + "/assets/")
     ? uiText("production:backToAssetDetails")

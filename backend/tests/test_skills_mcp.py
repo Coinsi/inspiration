@@ -11,6 +11,7 @@ from app.models.identity import Membership
 from app.models.shot import Shot
 from app.modules.agent import worker
 from app.modules.agent.schemas import ModelAction
+from tests.cli_auth import cli_tools
 from tests.test_media_workflow import post_ok, studio  # noqa: F401
 
 
@@ -94,8 +95,8 @@ def test_skill_snapshot_and_archive_do_not_change_existing_runs(studio, monkeypa
 def test_external_calls_read_or_stage_review_never_apply_directly(studio, monkeypatch):
     client, sessions, ids = studio
     root = f"/api/v1/projects/{ids['project']}"
-    path = root + "/agent/tool-invocations"
-    read = post_ok(client, path, {"tool": "project.overview", "arguments": {}})
+    invoke = cli_tools(client, ids["project"])
+    read = invoke({"tool": "project.overview", "arguments": {}})
     assert read["kind"] == "result" and read["result"]["shots"]["total"] == 1
     data = {
         "tool": "object.propose_edit",
@@ -107,11 +108,11 @@ def test_external_calls_read_or_stage_review_never_apply_directly(studio, monkey
         },
         "request_key": str(uuid.uuid4()),
     }
-    result = post_ok(client, path, data)
+    result = invoke(data)
     run = result["run"]
     step = run["steps"][0]
     assert result["kind"] == "review" and run["status"] == "waiting_review"
-    assert post_ok(client, path, data)["run"]["id"] == run["id"]
+    assert invoke(data)["run"]["id"] == run["id"]
     with sessions() as db:
         assert db.get(Shot, uuid.UUID(ids["shot"])).title == "Test shot"
     decision = f"{root}/agent/runs/{run['id']}/steps/{step['id']}/decision"
@@ -126,20 +127,15 @@ def test_external_calls_read_or_stage_review_never_apply_directly(studio, monkey
     assert not worker.advance(uuid.UUID(run["id"]))
     with sessions() as db:
         assert db.get(Shot, uuid.UUID(ids["shot"])).title == "来自外部的提议"
-    assert (
-        client.post(
-            path, json={"tool": "object.read", "arguments": {"target_id": "invalid"}}
-        ).status_code
-        == 422
-    )
-    assert client.post(path, json={"tool": "shell.execute", "arguments": {}}).status_code == 422
+    invoke({"tool": "object.read", "arguments": {"target_id": "invalid"}}, error=True)
+    invoke({"tool": "shell.execute", "arguments": {}}, error=True)
     with sessions() as db:
         db.scalar(
             select(Membership).where(Membership.project_id == uuid.UUID(ids["project"]))
         ).role = "viewer"
         db.commit()
-    assert client.post(path, json={"tool": "project.overview", "arguments": {}}).status_code == 200
-    assert client.post(path, json={**data, "request_key": str(uuid.uuid4())}).status_code == 403
+    assert invoke({"tool": "project.overview", "arguments": {}})["kind"] == "result"
+    invoke({**data, "request_key": str(uuid.uuid4())}, error=True)
 
 
 def test_source_catalogue_validation_and_idempotence(studio):
@@ -190,7 +186,6 @@ def test_source_catalogue_validation_and_idempotence(studio):
 
 def test_locked_object_cannot_be_changed_by_old_or_new_assistant(studio):
     client, sessions, ids = studio
-    root = f"/api/v1/projects/{ids['project']}"
     with sessions() as db:
         db.get(Shot, uuid.UUID(ids["shot"])).status = "locked"
         db.commit()
@@ -204,7 +199,7 @@ def test_locked_object_cannot_be_changed_by_old_or_new_assistant(studio):
         },
         "request_key": str(uuid.uuid4()),
     }
-    assert client.post(root + "/agent/tool-invocations", json=data).status_code == 423
+    cli_tools(client, ids["project"])(data, error=True)
     with sessions() as db:
         assert db.get(Shot, uuid.UUID(ids["shot"])).title == "Test shot"
         assert not list(db.scalars(select(AgentRun)))

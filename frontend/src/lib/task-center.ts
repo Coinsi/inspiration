@@ -46,7 +46,7 @@ export const OPERATIONS: Record<string, string> = {
   get chapter_decompose() { return uiText("tasks:chapterBreakdownTaskcenter"); },
   get scene_breakdown() { return uiText("tasks:sceneStoryboard"); },
   get script_entities() { return uiText("tasks:scriptAssetExtraction"); },
-  get agent() { return uiText("tasks:conversation"); },
+  get agent() { return uiText("tasks:conversationsAndReviews"); },
   get canvas() { return uiText("tasks:canvasRun"); },
   get import() { return uiText("tasks:importPreview"); },
   get index() { return uiText("tasks:visualIndex"); },

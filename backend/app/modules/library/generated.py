@@ -4,7 +4,7 @@ Using Generation as the collection entry makes publication atomic with job succe
 includes historical results and keeps every existing media reference stable.
 """
 
-from sqlalchemy import String, and_, cast, func, or_, select
+from sqlalchemy import and_, select
 
 from app.core.errors import NotFound
 from app.core.localization import msg
@@ -30,12 +30,15 @@ def query_for(project_id):
     )
 
 
-def _entries(db, project_id, stmt):
+def detail(db, project_id, generation_id):
     from app.modules.generation.jobs import available_targets
 
     # Only the display names are needed from the potentially large job snapshots.
-    rows = db.execute(
-        stmt.outerjoin(
+    row = db.execute(
+        query_for(project_id)
+        .outerjoin(GeneratedMaterialState, GeneratedMaterialState.generation_id == Generation.id)
+        .where(Generation.id == generation_id)
+        .outerjoin(
             Creation,
             and_(
                 Generation.target_type == "creation",
@@ -72,11 +75,11 @@ def _entries(db, project_id, stmt):
             CreativeWork.script_id,
             GeneratedMaterialState,
         )
-    ).all()
-    valid = available_targets(
-        db, project_id, (r for r in rows if r.output_type in ("image", "video"))
-    )
-    return [_entry(row, valid) for row in rows]
+    ).one_or_none()
+    if row is None:
+        raise NotFound(msg("library.theMaterialDoesNotExist"))
+    valid = available_targets(db, project_id, [row]) if row.output_type in ("image", "video") else set()
+    return _entry(row, valid)
 
 
 def _entry(g, valid):
@@ -110,50 +113,3 @@ def _entry(g, valid):
         "target_id": g.target_id,
         "reference_available": reference_available,
     }
-
-
-def catalog(db, project_id, *, query="", kind=None, offset=0, limit=24):
-    stmt = (
-        query_for(project_id)
-        .outerjoin(GeneratedMaterialState, GeneratedMaterialState.generation_id == Generation.id)
-        .where(GeneratedMaterialState.deleted_at.is_(None))
-    )
-    if kind:
-        stmt = stmt.where(Generation.output_type == kind)
-    if query.strip():
-        stmt = stmt.where(
-            or_(
-                Generation.prompt_snapshot.icontains(query.strip(), autoescape=True),
-                Generation.model.icontains(query.strip(), autoescape=True),
-                GeneratedMaterialState.name.icontains(query.strip(), autoescape=True),
-                GeneratedMaterialState.description.icontains(query.strip(), autoescape=True),
-                cast(GeneratedMaterialState.tags, String).icontains(query.strip(), autoescape=True),
-            )
-        )
-    total = db.scalar(
-        select(func.count()).select_from(stmt.with_only_columns(Generation.id).subquery())
-    )
-    items = _entries(
-        db,
-        project_id,
-        stmt.order_by(Generation.created_at.desc(), Generation.id).offset(offset).limit(limit),
-    )
-    return {
-        "items": items,
-        "total": total,
-        "offset": offset,
-        "limit": limit,
-    }
-
-
-def detail(db, project_id, generation_id):
-    items = _entries(
-        db,
-        project_id,
-        query_for(project_id)
-        .outerjoin(GeneratedMaterialState, GeneratedMaterialState.generation_id == Generation.id)
-        .where(Generation.id == generation_id),
-    )
-    if not items:
-        raise NotFound(msg("library.theMaterialDoesNotExist"))
-    return items[0]

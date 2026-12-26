@@ -22,6 +22,7 @@ from app.modules.harness import kernel, runtime, schemas, service
 from app.modules.tools import capabilities
 from app.modules.tools.contracts import ToolContext
 from app.modules.tools.invocation import invoke
+from tests.model_fixture import channel_profile
 from tests.test_creative_models import group
 from tests.test_harness_context import context
 from tests.test_media_workflow import studio  # noqa: F401
@@ -85,8 +86,8 @@ def test_catalog_uses_composer_routes_defaults_and_private_owner_without_secrets
         # Bad declared media type must not enter image selection just because
         # an image adapter happens to be configured behind it.
         db.add(
-            ProviderConfig(
-                project_id=uuid.UUID(ids["project"]),
+            channel_profile(
+                db, project_id=uuid.UUID(ids["project"]),
                 provider_name="bad-video",
                 kind="generation",
                 endpoint="https://secret-endpoint.invalid/v1",
@@ -95,8 +96,8 @@ def test_catalog_uses_composer_routes_defaults_and_private_owner_without_secrets
             )
         )
         db.add(
-            ProviderConfig(
-                project_id=uuid.UUID(str(ids["other"])),
+            channel_profile(
+                db, project_id=uuid.UUID(str(ids["other"])),
                 provider_name="foreign-project",
                 kind="generation",
                 config={"modality": "image", "protocol": "mock"},

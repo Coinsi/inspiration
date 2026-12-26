@@ -667,7 +667,7 @@ def test_optimizer_requires_config_and_valid_json_without_changing_source(studio
     import json
 
     from app.core.crypto import encrypt
-    from app.models.generation import ProviderConfig
+    from tests.model_fixture import channel_profile
     from app.modules.generation import editing
 
     client, sessions, ids = studio
@@ -676,8 +676,8 @@ def test_optimizer_requires_config_and_valid_json_without_changing_source(studio
     assert client.post(path, json=body).status_code == 422
     with sessions() as db:
         db.add(
-            ProviderConfig(
-                project_id=uuid.UUID(ids["project"]),
+            channel_profile(
+                db, project_id=uuid.UUID(ids["project"]),
                 provider_name="cloud_llm",
                 kind="llm",
                 enabled=True,
@@ -718,7 +718,7 @@ def test_visual_optimizer_resolves_project_images_and_preserves_provenance(studi
 
     from app.core.crypto import encrypt
     from app.models.asset import Asset, AssetReferenceImage
-    from app.models.generation import ProviderConfig
+    from tests.model_fixture import channel_profile
     from app.modules.generation import editing
 
     client, sessions, ids = studio
@@ -733,8 +733,8 @@ def test_visual_optimizer_resolves_project_images_and_preserves_provenance(studi
         initial_jobs = set(db.scalars(select(GenerationJob.id)))
     with sessions() as db:
         db.add(
-            ProviderConfig(
-                project_id=uuid.UUID(ids["project"]),
+            channel_profile(
+                db, project_id=uuid.UUID(ids["project"]),
                 provider_name="cloud_llm",
                 kind="llm",
                 enabled=True,
@@ -855,7 +855,7 @@ def test_long_video_draft_and_scene_brief_are_distinct_previews(studio, monkeypa
     import json
 
     from app.core.crypto import encrypt
-    from app.models.generation import ProviderConfig
+    from tests.model_fixture import channel_profile
     from app.modules.generation import editing
 
     client, sessions, ids = studio
@@ -866,8 +866,8 @@ def test_long_video_draft_and_scene_brief_are_distinct_previews(studio, monkeypa
         scene = db.get(Scene, shot.scene_id)
         scene.body = "夜，庭院。月光掠过栏杆，水面倒映着枫树。"
         scene_id = str(scene.id)
-        db.add(ProviderConfig(
-            project_id=shot.project_id, kind="llm", provider_name="cloud_llm", enabled=True,
+        db.add(channel_profile(
+            db, project_id=shot.project_id, kind="llm", provider_name="cloud_llm", enabled=True,
             endpoint="https://example.invalid/v1", credentials_encrypted=encrypt("test"),
             config={"model": "writer"},
         ))
@@ -1332,7 +1332,7 @@ def test_scoped_prompts_follow_current_look_and_shot_sources(studio, monkeypatch
 
     from app.core.crypto import encrypt
     from app.models.asset import Asset, AssetReferenceImage
-    from app.models.generation import ProviderConfig
+    from tests.model_fixture import channel_profile
     from app.models.narrative import Chapter, Novel, SceneElement
     from app.models.shot import ShotAssetRef
     from app.modules.generation import editing
@@ -1390,8 +1390,8 @@ def test_scoped_prompts_follow_current_look_and_shot_sources(studio, monkeypatch
                     direction="gold crown",
                 ),
                 AssetReferenceImage(asset_id=asset.id, blob_hash=global_image.hash),
-                ProviderConfig(
-                    project_id=shot.project_id,
+                channel_profile(
+                    db, project_id=shot.project_id,
                     provider_name="cloud_llm",
                     kind="llm",
                     enabled=True,

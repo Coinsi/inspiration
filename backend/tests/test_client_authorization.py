@@ -1,103 +1,13 @@
-"""Public OAuth grants and rotating sessions on the MCP transport."""
+"""First-party grants, revocation and rejection of retired integrations."""
 
-import base64
-import hashlib
-import secrets
 from datetime import UTC, datetime, timedelta
-from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
 
 from app.models.agent import AgentOAuthGrant
 from app.models.identity import Membership
+from tests.cli_auth import MCP, OAUTH, PROFILE, authorize, rpc
 
 pytest_plugins = ["tests.test_media_workflow"]
-
-SITE = "http://testserver"
-MCP = SITE + "/api/v1/mcp"
-PROFILE = SITE + "/api/v1/oauth/userinfo"
-OAUTH = "/api/v1/agent-oauth"
-
-
-def register(client):
-    response = client.post(
-        OAUTH + "/register",
-        json={
-            "client_name": "Production assistant",
-            "redirect_uris": ["https://client.example/callback"],
-            "token_endpoint_auth_method": "none",
-        },
-    )
-    assert response.status_code == 201, response.text
-    return response.json()["client_id"]
-
-
-def authorize(
-    client,
-    client_id,
-    projects,
-    scope="project:creative",
-    resource=MCP,
-    readonly=False,
-    denied=False,
-):
-    verifier = secrets.token_urlsafe(42)
-    redirect = (
-        "http://127.0.0.1:43210/callback"
-        if client_id.startswith("inspiration-")
-        else "https://client.example/callback"
-    )
-    auth = {
-        "client_id": client_id,
-        "redirect_uri": redirect,
-        "resource": resource,
-        "scope": scope,
-        "response_type": "code",
-        "state": secrets.token_urlsafe(32),
-        "code_challenge_method": "S256",
-        "code_challenge": base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
-        .decode()
-        .rstrip("="),
-    }
-    start = client.get(OAUTH + "/authorize", params=auth, follow_redirects=False)
-    assert start.status_code == 302 and start.headers["location"].startswith("/oauth/consent?")
-    decision = client.post(
-        OAUTH + "/consent",
-        json={"request": auth, "project_ids": projects, "allow": True, "read_only": readonly},
-    )
-    if denied:
-        assert decision.status_code == 403
-        return
-    assert decision.status_code == 200, decision.text
-    code = parse_qs(urlsplit(decision.json()["redirect"]).query)["code"][0]
-    exchange = client.post(
-        OAUTH + "/token",
-        data={
-            "grant_type": "authorization_code",
-            "client_id": client_id,
-            "resource": resource,
-            "code": code,
-            "redirect_uri": redirect,
-            "code_verifier": verifier,
-        },
-    )
-    assert exchange.status_code == 200, exchange.text
-    return exchange.json()
-
-
-def rpc(client, access, name, args=None):
-    return client.post(
-        "/api/v1/mcp",
-        headers={
-            "Authorization": "Bearer " + access,
-            "Accept": "application/json, text/event-stream",
-        },
-        json={
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "tools/call",
-            "params": {"name": name, "arguments": args or {}},
-        },
-    )
 
 
 def refresh(client, client_id, token):
@@ -109,12 +19,12 @@ def refresh(client, client_id, token):
 
 def test_multi_project_grant_renewal_and_independent_revocation(studio):
     client, sessions, ids = studio
-    assistant = register(client)
+    cli = "inspiration-cli"
     project, other = ids["project"], str(ids["other"])
-    authorize(client, assistant, [project, other], denied=True)
+    authorize(client, cli, [project, other], denied=True)
     with sessions.begin() as db:
         db.add(Membership(project_id=ids["other"], user_id=ids["user"], role="admin"))
-    grant = authorize(client, assistant, [project, other], readonly=True)
+    grant = authorize(client, cli, [project, other], readonly=True)
     desktop = authorize(
         client, "inspiration-desktop", [], scope="profile offline_access", resource=PROFILE
     )
@@ -137,7 +47,7 @@ def test_multi_project_grant_renewal_and_independent_revocation(studio):
     assert write.json()["result"]["isError"]
     assert "read-only" in write.json()["result"]["content"][0]["text"]
     grants = client.get(OAUTH + "/connections").json()
-    grant_id = next(g["id"] for g in grants if g["client"] == "Production assistant")
+    grant_id = next(g["id"] for g in grants if g["client"] == "Inspiration CLI")
     with sessions.begin() as db:
         db.get(AgentOAuthGrant, UUID(grant_id)).expires_at = datetime.now(UTC) + timedelta(
             minutes=2
@@ -146,7 +56,7 @@ def test_multi_project_grant_renewal_and_independent_revocation(studio):
             db.query(Membership).filter_by(user_id=ids["user"], project_id=ids["other"]).one()
         )
     assert refresh(client, "inspiration-desktop", grant["refresh_token"]).status_code == 400
-    renewed = refresh(client, assistant, grant["refresh_token"]).json()
+    renewed = refresh(client, cli, grant["refresh_token"]).json()
     assert grant["refresh_token"] != renewed["refresh_token"]
     assert rpc(client, token, "list_projects").status_code == 401
     with sessions() as db:
@@ -169,8 +79,8 @@ def test_multi_project_grant_renewal_and_independent_revocation(studio):
         == 401
     )
     assert rpc(client, desktop["access_token"], "list_projects").status_code == 401
-    assert refresh(client, assistant, grant["refresh_token"]).status_code == 400
-    assert refresh(client, assistant, renewed["refresh_token"]).status_code == 400
+    assert refresh(client, cli, grant["refresh_token"]).status_code == 400
+    assert refresh(client, cli, renewed["refresh_token"]).status_code == 400
     bearer = {"Authorization": "Bearer " + desktop["access_token"]}
     assert client.get("/api/v1/oauth/userinfo", headers=bearer).json()["sub"] == str(ids["user"])
     desktop_id = next(g["id"] for g in grants if g["client"] == "Inspiration Desktop")
@@ -190,11 +100,11 @@ def test_cli_grant_expires_after_inactivity_and_callbacks_are_registered(studio)
         )
     assert rpc(client, grant["access_token"], "list_projects").status_code == 401
     assert refresh(client, "inspiration-cli", grant["refresh_token"]).status_code == 400
-    assistant = register(client)
+    cli = "inspiration-cli"
     invalid = client.get(
         OAUTH + "/authorize",
         params={
-            "client_id": assistant,
+            "client_id": cli,
             "redirect_uri": "https://other.example/callback",
             "code_challenge": "a" * 43,
             "code_challenge_method": "S256",
@@ -203,3 +113,23 @@ def test_cli_grant_expires_after_inactivity_and_callbacks_are_registered(studio)
         },
     )
     assert invalid.status_code == 400
+
+
+def test_retired_clients_cannot_register_connect_or_reuse_existing_access(studio):
+    client, sessions, ids = studio
+    project = ids["project"]
+    base = f"/api/v1/projects/{project}/agent"
+    assert client.post(OAUTH + "/register", json={}).status_code == 404
+    assert client.get("/.well-known/oauth-authorization-server").status_code == 404
+    assert client.post(base + "/connection", json={}).status_code == 404
+    assert client.post(base + "/tool-invocations", json={}).status_code == 404
+    assert client.get(base + "/connection/chatgpt").status_code == 404
+    assert client.post(base + "/connection/chatgpt/consent", json={}).status_code == 404
+    grant = authorize(client, "inspiration-cli", [project])
+    grant_id = client.get(OAUTH + "/connections").json()[0]["id"]
+    with sessions.begin() as db:
+        db.get(AgentOAuthGrant, UUID(grant_id)).client_id = "retired-client"
+    assert client.get(OAUTH + "/connections").json() == []
+    assert rpc(client, grant["access_token"], "list_projects").status_code == 401
+    for name in ("retired-client", "inspiration-cli"):
+        assert refresh(client, name, grant["refresh_token"]).status_code == 400

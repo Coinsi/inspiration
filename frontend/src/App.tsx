@@ -60,12 +60,10 @@ const Shots = lazy(() => import("@/pages/Shots"));
 const StoryBible = lazy(() => import("@/pages/StoryBible"));
 const Storyboard = lazy(() => import("@/pages/Storyboard"));
 const ScriptOverview = lazy(() => import("@/pages/ScriptOverview"));
-const Trash = lazy(() => import("@/pages/Trash"));
 const Workbench = lazy(() => import("@/pages/Workbench"));
 const Tasks = lazy(() => import("@/pages/Tasks"));
 const Materials = lazy(() => import("@/pages/Materials"));
 const MediaLibrary = lazy(() => import("@/pages/MediaLibrary"));
-const GeneratedLibrary = lazy(() => import("@/pages/GeneratedLibrary"));
 
 function LoadingPage() {
   return <><StandaloneAppearance /><WorkspaceLoading /></>;
@@ -144,7 +142,6 @@ export default function App() {
             <Route path="users" element={<AdminUsers />} />
             <Route path="models" element={<ModelAdmin />} />
             <Route path="tasks" element={<AdminTasks />} />
-            <Route path="agents" element={<AdminTasks agents />} />
             <Route path="cases" element={<AdminCases />} />
             <Route path="announcements" element={<AdminAnnouncements />} />
             <Route path="creative" element={<Creative admin />} />
@@ -176,9 +173,9 @@ export default function App() {
             <Route path="assets" element={<Assets />} />
             <Route path="materials" element={<Materials />} />
             <Route path="library" element={<MediaLibrary />} />
-            <Route path="generated" element={<GeneratedLibrary />} />
+            <Route path="generated" element={<Navigate replace to="../materials?source=generated" />} />
             <Route path="assets/import" element={<AssetImport />} />
-            <Route path="assets/trash" element={<Trash />} />
+            <Route path="assets/trash" element={<Navigate replace to="../materials?tab=trash" />} />
             <Route path="assets/:assetId" element={<AssetDetail />} />
             <Route path="shots" element={<Shots />} />
             <Route path="storyboard" element={<Storyboard />} />

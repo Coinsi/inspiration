@@ -39,6 +39,7 @@ import { useDialogFocus } from "@/components/ui/useDialogFocus";
 import { cn } from "@/lib/utils";
 import { WORKSPACE_DESTINATIONS } from "@/lib/workspace-navigation";
 import { WorkspaceNavigator } from "@/components/WorkspaceNavigator";
+import { workspaceLink, workspacePath, workspaceStagePath } from "@/lib/workspace-links";
 import { WORKSPACE_STAGES } from "@/lib/workspace-stages";
 import { ConversationNavigationHost } from "@/lib/conversation-navigation";
 
@@ -51,11 +52,8 @@ export default function AppShell() {
     if (projectId) void queryClient.prefetchQuery(materialCatalog(projectId));
   };
   const location = useLocation();
-  const taskReturnParams = new URLSearchParams(location.search);
-  taskReturnParams.delete("message");
-  taskReturnParams.delete("ordinal");
-  const taskReturnPath = `${location.pathname}?${taskReturnParams}`;
-  const tasksTo = `/projects/${projectId}/tasks${location.pathname.endsWith("/workbench") ? `?return=${encodeURIComponent(taskReturnPath)}` : ""}`;
+  const linkTo = (to: string) => workspaceLink(projectId!, to, location);
+  const tasksTo = linkTo("tasks");
   const [mobileOpen, setMobileOpen] = useState(false);
   const [navigatorOpen, setNavigatorOpen] = useState(false);
   const navigate = useNavigate();
@@ -140,25 +138,14 @@ export default function AppShell() {
   });
   const project = projects?.find((p) => p.id === projectId);
   useRememberOpenedProject(project?.id);
-  const shotWorkspace = location.pathname === `/projects/${projectId}/shots`;
-  const destinationPath = shotWorkspace ? `/projects/${projectId}/storyboard` : location.pathname;
-  const destination = [...WORKSPACE_DESTINATIONS]
-    .sort((a, b) => b.to.length - a.to.length)
-    .find(
-      (item) =>
-        destinationPath === `/projects/${projectId}/${item.to}` ||
-        destinationPath.startsWith(`/projects/${projectId}/${item.to}/`),
-    );
-  const pageTitle =
-    shotWorkspace && new URLSearchParams(location.search).has("shot")
-      ? uiText("interface:shotCreation")
-      : destination?.to === "assets/trash"
-        ? uiText("trash.title")
-        : destinationPath.startsWith(`/projects/${projectId}/methods/`)
-          ? uiText("agents:creativeMethods")
-        : destination
-          ? t(destination.label)
-          : "Inspiration";
+  const currentPath = workspacePath(projectId!, location);
+  const stagePath = workspaceStagePath(currentPath);
+  const destination = WORKSPACE_DESTINATIONS.find(item => item.to === currentPath);
+  const pageTitle = location.pathname.endsWith("/shots") && query.has("shot")
+    ? uiText("interface:shotCreation")
+    : currentPath === "methods"
+      ? uiText("agents:creativeMethods")
+      : destination ? t(destination.label) : "Inspiration";
 
   useEffect(() => {
     return setPageTitle([pageTitle, project?.name, "Inspiration"].filter(Boolean).join(" · "));
@@ -166,15 +153,7 @@ export default function AppShell() {
 
   const iconBtn =
     "h-11 w-11 md:h-8 md:w-8 rounded-md hover:bg-elevated flex items-center justify-center text-muted-foreground shrink-0 transition-colors";
-  const activeStage = WORKSPACE_STAGES.find((stage) =>
-    stage.routes.includes(
-      ["assets", "assets/import", "assets/trash", "library", "evidence", "generated"].includes(
-        destination?.to ?? "",
-      )
-        ? "materials"
-        : (destination?.to ?? ""),
-    ),
-  );
+  const activeStage = WORKSPACE_STAGES.find(stage => stage.routes.includes(stagePath));
   useEffect(() => {
     setExpandedStage(activeStage?.id ?? null);
   }, [activeStage?.id]);
@@ -304,11 +283,7 @@ export default function AppShell() {
                   <NavLink
                     onPointerEnter={stage.id === "media" ? warmMaterials : undefined}
                     onFocus={stage.id === "media" ? warmMaterials : undefined}
-                    to={
-                      stage.id === "media"
-                        ? `/projects/${projectId}/materials${activeStage?.id !== "media" ? `?return=${encodeURIComponent(location.pathname + location.search)}` : ""}`
-                        : `/projects/${projectId}/${active ? destination!.to : first.to}`
-                    }
+                    to={linkTo(active ? stagePath : first.to)}
                     title={stage.label}
                     aria-current={active ? "page" : undefined}
                     className={cn(
@@ -355,11 +330,11 @@ export default function AppShell() {
                       <NavLink
                         key={it.to}
                         end
-                        to={`/projects/${projectId}/${it.to}`}
+                        to={linkTo(it.to)}
                         className={() =>
                           cn(
                             "flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px]",
-                            destination?.to === it.to
+                            stagePath === it.to
                               ? "bg-primary/10 text-primary"
                               : "text-muted-foreground hover:bg-elevated",
                           )
@@ -445,7 +420,7 @@ export default function AppShell() {
               ],
               [
                 "settings?section=quota",
-                uiText("interface:moreProjectSettings"),
+                uiText("interface:projectLimit"),
                 Settings2,
               ],
             ].map(([to, label, Icon]) => {
@@ -478,9 +453,9 @@ export default function AppShell() {
             <StudioSelect
               aria-label={uiText("interface:relatedTools")}
               className="workspace-tool-select rounded-lg border bg-card px-2.5 py-1 text-xs"
-              value={destination?.to}
+              value={stagePath}
               onValueChange={(selectedValue) =>
-                navigate(`/projects/${projectId}/${selectedValue}`)
+                navigate(linkTo(selectedValue))
               }
             >
               {activeStage.items.map((it) => (
@@ -503,7 +478,7 @@ export default function AppShell() {
             aria-label={uiText("nav.tasks")}
             className={cn(
               iconBtn,
-              destination?.to === "tasks" && "bg-primary/10 text-primary",
+              stagePath === "tasks" && "bg-primary/10 text-primary",
             )}
           >
             <Activity size={18} />

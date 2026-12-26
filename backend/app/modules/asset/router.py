@@ -65,11 +65,6 @@ def list_assets(
     ]
 
 
-@router.get("/assets/trash", response_model=list[schemas.AssetOut])
-def list_trash(ctx: ProjectContext = Depends(get_project_context), db: Session = Depends(get_db, scope="function")):
-    return [schemas.AssetOut.of(a) for a in service.list_assets(db, ctx.project.id, deleted=True)]
-
-
 @router.get("/assets/{asset_id}", response_model=schemas.AssetOut)
 def get_asset(asset_id: uuid.UUID, ctx: ProjectContext = Depends(get_project_context), db: Session = Depends(get_db, scope="function")):
     asset = service.get(db, ctx.project.id, asset_id)

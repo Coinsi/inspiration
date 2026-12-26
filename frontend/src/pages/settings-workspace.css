@@ -112,8 +112,6 @@
   color: hsl(var(--faint));
   letter-spacing: 0.07em;
 }
-.settings-pane.mcp-pane { display: grid; align-content: start; gap: 20px; }
-.settings-pane.mcp-pane > .studio-link { justify-self: start; }
 .settings-pane h2 {
   font-size: 23px;
   font-weight: 600;
@@ -211,15 +209,6 @@
   font-size: 23px;
   margin-top: 0;
 }
-.settings-content .model-layout {
-  grid-template-columns: 190px minmax(0, 1fr);
-}
-.settings-content .model-channel-list {
-  padding-inline: 8px;
-}
-.settings-content .model-toolbar {
-  flex-wrap: wrap;
-}
 .settings-quota-summary {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -270,58 +259,6 @@
   border-color: hsl(var(--primary));
   background: hsl(var(--primary) / 0.07);
   color: hsl(var(--primary));
-}
-.settings-connection-card {
-  display: flex;
-  gap: 16px;
-  padding: 24px;
-  border: 1px solid hsl(var(--border));
-  border-radius: 15px;
-  background: hsl(var(--card));
-}
-.settings-connection-card > svg {
-  flex-shrink: 0;
-  color: hsl(var(--primary));
-}
-.settings-connection-card p {
-  margin: 8px 0;
-}
-.settings-scope {
-  font-size: 10px;
-  background: hsl(var(--elevated));
-  padding: 4px 8px;
-  border-radius: 5px;
-  color: hsl(var(--muted));
-}
-.settings-steps {
-  list-style: decimal;
-  padding: 22px 0 22px 20px;
-  font-size: 12px;
-  line-height: 1.9;
-  color: hsl(var(--muted));
-}
-.settings-steps li {
-  padding: 5px 0 5px 5px;
-}
-.settings-config {
-  border: 1px solid hsl(var(--border));
-  padding: 16px;
-  border-radius: 10px;
-  font-size: 12px;
-}
-.settings-config summary {
-  cursor: pointer;
-  font-weight: 500;
-}
-.settings-config pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  background: hsl(var(--bg));
-  margin: 15px 0;
-  padding: 15px;
-  border-radius: 8px;
-  font-size: 11px;
-  color: hsl(var(--muted));
 }
 .skill-related-links {
   display: flex;
@@ -383,9 +320,6 @@
   .settings-content {
     padding-left: 24px;
   }
-  .settings-content .model-layout {
-    grid-template-columns: 160px minmax(0, 1fr);
-  }
   .skill-workspace.is-editing {
     grid-template-columns: 1fr;
   }
@@ -425,9 +359,6 @@
   }
   .settings-content {
     padding: 12px 0 0;
-  }
-  .settings-content .model-layout {
-    grid-template-columns: 1fr;
   }
   .settings-project-card {
     align-items: flex-start;
@@ -478,14 +409,6 @@
   }
   .settings-content .model-center-heading > button {
     flex-shrink: 0;
-  }
-  .settings-connection-card {
-    padding: 18px;
-    gap: 12px;
-  }
-  .settings-connection-card > div {
-    min-width: 0;
-    overflow-wrap: anywhere;
   }
   .settings-save-row {
     flex-wrap: wrap;

@@ -93,22 +93,22 @@ def test_full_generated_page_and_usage_list_are_batched(studio):
         db.commit()
 
     with sessions() as db:
-        with reads(db) as sql:
-            page = generated.catalog(db, pid)
-        assert len(sql) <= 3
-        assert page["total"] == 25
-        assert [r["id"].int for r in page["items"]] == list(range(1, 25))
-        assert all(r["reference_available"] and r["model_name"] == "default" for r in page["items"])
-        last = generated.catalog(db, pid, offset=24)["items"]
-        assert len(last) == 1 and last[0]["model_name"] == "chosen"
 
         # The selected variant is outside the first page, but its original must be marked.
         with reads(db) as sql:
             grid = materials.catalog(db, pid, source="generated")
         assert len(sql) == 2
+        assert grid["total"] == 25
+        assert [r["id"].int for r in grid["items"]] == list(range(1, 25))
         assert "->> 'adoption_source_id'" in sql[-1]
         assert [r["id"].int for r in grid["items"] if r["adopted"]] == [1]
-        assert materials.catalog(db, pid, source="generated", offset=24)["items"][0]["adopted"]
+        last = materials.catalog(db, pid, source="generated", offset=24)["items"]
+        assert len(last) == 1 and last[0]["adopted"]
+        with reads(db) as sql:
+            first = generated.detail(db, pid, grid["items"][0]["id"])
+        assert len(sql) <= 2
+        assert first["reference_available"] and first["model_name"] == "default"
+        assert generated.detail(db, pid, last[0]["id"])["model_name"] == "chosen"
 
         with reads(db) as sql:
             uses = service.usages(db, pid, shot_id=sid)

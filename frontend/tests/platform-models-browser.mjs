@@ -68,30 +68,17 @@ try {
     }
     if (path === '/admin/models/creative-models') return ok(models);
     if (path === '/admin/model-provider-templates') return ok([]);
-    if (path === '/admin/models/model-channels/channel/model-capabilities') return ok({
-      inputs: ['text'], outputs: ['image'], inputs_source: 'sdk', outputs_source: 'sdk',
-      model_images: null, model_videos: null, limit_images: 1, limit_videos: 0,
-      combined_limit: 1, suggested_images: 0, suggested_videos: 0, image_use: 'reference',
-      documentation_url: null, parameters: {}, max_output_seconds: null,
-    });
     if (path === '/admin/models/model-channels/check') return ok({message: '地址与鉴权通过，模型目录可读取；尚未验证实际生成能力', model_count: 2});
-    if (path === '/admin/models/model-channels/channel/discover') {
-      if (channel.provider_template_id === 'minimax') return ok({
-        models: ['MiniMax-M3'], details: [{id: 'MiniMax-M3', outputs: ['text']}], truncated: false,
-        documented_models: [{id: 'image-01', outputs: ['image']}, {id: 'MiniMax-Hailuo-2.3', outputs: ['video']}],
-      });
-      return ok({models: ['gpt-text-test', 'seedream-test'], truncated: false});
-    }
+    if (path === '/admin/models/model-channels/channel/discover') return ok({
+      models: ['gpt-text-test', 'seedream-test'], truncated: false,
+    });
     if (path === '/admin/models/model-channels/channel' && method === 'PUT') {
       channel.name = mutations.at(-1).data.name;
       channel.revision++;
       return ok({id: channel.id});
     }
-    if (path === '/admin/models/model-channels/channel/models/batch') { channel.models = mutations.at(-1).data.models.map((m,i) => ({...m, id: `profile-${i}`, enabled: true, revision: 1})); return ok(channel.models); }
-    if (path.startsWith('/admin/models/model-channels/channel/models/') && method === 'PUT') return ok({});
-    if (path === '/admin/models/model-channels' && method === 'POST') return ok({id: channel.id});
     if (path === '/admin/models/model-channels') return ok({
-      channels: [channel], legacy_count: 0,
+      channels: [channel],
       protocols: {
         cloud_llm: {name: '文字兼容', types: ['text']}, gpt_image: {name: 'OpenAI Images 兼容', types: ['image']},
         ark_image: {name: '火山方舟图片', types: ['image']}, minimax_image: {name: 'MiniMax 图片', types: ['image']},
@@ -121,53 +108,24 @@ try {
   await page.screenshot({ path: resolve(out, 'defaults-light.png'), fullPage: true });
   await page.evaluate(() => document.documentElement.className = 'dark');
   await page.screenshot({ path: resolve(out, 'defaults-dark.png'), fullPage: true });
-  // The batch importer is part of advanced connection management.
+  // Default models and advanced routing share the same channel editor.
   await page.getByRole('button', { name: '高级路由', exact: true }).click();
-  await page.getByText('高级连接管理与旧配置导入', {exact: true}).click();
-  await page.locator('.service-list').getByText('平台模型服务', { exact: true }).waitFor();
-  await page.getByRole('button', { name: '编辑连接', exact: true }).click();
-  await page.getByRole('dialog').waitFor();
-  await page.screenshot({ path: resolve(out, 'edit-service.png'), fullPage: true });
+  await page.getByRole('button', { name: '连接模型服务', exact: true }).click();
+  const channels = page.getByRole('button', { name: '渠道管理', exact: true });
+  assert.equal(await channels.getAttribute('aria-pressed'), 'true');
+  await page.getByRole('button', { name: '平台模型服务', exact: true }).click();
   await page.getByLabel('服务名称', {exact: true}).fill('网关测试');
-  await page.getByLabel('服务地址').fill('https://fixture.example/v1');
   await page.getByLabel('API 密钥', {exact: true}).fill('test-only');
-  await page.getByRole('button', { name: '检测连接', exact: true }).click();
+  await page.getByRole('button', { name: /测试连接|检测连接/ }).click();
   await page.getByText('地址与鉴权通过，模型目录可读取；尚未验证实际生成能力', {exact: true}).waitFor();
-  await page.screenshot({path: resolve(out, 'simple-connection.png'), fullPage: true});
-  await page.getByRole('button', { name: '保存并读取模型', exact: true }).click();
-  await page.getByRole('checkbox', { name: '选择 gpt-text-test', exact: true }).check();
-  await page.getByRole('checkbox', { name: '选择 seedream-test', exact: true }).check();
-  await page.screenshot({path: resolve(out, 'batch-models.png'), fullPage: true});
-  await page.getByRole('button', { name: '添加已选模型（2）', exact: true }).click();
-  await page.getByRole('button', { name: '编辑模型 seedream-test', exact: true }).waitFor();
-  const batch = mutations.find(m => m.path.endsWith('/models/batch')).data.models;
-  assert.equal(batch.find(m => m.model === 'seedream-test').protocol, 'gpt_image', 'Third-party ID must not imply official provider transport');
-  assert.equal(batch.find(m => m.model === 'gpt-text-test').protocol, 'cloud_llm');
-  await page.getByRole('button', { name: '编辑模型 seedream-test', exact: true }).click();
-  assert.equal(await page.getByRole('button', {name: /^接口协议/}).isVisible(), false);
-  await page.screenshot({path: resolve(out, 'simple-model.png'), fullPage: true});
-  await page.getByText('高级连接设置', {exact: true}).click();
-  await page.getByRole('button', {name: /^接口协议/}).waitFor();
-  await page.getByRole('button', {name: '保存模型', exact: true}).click();
-  await page.getByRole('dialog').waitFor({state: 'hidden'});
-  assert.equal(mutations.at(-1).data.protocol, 'gpt_image');
-  Object.assign(channel, {name: 'MiniMax', endpoint: 'https://api.minimax.cn/v1', provider_template_id: 'minimax', models: []});
-  await page.reload();
-  await page.getByText('高级连接管理与旧配置导入', {exact: true}).click();
-  await page.getByRole('button', {name: '管理模型', exact: true}).click();
-  await page.getByRole('button', {name: '读取模型', exact: true}).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByText(/接口返回 1 个 · 官方文档 2 个/).waitFor();
-  const imageRow = dialog.locator('.model-directory-row').filter({has: page.getByText('image-01', {exact: true})});
-  await imageRow.getByRole('button', {name: '单独配置'}).click();
-  await dialog.getByText('高级连接设置', {exact: true}).click();
-  assert.match(await dialog.getByRole('button', {name: /^接口协议/}).innerText(), /MiniMax 图片/);
-  await page.getByRole('button', {name: '关闭编辑'}).click();
-  await dialog.getByRole('checkbox', {name: '选择 image-01', exact: true}).check();
-  await dialog.getByRole('checkbox', {name: '选择 MiniMax-Hailuo-2.3', exact: true}).check();
-  await dialog.getByRole('button', {name: '添加已选模型（2）'}).click();
-  await dialog.waitFor({state: 'hidden'});
-  assert.deepEqual(channel.models.map(m => [m.modality, m.protocol]), [['image', 'minimax_image'], ['video', 'minimax_video']]);
+  await page.getByRole('button', { name: '保存连接', exact: true }).click();
+  await page.getByRole('button', { name: '读取模型列表', exact: true }).click();
+  await page.getByRole('option', {name: 'gpt-text-test'}).waitFor();
+  assert.equal(channel.name, '网关测试');
+  assert.equal(await page.getByText(/旧配置/).count(), 0);
+  assert.ok(!requests.some(p => p.includes('import-legacy') || p.endsWith('/providers/test')));
+  await page.screenshot({path: resolve(out, 'channel-models.png'), fullPage: true});
+  await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: '模型列表', exact: true }).click();
   await page.locator('.model-line').first().waitFor();
@@ -179,5 +137,5 @@ try {
   await page.getByRole('heading', { name: '仅平台管理员可管理全局模型' }).waitFor();
   assert.ok(requests.every(p => !p.startsWith('/admin/models')), 'Non-admin queried model secrets');
   assert.deepEqual(errors, []);
-  console.log('PASS: platform defaults, service dialogs, isolated endpoints, light/dark/mobile and non-admin guard');
+  console.log('PASS: platform defaults, shared channel editor, isolated endpoints, light/dark/mobile and non-admin guard');
 } finally { await browser.close(); await new Promise(done => server.close(done)); }

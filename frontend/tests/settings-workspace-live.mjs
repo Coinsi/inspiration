@@ -52,25 +52,27 @@ try {
   await page.goto(`${base}${root}/settings`);
   const nav = page.getByRole("navigation", { name: "设置分类" });
   await nav.waitFor();
-  await page.getByRole("region", { name: "我的模型服务" }).waitFor();
+  await page.getByRole("button", { name: "编辑项目资料", exact: true }).waitFor();
+  await nav.getByRole("button", { name: /模型服务/ }).click();
+  await page.getByRole("button", { name: "个人服务", exact: true }).waitFor();
   await page.screenshot({ path: `${out}/settings-channels-dark.png` });
   await nav.getByRole("button", { name: /项目资料/ }).click();
-  await page.getByRole("button", { name: "管理项目封面", exact: true }).click();
+  await page.getByRole("button", { name: "编辑项目资料", exact: true }).click();
   await page
     .getByLabel("上传项目封面", { exact: true })
     .setInputFiles("frontend/public/images/studio-scenes.webp");
-  await page.getByRole("button", { name: "保存封面", exact: true }).click();
+  await page.getByRole("button", { name: "保存修改", exact: true }).click();
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   assert.ok((await call("get", root)).cover_blob_hash);
   await page.getByAltText("项目封面", { exact: true }).waitFor();
   await page.screenshot({ path: `${out}/settings-project-dark.png` });
   await nav.getByRole("button", { name: /项目用量上限/ }).click();
-  await page.getByText("未设置", { exact: true }).waitFor();
-  const quota = page.getByLabel("项目用量上限", { exact: true });
+  await page.getByText("不限", { exact: true }).waitFor();
+  const quota = page.getByLabel("新上限", { exact: true });
   await quota.fill("42.5");
   await page.getByRole("button", { name: "用户菜单", exact: true }).click();
   await page.getByRole("menuitem", { name: "外观与语言", exact: true }).click();
-  await page.getByRole("dialog", { name: "账户与偏好" }).getByTitle("关闭", { exact: true }).click();
+  await page.getByRole("dialog", { name: "个人设置" }).getByRole("button", { name: "关闭", exact: true }).click();
   assert.equal(await quota.inputValue(), "42.5");
   let fail = true;
   await page.route(`**/api/v1${root}/quota`, async (route) => {
@@ -99,13 +101,8 @@ try {
   await page.reload();
   await quota.waitFor();
   assert.equal(await quota.inputValue(), "42.5");
-  await nav.getByRole("button", { name: /外部 AI 连接/ }).click();
-  await page.getByText("查看连接配置示例", { exact: true }).click();
-  const config = await page.locator(".settings-config pre").textContent();
-  assert.ok(config.includes(project.id));
-  assert.ok(!config.includes(token));
-  assert.ok(config.includes("INSPIRATION_TOKEN"));
-  await page.screenshot({ path: `${out}/settings-connections-dark.png` });
+  assert.equal(await nav.getByRole("button", { name: /外部 AI 连接/ }).count(), 0);
+  assert.equal(await page.locator(".settings-config").count(), 0);
   await page.getByRole("button", { name: "用户菜单", exact: true }).click();
   await page.getByRole("menuitem", { name: "外观与语言", exact: true }).click();
   await page.getByRole("button", { name: "浅色", exact: true }).click();
@@ -142,9 +139,10 @@ try {
     await page.getByLabel("方法与步骤", { exact: true }).inputValue(),
     "从设置迁移后仍保留技能草稿",
   );
-  await page.goto(`${base}${root}/settings?section=connections`);
+  await page.goto(`${base}${root}/settings?section=project`);
   await nav.waitFor();
-  assert.match(page.url(), /section=connections/);
+  await page.getByRole("button", { name: "编辑项目资料", exact: true }).waitFor();
+  assert.match(page.url(), /section=project/);
   await page.goBack();
   await page
     .getByText("已恢复本机未保存的技能草稿，核对后即可继续保存。", {
@@ -157,8 +155,8 @@ try {
   );
   await page.getByRole("dialog", { name: /编辑技能/ }).getByRole("button", { name: "关闭", exact: true }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "确定", exact: true }).click();
-  await page.getByRole("link", { name: "外部 AI 连接 ↗", exact: true }).click();
-  await nav.waitFor();
+  await page.getByRole("link", { name: "Inspiration CLI", exact: true }).click();
+  await page.getByRole("heading", { name: "Inspiration CLI" }).waitFor();
   await page.goBack();
   await page.getByRole("link", { name: "导入资产目录（JSON） ↗", exact: true }).click();
   await page
@@ -185,7 +183,7 @@ try {
   await draft.fill("检查个人模型设置时保留的草稿");
   await page.getByRole("button", { name: /^选择创作模型/ }).click();
   await page.getByRole("button", { name: "连接或管理模型服务", exact: true }).click();
-  const services = page.getByRole("dialog", { name: "我的模型服务", exact: true });
+  const services = page.getByRole("dialog").filter({ has: page.getByRole("button", { name: "个人服务", exact: true }) });
   await services.getByRole("navigation", { name: "模型用途" }).waitFor();
   await services.getByRole("button", { name: "关闭", exact: true }).click();
   assert.equal(await draft.inputValue(), "检查个人模型设置时保留的草稿");
@@ -208,7 +206,7 @@ try {
     0,
   );
   await nav.getByRole("button", { name: /模型服务/ }).click();
-  await page.getByRole("region", { name: "我的模型服务" }).waitFor();
+  await page.getByRole("button", { name: "个人服务", exact: true }).waitFor();
   assert.equal(
     await page.getByRole("button", { name: "项目专用服务", exact: true }).count(),
     0,

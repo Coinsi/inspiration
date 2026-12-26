@@ -12,6 +12,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    and_,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
@@ -39,7 +40,7 @@ class ModelChannel(Base, TimestampMixin):
 
 
 class ProviderConfig(Base, TimestampMixin):
-    """供应商配置 + 加密密钥(platform 模块)。"""
+    """One model profile on a channel. The channel owns the endpoint and secret."""
 
     __tablename__ = "provider_config"
 
@@ -51,11 +52,18 @@ class ProviderConfig(Base, TimestampMixin):
     kind: Mapped[ProviderKind] = mapped_column(String(16), default=ProviderKind.generation)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     capabilities: Mapped[dict] = mapped_column(JSONB, default=dict)
-    endpoint: Mapped[str | None] = mapped_column(String(512))
-    credentials_encrypted: Mapped[bytes | None] = mapped_column(LargeBinary)
     config: Mapped[dict] = mapped_column(JSONB, default=dict)
     # Kept out of adapter configuration, job snapshots and public model metadata.
     audience: Mapped[dict | None] = mapped_column(JSONB)
+
+    @classmethod
+    def channel_profile(cls):
+        """Only profiles created with a channel, modality and transport can be selected."""
+        return and_(
+            cls.config["channel_id"].astext != "",
+            cls.config["modality"].astext.in_(("image", "video", "audio", "text")),
+            cls.config["protocol"].astext != "",
+        )
 
     __table_args__ = (
         UniqueConstraint("project_id", "provider_name", name="uq_provider"),

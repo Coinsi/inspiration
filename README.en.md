@@ -118,7 +118,7 @@ React and TypeScript power the editor. The FastAPI backend stores project histor
 | --- | --- |
 | Setup | [Installation](docs/GETTING_STARTED.md) · [Frontend](frontend/README.md) · [Backend](backend/README.md) · [Connected desktop app](desktop/README.md) |
 | Production workflows | [Agent capabilities](docs/architecture/agent-harness/CURRENT_STATUS.md) · [Media tools](docs/HARNESS_MEDIA_TOOLS.md) · [Recovery](docs/architecture/agent-harness/DURABLE_RUNBOOK.md) |
-| Projects and integrations | [Versioning](docs/architecture/editable-project/CURRENT_STATUS.md) · [MCP and CLI](https://coinisi.com/for-agents) · [MCP gateway](services/mcp-gateway/README.md) |
+| Projects and integrations | [Versioning](docs/architecture/editable-project/CURRENT_STATUS.md) · [Creative methods](https://coinisi.com/for-agents) · [Inspiration CLI](https://coinisi.com/for-agents/cli) |
 | Administration | [Model settings](docs/PLATFORM_MODELS.md) · [Optional media services](deploy/media-services/README.md) · [Admin console](docs/ADMIN_CONSOLE.md) |
 
 Most technical guides are in Chinese. If you hit a snag, tell us what you were working on and where you got stuck in [GitHub Issues](https://github.com/Coinsi/inspiration/issues).

@@ -3,7 +3,7 @@ import { toggleAccountTheme } from "./helpers/account.mjs";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
-import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 assert.equal(process.env.TEST_ISOLATED_PREVIEW, "1");
 const base = process.env.APP_URL,
   out = process.env.ARTIFACT_DIR;
@@ -123,7 +123,7 @@ try {
     await page.getByRole("button", { name: "选择本页", exact: true }).count(),
     0,
   );
-  assert.equal(await page.getByRole("button", { name: /^素材排序 · / }).count(), 0);
+  await page.getByRole("heading", { name: "文件与版本管理" }).waitFor();
   await page.getByRole("button", { name: "素材工具与更多操作" }).click();
   await page.getByRole("menuitem", { name: "目录与批量管理", exact: true }).click();
   await page.getByRole("button", { name: "新建目录", exact: true }).click();
@@ -135,7 +135,7 @@ try {
   await page.getByRole("menuitem", { name: "收起目录与批量管理", exact: true }).click();
   await shot("library-empty-dark");
   await page.goto(base + root + "/transcriptions");
-  await page.getByRole("heading", { name: "先导入一段录音或视频" }).waitFor();
+  await page.getByRole("heading", { name: "请先导入音频或带声音的视频" }).waitFor();
   assert.equal(await page.getByLabel("转写语言").count(), 0);
   await shot("transcriptions-empty");
   await page.goto(base + root + "/cuts");
@@ -149,14 +149,14 @@ try {
   await page.getByRole("button", { name: "新建时间线", exact: true }).click();
   await page.getByLabel("时间线名称", { exact: true }).fill("第一版");
   await page.getByRole("button", { name: "取消", exact: true }).click();
-  await page.getByRole("heading", { name: "开始你的第一条成片" }).waitFor();
+  await page.getByRole("heading", { name: "还没有时间线" }).waitFor();
   await page.getByRole("button", { name: "新建时间线", exact: true }).click();
   assert.equal(
     await page.getByLabel("时间线名称", { exact: true }).inputValue(),
     "第一版",
   );
   await page.getByRole("button", { name: "新建", exact: true }).click();
-  await page.getByLabel("工作时间线", { exact: true }).waitFor();
+  await page.getByLabel("工作时间线 · 第一版", { exact: true }).waitFor();
   assert.equal((await call("get", root + "/timelines")).length, 1);
   check(
     "Stage navigation retains tools; empty libraries hide unavailable controls; directory and timeline creation work",
@@ -249,95 +249,63 @@ try {
     .getByRole("alertdialog")
     .getByRole("button", { name: "确定", exact: true })
     .click();
-  await page.getByText("把常用的画面描述留在这里").waitFor();
+  await page.getByRole("button", { name: "查看提示词 晨光" }).waitFor({ state: "hidden" });
   assert.equal((await call("get", root + "/prompt-fragments")).length, 0);
   check(
     "Fragment edit/delete persist; concurrent edits preserve local input; canceled deletion is harmless",
   );
-  await page.goto(base + root + "/workbench");
-  await page
-    .getByLabel("创作想法", { exact: true })
-    .fill("检查雨夜街道的镜头描述");
-  await page.getByRole("button", { name: "带入创作助理", exact: true }).click();
-  const assistant = page.getByRole("dialog", { name: "创作助理", exact: true });
-  await assistant.getByLabel("创作目标").waitFor();
-  assert.ok(page.url().endsWith("/workbench"));
-  await assistant.getByRole("button", { name: /^选择创作对象/ }).click();
-  const picker = page.getByRole("dialog", {
-    name: "选择创作对象",
-    exact: true,
-  });
-  assert.equal(
-    await picker.getByRole("button", { name: /^选择对象 / }).count(),
-    40,
-  );
+  await page.goto(base + root + "/workbench?view=chat");
+  const draft = page.getByLabel("对话消息", { exact: true });
+  const goal = "检查雨夜街道的镜头描述";
+  await draft.fill(goal);
+  await page.getByRole("button", { name: "添加内容", exact: true }).click();
+  await page.getByText("剧本、镜头与设定", { exact: true }).click();
+  const picker = page.locator(".conversation-picker");
+  await picker.getByRole("tab", { name: /^分镜/ }).click();
+  const options = picker.locator(".conversation-object-row");
+  await options.first().waitFor();
+  assert.ok(await options.count() < shots.length, "results should be paged");
   const started = performance.now();
-  await picker.getByLabel("搜索创作对象").fill(shots[89].code);
-  await picker
-    .getByRole("button", { name: /^选择对象 / })
-    .first()
-    .waitFor();
-  assert.equal(
-    await picker.getByRole("button", { name: /^选择对象 / }).count(),
-    1,
-  );
+  await picker.locator("[data-search-input]").fill(shots[89].code);
+  const last = options.filter({ hasText: shots[89].title });
+  await last.waitFor();
   const searchMs = performance.now() - started;
-  await picker.getByRole("button", { name: /^选择对象 / }).click();
-  await picker.getByRole("button", { name: "完成选择" }).click();
-  await assistant.getByText("高级运行选项", { exact: true }).click();
-  await assistant.getByLabel("运行方式", { exact: true }).selectOption("mock");
-  await assistant.getByTitle("关闭", { exact: true }).click();
-  await page.getByRole("button", { name: "带入创作助理", exact: true }).click();
-  assert.equal(
-    await assistant.getByLabel("运行方式", { exact: true }).inputValue(),
-    "mock",
-  );
+  await last.click();
+  await picker.getByRole("button", { name: "确认选择" }).click();
+  await picker.waitFor({ state: "hidden" });
+  await page.reload();
+  await draft.waitFor();
+  assert.equal(await draft.inputValue(), goal);
+  await page.getByText(shots[89].title, { exact: true }).first().waitFor();
+  await shot("conversation-context");
+  const openHistory = async () => {
+    await page.keyboard.press("Control+k");
+    await page.locator('[data-destination][href*="operation=agent"]').click();
+    await page.waitForURL(url => url.pathname === root + "/tasks" && url.searchParams.get("operation") === "agent");
+  };
+  await openHistory();
+  await page.getByRole("heading", { name: "任务中心", exact: true }).waitFor();
   assert.equal((await call("get", root + "/agent/runs")).length, 0);
-  await shot("assistant-context");
-  await assistant
-    .getByRole("button", { name: "开始创作", exact: true })
-    .click();
-  await assistant
-    .getByRole("heading", { name: "检查雨夜街道的镜头描述", exact: true })
-    .waitFor();
+  await page.locator('main a[href*="/workbench?"]').first().click();
+  await draft.waitFor();
+  assert.equal(await draft.inputValue(), goal);
+  // Seed one isolated record. Opening the task, refreshing it and returning must not start another run.
+  const run = await call("post", root + "/agent/runs", {
+    goal, engine: "mock", request_key: randomUUID(),
+    scope: [{target_type: "shot", target_id: shots[89].id}],
+  });
+  assert.ok(run.id, "Expected a task id from /agent/runs");
+  await page.goto(base + root + "/agent?run=" + run.id);
+  await page.getByRole("heading", { name: goal, exact: true }).waitFor();
+  await page.reload();
+  await page.getByRole("heading", { name: goal, exact: true }).waitFor();
+  await page.locator('main a[href*="/tasks?operation=agent"]').click();
+  await page.getByRole("heading", { name: "任务中心" }).waitFor();
   assert.equal((await call("get", root + "/agent/runs")).length, 1);
-  assert.ok(page.url().endsWith("/workbench"));
-  // Drive only this test's explicitly mock run when the preview's automatic queue is disabled.
-  assert.ok(process.env.TEST_PYTHON);
-  const run = (await call("get", root + "/agent/runs"))[0];
-  execFileSync(
-    process.env.TEST_PYTHON,
-    [
-      "-c",
-      `import sys,uuid\nfrom dotenv import load_dotenv\nload_dotenv('.env')\nfrom app.core.database import SessionLocal\nfrom app.models.agent import AgentRun\nfrom app.modules.agent.worker import advance\nrid=uuid.UUID(sys.argv[1])\nwith SessionLocal() as db:\n r=db.get(AgentRun,rid)\n assert str(r.project_id)==sys.argv[2] and r.engine=='mock'\nfor i in range(10):\n if not advance(rid): break\n`,
-      run.id,
-      project.id,
-    ],
-    { cwd: new URL("../../backend/", import.meta.url), timeout: 30000 },
-  );
-  assert.equal(
-    (await call("get", root + "/agent/runs/" + run.id)).status,
-    "succeeded",
-  );
-  await assistant.getByText("已结束", { exact: true }).waitFor();
-  await assistant.getByTitle("关闭", { exact: true }).click();
-  await page.getByRole("button", { name: "带入创作助理", exact: true }).click();
-  await assistant
-    .getByRole("heading", { name: "检查雨夜街道的镜头描述", exact: true })
-    .waitFor();
-  assert.equal((await call("get", root + "/agent/runs")).length, 1);
-  check(
-    "Workbench Agent stays in place; scope survives close; only explicit start creates a run; result reopens without duplication",
-  );
+  check("Conversation scope, draft, filtered task history and restored run links remain independent");
   await page.setViewportSize({ width: 390, height: 844 });
-  assert.ok(await assistant.evaluate((e) => e.scrollWidth <= e.clientWidth));
-  await shot("assistant-mobile");
-  await assistant
-    .getByRole("button", { name: "新的创作任务", exact: true })
-    .click();
-  await assistant.getByLabel("创作目标", { exact: true }).fill("继续完善开场");
-  assert.equal((await call("get", root + "/agent/runs")).length, 1);
-  await assistant.getByTitle("关闭", { exact: true }).click();
+  assert.ok(await page.locator("main").evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
+  await shot("tasks-mobile");
   await page.goto(base + root + "/assets");
   await assetRows.first().waitFor();
   assert.ok(

@@ -15,6 +15,7 @@ from app.modules.agent import governance
 from app.modules.harness import discovery, kernel, runtime
 from app.modules.tools import capabilities, registry
 from app.modules.tools.contracts import ToolContext
+from tests.cli_auth import cli_tools
 from tests.test_agent_authoring import Author
 from tests.test_creative import act, create, document
 from tests.test_harness_conversation import isolated_kernel  # noqa: F401
@@ -233,24 +234,23 @@ def test_external_grants_do_not_publish_plugins_or_internal_mutations(studio, pl
     plugins("ext.hidden", "not external")
     public = {tool["name"] for tool in governance.catalogue(public=True)}
     assert public == governance.PUBLIC_TOOLS
-    path = f"/api/v1/projects/{ids['project']}/agent/tool-invocations"
+    invoke = cli_tools(client, ids["project"])
     for name in ("ext.hidden", "media.generate", "engineering.propose", "memory.search"):
         assert name not in public
-        assert client.post(path, json={"tool": name, "arguments": {}}).status_code == 422
+        invoke({"tool": name, "arguments": {}}, error=True)
 
 
 def test_external_approval_rechecks_frozen_tool(studio, monkeypatch):
     client, sessions, ids = studio
     root = f"/api/v1/projects/{ids['project']}/agent"
     name = "object.propose_edit"
-    response = client.post(f"{root}/tool-invocations", json={
+    response = cli_tools(client, ids["project"])({
         "tool": name, "request_key": str(uuid.uuid4()), "arguments": {
             "target_type": "shot", "target_id": ids["shot"], "summary": "修改镜头",
             "ops": [{"op": "set_field", "field": "title", "value": "新镜头"}],
         },
     })
-    assert response.status_code == 200
-    run = response.json()["run"]
+    run = response["run"]
     current = registry.CATALOG[name]
     monkeypatch.setitem(registry.CATALOG, name, replace(current, version=current.version + 1))
     path = f"{root}/runs/{run['id']}/steps/{run['steps'][0]['id']}/decision"
