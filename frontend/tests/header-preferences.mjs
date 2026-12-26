@@ -185,7 +185,7 @@ try {
       assert.equal(await page.locator("html").getAttribute("lang"), "en-US");
       for (const [path, surface] of [
         ["/", ".portal-nav"], ["/blog", ".portal-nav"], ["/blog/missing-article", ".portal-nav"], ["/download", ".portal-nav"],
-        ["/for-agents", ".portal-nav"], ["/for-agents/connect", ".portal-nav"], ["/for-agents/cli?os=windows", ".portal-nav"],
+        ["/for-agents", ".portal-nav"], ["/for-agents/cli?os=windows", ".portal-nav"],
         ["/register", ".standalone-header-actions"], ["/auth/google/complete?error=google_cancelled", ".standalone-header-actions"],
       ]) {
         await page.goto(base + path);
@@ -193,10 +193,6 @@ try {
         if (path.startsWith("/for-agents/cli")) {
           await page.getByRole("heading", { name: "Run your first command" }).waitFor();
           assert.match(await page.locator(".cli-shell-line code").textContent(), /--lang en methods$/);
-        }
-        if (path === "/for-agents/connect") {
-          assert.equal(await page.locator(".connect-hero-copy h1 em").innerText(), "agent");
-          assert.equal(await page.locator('a[href="/agent-connection.en.md"]').count(), 1);
         }
         await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
         await visibleActions(page, surface);

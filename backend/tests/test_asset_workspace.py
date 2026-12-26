@@ -76,13 +76,14 @@ def test_asset_reference_drilldown_and_trash_impact(studio):  # noqa: F811
     assert post_ok(client, assets + "/batch-delete", selected) == {"deleted": 0, "skipped": 4}
     assert client.get(assets + f"/{person['id']}/appearances").status_code == 404
     assert not client.get(f"/api/v1/projects/{ids['other']}/assets/{person['id']}/appearances").is_success
-    assert {row["id"] for row in client.get(assets + "/trash").json()} == {
-        person["id"],
-        setting["id"],
-    }
+    trash = root + "/library/materials?deleted=true&source=asset"
+    deleted = client.get(trash)
+    assert deleted.is_success, deleted.text
+    assert {row["id"] for row in deleted.json()["items"]} == {person["id"], setting["id"]}
     assert client.get(root + f"/shots/{shot['id']}/compose-prompt").status_code == 404
     assert client.get(root + f"/shots/{other['id']}/compose-prompt").is_success
     post_ok(client, root + f"/library/materials/asset/{person['id']}/restore")
+    assert [row["id"] for row in client.get(trash).json()["items"]] == [setting["id"]]
     assert client.get(assets + "/" + person["id"]).json()["shot_count"] == 1
     assert client.get(root + f"/shots/{shot['id']}/compose-prompt").is_success
 

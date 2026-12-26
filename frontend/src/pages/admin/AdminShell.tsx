@@ -5,7 +5,6 @@ import { NavLink, Navigate, Outlet, Link, useLocation, useNavigate } from "react
 import {
   Activity,
   BarChart3,
-  Workflow,
   Gauge,
   Inbox,
   Megaphone,
@@ -39,7 +38,6 @@ const getEntries = localizedData(() => ([
   ["/admin/users", uiText("administration:userManagement"), Users],
   ["/admin/models", uiText("models:manageModels"), Server],
   ["/admin/tasks", uiText("nav.tasks"), Activity],
-  ["/admin/agents", uiText("administration:ops.runs"), Workflow],
   ["/admin/cases", uiText("administration:ops.cases"), Inbox],
   ["/admin/channels", uiText("administration:ops.channels"), Gauge],
   ["/admin/trends", uiText("administration:ops.business"), BarChart3],

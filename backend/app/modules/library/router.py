@@ -130,20 +130,6 @@ def material_state(
     return materials.state(db, ctx, source, item_id, restore=action == "restore")
 
 
-@router.get("/generated")
-def generated_catalog(
-    query: str = Query(default="", max_length=255),
-    kind: Literal["image", "video", "audio"] | None = None,
-    offset: int = Query(default=0, ge=0, le=1_000_000),
-    limit: int = Query(default=24, ge=1, le=100),
-    ctx: ProjectContext = Depends(get_project_context),
-    db: Session = Depends(get_db, scope="function"),
-):
-    from app.modules.library import generated
-
-    return generated.catalog(db, ctx.project.id, query=query, kind=kind, offset=offset, limit=limit)
-
-
 @router.get("/generated/{generation_id}")
 def generated_detail(
     generation_id: uuid.UUID,

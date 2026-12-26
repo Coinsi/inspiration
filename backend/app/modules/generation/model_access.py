@@ -161,8 +161,6 @@ def default_key(modality, project_id):
 
 def apply_preferences(entries, user, project_id, *, include_disabled=False):
     """Overlay personal defaults only when the chosen model is still available."""
-    from app.modules.generation.channels import catalog_modality
-
     settings = prefs(user)
     disabled = set(settings.get("disabled", ()))
     defaults = settings.get("defaults", {})
@@ -174,10 +172,7 @@ def apply_preferences(entries, user, project_id, *, include_disabled=False):
         if label := brand(cfg):
             cfg["brand"] = label
         name = key(item["provider_name"])
-        modality = catalog_modality(item["kind"], name, cfg, item.get("capabilities"))
-        if item["kind"] == "generation" and (modality or include_disabled):
-            # Only annotate the response. Never tighten a legacy adapter's execution contract.
-            cfg["modality"] = modality or "image"
+        modality = cfg["modality"]
         scope = None if cfg.get("scope") in {"platform", "personal"} else project_id
         off = choice_key(name, scope) in disabled
         if off and not include_disabled:
@@ -187,7 +182,7 @@ def apply_preferences(entries, user, project_id, *, include_disabled=False):
         result.append(item)
         if not item["enabled"] or cfg.get("hidden_from_catalog") or off:
             continue
-        groups.setdefault(modality or "image", {})[name] = cfg
+        groups.setdefault(modality, {})[name] = cfg
     for modality, models in groups.items():
         preferred = models.get(defaults.get(default_key(modality, project_id)))
         if preferred is None:

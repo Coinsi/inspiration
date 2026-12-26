@@ -10,7 +10,7 @@ const { chromium } = await import(
     ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href
     : "playwright"
 );
-const out = resolve("../test-results/provider-workspace");
+const out = resolve(process.env.PROVIDER_TEST_OUTPUT || "../test-results/provider-workspace");
 await mkdir(out, { recursive: true });
 const css = (await readdir(resolve("dist/assets"))).find(
   (n) => n.startsWith("index-") && n.endsWith(".css"),
@@ -227,9 +227,18 @@ try {
         ],
         projects: [],
       });
-    if (path === "/admin/models/creative-models/clear-default") {
-      models[0].is_default = false;
-      return ok({});
+    if (path === "/admin/models/creative-models/management") {
+      if (method === "GET") return ok({
+        items: models.map(model => ({
+          ...model, source: "model", provider: "creative_" + model.id,
+          available: true, revision: 1, audience: {mode: "all", users: []},
+          price_policy: "inherit", price: {mode: "unconfigured", amount: "0"},
+        })), users: [],
+      });
+      const action = route.request().postDataJSON();
+      assert.equal(action.id, models[0].id);
+      models[0].is_default = action.action === "default";
+      return ok({ id: action.id, revision: 2 });
     }
     if (path === "/admin/models/creative-models") return ok(models);
     if (
@@ -275,7 +284,6 @@ try {
     )
       return ok({
         channels: path === "/me/model-channels" ? personalChannels : channels,
-        legacy_count: 0,
         suggestions: { "bailian-media": [
           { name: "万相 2.6 文生视频", model: "wan2.6-t2v", modality: "video", protocol: "bailian_video" },
         ] },
@@ -359,10 +367,10 @@ try {
     });
   });
   await page.goto(`http://127.0.0.1:${server.address().port}/admin/models`);
-  await page.getByRole("button", { name: "取消默认", exact: true }).click();
-  await page.getByText("已取消默认选择", { exact: false }).waitFor();
+  await page.getByRole("button", { name: /取消.*默认/ }).click();
+  await page.getByRole("button", { name: "将 文字模型 设为默认" }).waitFor();
   assert.equal(models[0].is_default, false);
-  await page.getByRole("button", { name: "全局模型服务", exact: true }).click();
+  await page.getByRole("button", { name: "渠道管理", exact: true }).click();
   await page.getByRole("button", { name: "OpenAI", exact: true }).click();
   await page.getByLabel("API 密钥", { exact: true }).fill("fixture-secret");
   await page
@@ -659,7 +667,7 @@ try {
     "video",
   ]);
   await page.reload();
-  await page.getByRole("button", { name: "全局模型服务", exact: true }).click();
+  await page.getByRole("button", { name: "渠道管理", exact: true }).click();
   await page.getByRole("button", { name: "团队网关", exact: true }).waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "团队网关", exact: true }).click();
@@ -722,7 +730,7 @@ try {
     max_reference_images: 1,
   });
   await page.reload();
-  await page.getByRole("button", { name: "全局模型服务", exact: true }).click();
+  await page.getByRole("button", { name: "渠道管理", exact: true }).click();
   await page.getByRole("button", { name: "图片生成", exact: true }).click();
   await page.getByRole("button", { name: "OpenAI", exact: true }).click();
   await page.getByRole("button", { name: /^测试项目(?: · |$)/ }).click();
@@ -772,7 +780,7 @@ try {
     max_reference_images: 1,
   });
   await page.reload();
-  await page.getByRole("button", { name: "全局模型服务", exact: true }).click();
+  await page.getByRole("button", { name: "渠道管理", exact: true }).click();
   await page.getByRole("button", { name: "视频生成", exact: true }).click();
   await page.getByRole("button", { name: "OpenAI", exact: true }).click();
   await page.getByRole("button", { name: /^测试项目(?: · |$)/ }).click();
@@ -875,7 +883,8 @@ try {
       page.url(),
     ).href,
   );
-  const mine = page.getByRole("region", { name: "我的模型服务" });
+  const mine = page.getByRole("region", { name: "我的模型", exact: true });
+  await mine.getByRole("button", {name: "个人服务", exact: true}).click();
   await mine.getByRole("button", { name: "私人图片服务", exact: true }).click();
   assert.equal(
     await page

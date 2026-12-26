@@ -102,11 +102,11 @@ function DayLink({ day, metric }: { day: Day; metric: Metric }) {
   });
   if (["success", "failed"].includes(metric))
     query.set("state", metric === "success" ? "succeeded" : "failed");
-  if (metric !== "runs") query.set("kind", "generation");
+  query.set("kind", metric === "runs" ? "production" : "generation");
   return metric === "registered" ? null : (
     <Link
       className="admin-text-link"
-      to={(metric === "runs" ? "/admin/agents?" : "/admin/tasks?") + query}
+      to={"/admin/tasks?" + query}
     >
       {t("administration:ops.openDay")} ↗
     </Link>

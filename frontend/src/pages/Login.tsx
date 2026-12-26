@@ -30,8 +30,10 @@ export default function Login() {
   const returnPath = safeAuthNext(requestedPath);
   const enteringAdmin = returnPath.startsWith("/admin/");
   const nextUrl = new URL(returnPath, "https://inspiration.invalid");
-  const connecting = nextUrl.pathname === "/projects" && nextUrl.searchParams.get("launch") === "connections";
-  const connectingCli = connecting && nextUrl.searchParams.get("client") === "cli";
+  const connectingCli = nextUrl.searchParams.get("client_id") === "inspiration-cli" && (
+    nextUrl.pathname === "/oauth/consent" || nextUrl.pathname.endsWith("/agent-consent") ||
+    (nextUrl.pathname === "/projects" && nextUrl.searchParams.get("launch") === "connections")
+  );
   const intent = nextUrl.pathname === "/projects" ? methodIntent(nextUrl.searchParams) : null;
   const methods = useCreativeMethods(!!intent);
   const methodName = intent ? methods.data?.find(m => m.id === intent.slug)?.name : undefined;
@@ -191,8 +193,8 @@ export default function Login() {
                 ? uiText("account:signInToPlatformAdministration")
                 : uiText("account:backToYourStudio")}
           </h2>
-          {(connectingCli || connecting || intent || enteringAdmin) && <p className="text-sm text-muted-foreground">
-            {connectingCli ? uiText("agents:loginForTerminal") : connecting ? uiText("agents:loginForAssistant")
+          {(connectingCli || intent || enteringAdmin) && <p className="text-sm text-muted-foreground">
+            {connectingCli ? uiText("agents:loginForTerminal")
               : intent ? (methodName ? uiText("agents:loginForMethod", { name: methodName }) : uiText("agents:loginForTask"))
               : uiText("account:signInWithAPlatformAdministratorAccountToManageThe")}
           </p>}

@@ -16,6 +16,7 @@ from pathlib import Path
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project-id", type=uuid.UUID, required=True)
+    parser.add_argument("--profile-id", type=uuid.UUID)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--env-file", type=Path, help="Optional existing backend environment file")
     parser.add_argument(
@@ -36,38 +37,44 @@ def main():
     os.environ["GENERATION_EXECUTOR"] = "local"
     os.environ["CELERY_EAGER"] = "false"
 
-    from sqlalchemy import select
+    from sqlalchemy import String, select
     from sqlalchemy.schema import CreateSchema, DropSchema
 
     from app.core import database
     from app.core.security import create_access_token
     from app.models import Base
-    from app.models.generation import ProviderConfig
+    from app.models.generation import ModelChannel, ProviderConfig
     from app.models.identity import Membership, Project, User
     from app.models.narrative import Scene, Script
     from app.models.shot import Shot
 
     with database.SessionLocal() as db:
-        provider = db.scalar(
-            select(ProviderConfig).where(
+        profiles = db.execute(
+            select(ProviderConfig, ModelChannel)
+            .join(ModelChannel, ProviderConfig.config["channel_id"].astext == ModelChannel.id.cast(String))
+            .where(
                 ProviderConfig.project_id == args.project_id,
-                ProviderConfig.provider_name == "gpt_image",
+                ModelChannel.project_id == args.project_id,
+                ProviderConfig.config["protocol"].astext == "gpt_image",
+                ProviderConfig.config["modality"].astext == "image",
                 ProviderConfig.enabled.is_(True),
+                ModelChannel.enabled.is_(True),
+                ModelChannel.credentials_encrypted.is_not(None),
             )
-        )
-        if not provider or not provider.credentials_encrypted:
-            raise RuntimeError("Source project has no enabled GPT Image credentials")
+            .order_by(ProviderConfig.created_at, ProviderConfig.id)
+        ).all()
+        if args.profile_id:
+            profiles = [row for row in profiles if row[0].id == args.profile_id]
+        if len(profiles) != 1:
+            raise RuntimeError("Expected one enabled GPT Image profile. Specify its ID with --profile-id.")
+        provider, channel = profiles[0]
+        channel_values = {
+            key: getattr(channel, key)
+            for key in ("id", "name", "endpoint", "credentials_encrypted", "provider_template_id")
+        }
         provider_values = {
             key: getattr(provider, key)
-            for key in (
-                "provider_name",
-                "kind",
-                "enabled",
-                "endpoint",
-                "credentials_encrypted",
-                "config",
-                "capabilities",
-            )
+            for key in ("provider_name", "kind", "enabled", "config", "capabilities")
         }
     schema = "test_live_media_" + uuid.uuid4().hex
     with database.engine.begin() as conn:
@@ -108,6 +115,7 @@ def main():
             db.add(project)
             db.flush()
             db.add(Membership(project_id=project.id, user_id=user.id, role="admin"))
+            db.add(ModelChannel(project_id=project.id, **channel_values))
             db.add(ProviderConfig(project_id=project.id, **provider_values))
             script = Script(project_id=project.id, code="SCR-TEST", title="Verification")
             db.add(script)
@@ -180,7 +188,7 @@ def main():
                 return result
 
             common = {
-                "provider": "gpt_image",
+                "provider": provider_values["provider_name"],
                 "request_type": "image",
                 "count": 1,
                 "use_references": False,

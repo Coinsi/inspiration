@@ -119,11 +119,9 @@ export function PriceFields({
 
 export function CreativeModels({
   projectId,
-  openChannels,
   connectService,
 }: {
   projectId: string;
-  openChannels: () => void;
   connectService: () => void;
 }) {
   const { t: uiText } = useI18n();
@@ -201,7 +199,7 @@ export function CreativeModels({
         </p>
       )}
       {unbound.length > 0 && (
-        <div className="model-legacy">
+        <div className="model-route-import">
           <div>
             <strong>{uiText("models:lengthChannelModelsHaveNotYetBeenAddedToThe", { length: unbound.length })}</strong>
             <p>{uiText("models:organizeTheseConfigurationsAsSeparateCreativeModelsThenAdd")}</p>
@@ -318,7 +316,6 @@ export function CreativeModels({
           {models.length ? <h2>{uiText("models:noMatchingModelFound")}</h2> :
             <div className="model-heading-actions">
               <Button onClick={connectService}><Plus size={16}/>{uiText("models:connectModelService")}</Button>
-              <Button variant="outline" onClick={openChannels}>{uiText("models:manageExistingChannels")}</Button>
             </div>}
         </div>
       )}

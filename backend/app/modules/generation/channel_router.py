@@ -64,12 +64,6 @@ def create_router(prefix, manage):
         channel, rows = channels.save_models(db, ctx, channel_id, data.models)
         return [channels.public_model(row, channel.endpoint) for row in rows]
 
-    @router.post("/import-legacy")
-    def import_legacy(
-        ctx: ProjectContext = Depends(MANAGE), db: Session = Depends(get_db, scope="function")
-    ):
-        return channels.import_legacy(db, ctx)
-
     @router.get("/presets")
     def preset_catalog(ctx: ProjectContext = Depends(MANAGE)):
         return presets.catalog()

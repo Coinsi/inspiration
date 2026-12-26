@@ -14,6 +14,7 @@ from app.models.identity import Membership
 from app.models.shot import Shot
 from app.modules.canvas import worker
 from app.modules.generation import jobs
+from tests.model_fixture import channel_profile
 from tests.test_media_workflow import post_ok, studio  # noqa: F401
 
 
@@ -84,9 +85,9 @@ def test_unpinned_nodes_freeze_defaults_and_pinned_nodes_keep_their_model(studio
             for name in ("first", "second", "pinned"):
                 model = db.scalar(select(ProviderConfig).where(ProviderConfig.provider_name == name))
                 if model is None:
-                    model = ProviderConfig(project_id=uuid.UUID(ids["project"]), provider_name=name)
+                    model = channel_profile(db, project_id=uuid.UUID(ids["project"]), provider_name=name, config={})
                     db.add(model)
-                model.config = {"modality": "image", "protocol": "mock", "is_default": name == new_default}
+                model.config = {**model.config, "is_default": name == new_default}
             db.commit()
 
     def start():

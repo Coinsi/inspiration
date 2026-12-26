@@ -40,6 +40,7 @@ import { MediaPreview } from "@/components/MediaPreview";
 import { useToast } from "@/components/ui/toast";
 import { useConfirm } from "@/components/ui/confirm";
 import { useI18n } from "@/lib/i18n";
+import { projectReturnPath } from "@/lib/workspace-links";
 import { ActivityDetail } from "@/components/ActivityDetail";
 import "./tasks.css";
 
@@ -80,12 +81,10 @@ function TaskPage({ projectId }: { projectId: string }) {
     confirm = useConfirm(),
     qc = useQueryClient(),
     base = `/projects/${projectId}`;
-  const returnTo = search.get("return")?.startsWith(`${base}/`)
-    ? search.get("return")!
-    : "";
+  const returnTo = projectReturnPath(search.get("return"), base) || "";
   const fromConversation =
     returnTo.split("?")[0] === `${base}/workbench` &&
-    new URLSearchParams(returnTo.split("?")[1]).has("conversation");
+    ["conversation", "draft"].some(key => new URLSearchParams(returnTo.split("?")[1]).has(key));
   const navigate = (patch: Record<string, string>) =>
     setSearch((previous) => {
       const next = new URLSearchParams(previous);

@@ -1,12 +1,10 @@
 import { useI18n } from "@/lib/i18n";
 import { message as uiText } from "@/lib/localization";
-import ExternalConnection from "@/components/ExternalConnection";
 import CreativePreferences from "@/components/CreativePreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
-  Cable,
   ChevronRight,
   FolderOpen,
   Server,
@@ -49,12 +47,6 @@ const sections = [
     icon: Wallet,
     get group() { return uiText("shell.currentProject"); },
   },
-  {
-    id: "connections",
-    get label() { return uiText("interface:externalAiConnection"); },
-    icon: Cable,
-    get group() { return uiText("interface:connection"); },
-  },
 ] as const;
 type Section = (typeof sections)[number]["id"];
 export default function Settings() {
@@ -80,7 +72,7 @@ function SettingsContent({ projectId }: { projectId: string }) {
     setParams(next, { replace: true });
   }, [requested, params, setParams]);
   const active: Section =
-    sections.find((s) => s.id === requested)?.id ?? "channels";
+    sections.find((s) => s.id === requested)?.id ?? "project";
   const [visited, setVisited] = useState<Section[]>([active]);
   function selectSection(id: string) {
     if (id === active) return;
@@ -167,12 +159,6 @@ function SettingsContent({ projectId }: { projectId: string }) {
           {(visited.includes("quota") || active === "quota") && (
             <section hidden={active !== "quota"}>
               <QuotaPane projectId={projectId} admin={role === "admin"} />
-            </section>
-          )}
-          {(visited.includes("connections") || active === "connections") && (
-            <section hidden={active !== "connections"}>
-              {active === "connections" && <ExternalConnection key={projectId} projectId={projectId} />}
-              <details className="settings-config"><summary>{uiText("agents:useALocalStdioConnection")}</summary><ConnectionPane projectId={projectId} /></details>
             </section>
           )}
         </div>
@@ -384,70 +370,6 @@ function QuotaPane({
       {saved && (
         <p role="status" className="text-success">{uiText("interface:quotaSaved")}</p>
       )}
-    </div>
-  );
-}
-function ConnectionPane({ projectId }: { projectId: string }) {
-  const { t: uiText } = useI18n();
-  const [copied, setCopied] = useState(false),
-    [error, setError] = useState("");
-  const config = JSON.stringify(
-    {
-      mcpServers: {
-        inspiration: {
-          command: "/absolute/path/to/python",
-          args: ["/absolute/path/to/services/mcp-gateway/server.py"],
-          env: {
-            INSPIRATION_API_URL: `${window.location.origin}/api/v1`,
-            INSPIRATION_PROJECT_ID: projectId,
-            INSPIRATION_TOKEN: uiText("interface:enterTheAccessTokenInTheClientCredentialsConfiguration"),
-          },
-        },
-      },
-    },
-    null,
-    2,
-  );
-  return (
-    <div className="settings-pane">
-      <div className="settings-pane-heading">
-        <span>{uiText("interface:currentProjectDesktopAssistant")}</span>
-        <h3>{uiText("agents:localStdioConnection")}</h3>
-        <p>{uiText("interface:letAnExternalAssistantThatSupportsMcpReadThe")}</p>
-      </div>
-      <div className="settings-connection-card">
-        <Cable size={24} />
-        <div>
-          <h3>{uiText("interface:mcpConnectionProgram")}</h3>
-          <p>{uiText("interface:installTheConnectionProgramOnTheDeviceWhereThe")}</p>
-          <span className="settings-scope">{uiText("interface:stdioManualConfiguration")}</span>
-        </div>
-      </div>
-      <ol className="settings-steps">
-        <li>{uiText("interface:prepareAPython312EnvironmentOnTheAssistantDevice")}</li>
-        <li>{uiText("interface:replaceThePythonCodeInTheExampleWithThe")}</li>
-        <li>{uiText("interface:enableTheConnectionInTheEditorTheModificationAnd")}</li>
-      </ol>
-      <details className="settings-config">
-        <summary>{uiText("interface:viewConnectionConfigurationExample")}</summary>
-        <pre>{config}</pre>
-        <Button
-          variant="outline"
-          onClick={() => {
-            setCopied(false);
-            setError("");
-            void navigator.clipboard
-              .writeText(config)
-              .then(() => setCopied(true))
-              .catch(() => setError(uiText("interface:unableToCopyPleaseSelectAnExampleTextTo")));
-          }}
-        >{uiText("interface:copyConfigurationExample")}</Button>
-        {copied && <p role="status">{uiText("interface:theExampleHasBeenCopiedPleaseReplaceThePathAnd")}</p>}
-        {error && <p role="alert">{error}</p>}
-      </details>
-      <p className="settings-note">{uiText("interface:theConnectionAddressMustBeAccessibleFromTheAssistantDevice")}</p>
-      <Link className="studio-link" to={`/projects/${projectId}/agent`}>{uiText("interface:goToCreativeAssistantToSeeSuggestions")}<ChevronRight size={14} />
-      </Link>
     </div>
   );
 }

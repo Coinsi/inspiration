@@ -15,7 +15,7 @@ type SourceItem = {
   source_url?: string;
   tags?: string[];
 };
-export function SourceImporter({ base }: { base: string }) {
+export function SourceImporter({ base, catalog }: { base: string; catalog: string }) {
   const { t: uiText } = useI18n();
   const [source, setSource] = useState(""),
     [items, setItems] = useState<SourceItem[]>([]),
@@ -179,7 +179,7 @@ export function SourceImporter({ base }: { base: string }) {
         </>
       )}
       {result.length > 0 && (
-        <div role="status" className="rounded-lg bg-success/10 p-4 text-sm">{uiText("writing:lengthItemsHaveBeenImportedAndTheSourceInformation", { length: result.length })}<Link className="ml-2 text-primary underline" to={`${base}/assets`}>{uiText("writing:enterTheAssetLibrary")}</Link>
+        <div role="status" className="rounded-lg bg-success/10 p-4 text-sm">{uiText("writing:lengthItemsHaveBeenImportedAndTheSourceInformation", { length: result.length })}<Link className="ml-2 text-primary underline" to={catalog}>{uiText("writing:enterTheAssetLibrary")}</Link>
         </div>
       )}
     </section>

@@ -16,7 +16,7 @@ from app.adapters.contracts import (
     generation_registry,
 )
 from app.core import audit
-from app.core.crypto import decrypt, encrypt
+from app.core.crypto import decrypt
 from app.core.deps import ProjectContext
 from app.core.errors import AppError, CapabilityUnsupported, Conflict, NotFound
 from app.core.localization import display, msg
@@ -31,42 +31,6 @@ from app.storage import cas
 
 
 # ── 供应商配置 ──
-def configure_provider(
-    db: Session, ctx: ProjectContext, data: schemas.ProviderConfigIn
-) -> ProviderConfig:
-    from app.core.errors import Conflict
-    from app.modules.generation.model_scope import lock_model_scope
-
-    if data.provider_name.startswith("platform_"):
-        raise Conflict(msg('generation.thePlatformModelIsManagedByThePlatformAdministrator'))
-    if any(k in data.config for k in ("channel_id", "protocol", "modality")):
-        raise Conflict(msg('generation.pleaseSaveTheChannelModelThroughModelManagement'))
-    # Older direct connections also appear in model management. Serialize a
-    # connection edit with row actions and invalidate their previous revisions.
-    lock_model_scope(db, ctx.project.id)
-    pc = db.scalar(
-        select(ProviderConfig).where(
-            ProviderConfig.project_id == ctx.project.id,
-            ProviderConfig.provider_name == data.provider_name,
-        )
-    )
-    if pc is not None and pc.config.get("channel_id"):
-        raise Conflict(msg('generation.theConfigurationHasBeenMigratedPleaseEditItIn'))
-    revision = pc.config.get("revision", 1) + 1 if pc is not None else 1
-    if pc is None:
-        pc = ProviderConfig(project_id=ctx.project.id, provider_name=data.provider_name)
-        db.add(pc)
-    pc.kind = data.kind
-    pc.enabled = data.enabled
-    pc.endpoint = data.endpoint
-    pc.config = {**data.config, "revision": revision}
-    pc.capabilities = data.capabilities
-    if data.token is not None:
-        pc.credentials_encrypted = encrypt(data.token)
-    db.flush()
-    return pc
-
-
 def _scoped_catalog(db, project_id, user, *, directory=None, rows=None, management=False):
     """Read a scope in at most three SELECTs, without opening any provider connections."""
     from app.modules.generation import model_access
@@ -119,7 +83,6 @@ def _scoped_catalog(db, project_id, user, *, directory=None, rows=None, manageme
                     caps = directory.describe(profile)
                     item["catalog_capabilities"] = caps.model_dump(mode="json")
             except (AppError, ValueError, KeyError, TypeError):
-                # Legacy entries may lack an adapter. Keep them visible for repair.
                 item["catalog_capabilities"] = None
         result.append(item)
     for row, info, caps, members in logical:
@@ -217,90 +180,6 @@ def set_quota(db: Session, ctx: ProjectContext, data: schemas.QuotaIn) -> Quota:
     return q
 
 
-def test_provider(
-    db: Session,
-    project_id: uuid.UUID,
-    name: str,
-    kind: str,
-    endpoint: str | None,
-    token: str | None,
-    config: dict | None,
-) -> tuple[bool, str]:
-    """测试供应商连接:LLM 调 /models 探活鉴权;即梦探端点可达;mock 直接通过。"""
-    import urllib.error
-    import urllib.request
-
-    from app.core.config import settings as _s
-
-    pc = db.scalar(
-        select(ProviderConfig).where(
-            ProviderConfig.project_id == project_id, ProviderConfig.provider_name == name
-        )
-    )
-    ep = endpoint or (pc.endpoint if pc else None)
-    key = token or (decrypt(pc.credentials_encrypted) if pc and pc.credentials_encrypted else None)
-    model = (config or {}).get("model") or (pc.config.get("model") if pc and pc.config else None)
-
-    if name == "mock":
-        return True, "Mock 供应商可用(离线占位)"
-
-    if kind == "llm" or name == "cloud_llm":
-        base = (ep or _s.llm_base_url).rstrip("/")
-        key = key or _s.llm_api_key
-        if not key:
-            return False, "未配置 API Key"
-        try:
-            req = urllib.request.Request(
-                f"{base}/models", headers={"Authorization": f"Bearer {key}"}
-            )
-            with urllib.request.urlopen(req, timeout=15) as r:  # noqa: S310
-                if 200 <= r.status < 300:
-                    return True, f"连接成功 · 鉴权通过(模型 {model or _s.llm_model})"
-            return True, "连接成功"
-        except urllib.error.HTTPError as e:
-            if e.code in (401, 403):
-                return False, f"鉴权失败({e.code}):API Key 无效或无权限"
-            if e.code == 404:
-                return False, "端点 404:Base URL 可能不对(应为 OpenAI 兼容 /v1)"
-            return False, f"HTTP {e.code}:{e.reason}"
-        except Exception as exc:  # noqa: BLE001
-            return False, f"无法连接:{exc}"
-
-    if name == "gpt_image":
-        base = (ep or "https://api.openai.com/v1").rstrip("/")
-        if not key:
-            return False, "未配置 API Key"
-        try:
-            req = urllib.request.Request(
-                f"{base}/models", headers={"Authorization": f"Bearer {key}"}
-            )
-            with urllib.request.urlopen(req, timeout=15) as r:  # noqa: S310
-                if 200 <= r.status < 300:
-                    return True, f"连接成功 · 鉴权通过(模型 {model or 'gpt-image-1'})"
-            return True, "连接成功"
-        except urllib.error.HTTPError as e:
-            if e.code in (401, 403):
-                return False, f"鉴权失败({e.code}):API Key 无效或无权限"
-            if e.code == 404:
-                return False, "端点 404:Base URL 可能不对(应为 OpenAI 兼容 /v1)"
-            return False, f"HTTP {e.code}:{e.reason}"
-        except Exception as exc:  # noqa: BLE001
-            return False, f"无法连接:{exc}"
-
-    if name == "jimeng":
-        if not ep or not key:
-            return False, "未配置端点或密钥"
-        try:
-            urllib.request.urlopen(urllib.request.Request(ep), timeout=10)  # noqa: S310
-            return True, "端点可达(即梦正式鉴权将随真实 API 对接进一步校验)"
-        except urllib.error.HTTPError:
-            return True, "端点可达(返回非 2xx 属正常,鉴权待真实 API 对接)"
-        except Exception as exc:  # noqa: BLE001
-            return False, f"无法连接端点:{exc}"
-
-    return False, f"未知供应商:{name}"
-
-
 def get_project_quota(db: Session, project_id: uuid.UUID) -> Quota | None:
     return db.scalar(
         select(Quota).where(
@@ -386,10 +265,10 @@ def configured_provider(name, pc, r, snapshot=None, *, inspect_only=False, recei
                 raise CapabilityUnsupported(
                     msg("generation.theRouteModelConfigurationHasBeenModifiedPleaseResubmit")
                 )
-        adapter_name = config.get("protocol", name)
+        adapter_name = config["protocol"]
         if (snapshot or {}).get("model_profile"):
             config = frozen_config(config)
-        elif config.get("modality") == "video" and config.get("channel_id"):
+        elif config.get("modality") == "video":
             validate_video_route(
                 r, config.get("model"), adapter_name, config.get("sdk_provider", "openai")
             )

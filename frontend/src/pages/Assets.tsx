@@ -22,7 +22,8 @@ import {
 } from "@/components/AssetActions";
 import AssetGraph from "@/components/AssetGraph";
 import { countForSort, groupByArtwork, type SortKey } from "@/lib/asset-display";
-import { MaterialTabs } from "@/components/MaterialTabs";
+import { workspaceLink } from "@/lib/workspace-links";
+import { MaterialReturnLink, MaterialTabs } from "@/components/MaterialTabs";
 import { SceneMaterials } from "@/components/SceneMaterials";
 import { storyScope } from "@/lib/story-scope";
 import { AssetGallery, AssetList, type BrowseTools } from "@/components/AssetResults";
@@ -270,10 +271,11 @@ function AssetsContent({ projectId }: { projectId: string }) {
       }} />
       <header className="materials-heading !mb-3 flex-wrap">
         <h1>{t("assets.title")}</h1>
-        {canEdit && (
-          <div className="materials-heading-actions">
+        <div className="materials-heading-actions max-w-full flex-wrap">
+          <MaterialReturnLink projectId={projectId} />
+          {canEdit && <>
             <Link
-              to={base + "/assets/import"}
+              to={workspaceLink(projectId, "assets/import", location)}
               className="inline-flex min-h-11 items-center gap-1.5"
             >
               <Upload size={15} />
@@ -288,8 +290,8 @@ function AssetsContent({ projectId }: { projectId: string }) {
               <Plus size={16} />
               {t("common.new")}
             </Button>
-          </div>
-        )}
+          </>}
+        </div>
       </header>
       <div className="materials-navigation !mb-3">
         <MaterialTabs projectId={projectId} />

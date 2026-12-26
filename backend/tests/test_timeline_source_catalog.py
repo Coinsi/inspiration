@@ -16,7 +16,7 @@ def test_all_sources_paginate_search_and_pin_without_duplicates(uploaded):  # no
     version1 = put(picture(), filename="初稿.png")
     version2 = put(picture(), filename="新版最终.png", media_id=version1["media_id"])
     post_ok(client, root + "/workbench/generate", body(prompt_override="雨后的霓虹街道"))
-    generated = client.get(root + "/library/generated").json()["items"][0]["id"]
+    generated = client.get(root + "/library/materials?source=generated").json()["items"][0]["id"]
     attachment = upload(client, ids, filename="窗外.png")
     with sessions() as db:
         save(db, ids, [uuid.UUID(attachment["id"])])

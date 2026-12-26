@@ -5,16 +5,13 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
-  Cable,
   GalleryHorizontalEnd,
   Terminal,
 } from "lucide-react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { PublicFooter, PublicHeader } from "@/components/website/PublicNavigation";
-import AgentConnectGuide from "@/components/website/AgentConnectGuide";
 import AgentCreativeHome from "@/components/website/AgentCreativeHome";
 import AgentCliGuide from "@/components/website/AgentCliGuide";
-import { agentClient } from "@/lib/agentClients";
 import MethodStill from "@/components/website/MethodStill";
 import { useAuth } from "@/lib/auth";
 import { type CreativeMethod, methodPicker, useCreativeMethods } from "@/lib/creativeMethods";
@@ -77,28 +74,22 @@ export default function ForAgents() {
   const { lang } = useI18n();
   const { slug } = useParams();
   const { me } = useAuth();
-  const connecting = slug === "connect";
   const cli = slug === "cli";
-  const [params] = useSearchParams();
-  const chosen = params.has("client") ? agentClient(params.get("client")).id : null;
-  const query = chosen ? "?client=" + chosen : "";
-  const methods = useCreativeMethods(!connecting && !cli);
+  const methods = useCreativeMethods(!cli);
   const method = methods.data?.find((item) => item.id === slug);
   useEffect(() => {
-    return setPageTitle(`${connecting ? uiText("agents:mcpSetup") : cli ? uiText("agents:commandLine") : (method?.name ?? uiText("agents:forAgentsCreativeIdeas"))} · Inspiration`);
-  }, [lang, method?.name, connecting, cli]);
+    return setPageTitle(`${cli ? uiText("agents:commandLine") : (method?.name ?? uiText("agents:forAgentsCreativeIdeas"))} · Inspiration`);
+  }, [lang, method?.name, cli]);
   const sectionNav = (
     <nav className="method-section-nav" aria-label={uiText("agents:forAgentsNavigation")}>
-      <Link to={"/for-agents" + query} aria-current={!connecting && !cli ? "page" : undefined}>
+      <Link to="/for-agents" aria-current={!cli ? "page" : undefined}>
         <GalleryHorizontalEnd size={14} />{uiText("agents:ideasTab")}</Link>
-      <Link to={"/for-agents/connect" + query} aria-current={connecting ? "page" : undefined}>
-        <Cable size={14} />{uiText("agents:mcpSetup")}</Link>
-      <Link to={"/for-agents/cli" + query} aria-current={cli ? "page" : undefined}>
+      <Link to="/for-agents/cli" aria-current={cli ? "page" : undefined}>
         <Terminal size={14} />{uiText("agents:commandLine")}</Link>
     </nav>
   );
   return (
-    <div className={`portal-home method-site${connecting ? " method-connect-site" : ""}`}>
+    <div className="portal-home method-site">
       <PublicHeader
         brand="Inspiration"
         active="agents"
@@ -107,7 +98,7 @@ export default function ForAgents() {
           me
             ? "/projects"
             : method
-              ? `/login?next=${encodeURIComponent(methodPicker(method.id, "studio"))}`
+              ? `/login?next=${encodeURIComponent(methodPicker(method.id))}`
               : "/login"
         }
         accountLabel={me ? uiText("website:enterYourStudio") : uiText("website:registerLogin")}
@@ -117,11 +108,9 @@ export default function ForAgents() {
       <main
         id="methods-main"
         tabIndex={-1}
-        className={slug && !connecting && !cli ? "method-width" : undefined}
+        className={slug && !cli ? "method-width" : undefined}
       >
-        {connecting ? (
-          <AgentConnectGuide />
-        ) : cli ? (
+        {cli ? (
           <AgentCliGuide />
         ) : methods.isError ? (
           <div className="method-status" role="alert">
@@ -133,11 +122,11 @@ export default function ForAgents() {
         ) : slug && !method ? (
           <div className="method-status">
             <h1>{uiText("agents:creativeMethodNotFound")}</h1>
-            <Link to={"/for-agents" + query}>{uiText("agents:backToCreativeMethods")}</Link>
+            <Link to="/for-agents">{uiText("agents:backToCreativeMethods")}</Link>
           </div>
         ) : method ? (
           <>
-            <Link className="method-back" to={"/for-agents" + query}>
+            <Link className="method-back" to="/for-agents">
               <ArrowLeft size={16} />{uiText("agents:allCreativeMethods")}</Link>
             <div className="method-detail">
               <div className="method-intro">
@@ -158,13 +147,8 @@ export default function ForAgents() {
               <Example key={method.id} method={method} />
               <div className="method-detail-actions">
                 <div className="method-actions">
-                  <Link className="method-action" to={methodPicker(method.id, "studio")}>{uiText("agents:useInMyProject")}<ArrowRight size={16} />
+                  <Link className="method-action" to={methodPicker(method.id)}>{uiText("agents:useInMyProject")}<ArrowRight size={16} />
                   </Link>
-                  <Link
-                    className="method-action secondary"
-                    to={methodPicker(method.id, "external") + (chosen ? "&client=" + chosen : "")}
-                  >
-                    <Cable size={16} />{uiText("agents:sendToAnExternalAgent")}</Link>
                 </div>
                 <a className="method-text" href={`/api/v1/creative-methods/${method.id}?lang=${encodeURIComponent(lang)}`}>
                   <BookOpen size={15} />{uiText("agents:readMethodInstructionsJson")}</a>

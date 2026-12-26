@@ -103,7 +103,7 @@ npm run dev -- --host 127.0.0.1
 | 模型渠道 | [平台默认与项目覆盖](PLATFORM_MODELS.md) · [多渠道路由](63-统一创作模型与多渠道路由.md) |
 | 视频语义检索 | [独立视觉索引服务](../services/media-indexer/README.md)；需准备模型 |
 | 自动转写 | [独立转写服务](../services/transcriber/README.md)；需准备模型 |
-| 外部 AI / MCP | [网关配置](../services/mcp-gateway/README.md) |
+| 命令行工具 | [下载 Inspiration CLI 并授权项目](https://coinisi.com/for-agents/cli) · [管理授权](https://coinisi.com/account/connections) |
 | 官网管理 | [平台管理员授权与发布流程](61-产品官网与内容管理.md)；demo 默认不是平台管理员 |
 | 博客 | [文章管理、初始内容与发布](62-博客与创作手记.md) |
 

@@ -77,8 +77,3 @@ def decision(
 @router.post("/runs/{run_id}/control")
 def control(run_id: uuid.UUID, data: schemas.Control, ctx: ProjectContext = RUN, db: Session = DB):
     return service.control(db, ctx, run_id, data)
-
-
-@router.post("/tool-invocations")
-def invoke(data: schemas.ToolInvocation, ctx: ProjectContext = READ, db: Session = DB):
-    return service.invoke_external(db, ctx, data)

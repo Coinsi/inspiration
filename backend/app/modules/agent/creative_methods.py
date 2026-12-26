@@ -1,4 +1,4 @@
-"""Public method directory and its project-scoped Streamable HTTP MCP transport."""
+"""Creative method directory and project tools used by Inspiration CLI."""
 
 import uuid
 from typing import Annotated, Any
@@ -18,7 +18,7 @@ from app.core.database import get_db
 from app.core.deps import get_project_context
 from app.core.errors import Forbidden, NotFound, Unauthorized
 from app.core.localization import LANGUAGES, match_language, msg, render_labels
-from app.modules.agent import connections, governance, mcp_oauth, schemas, service, tools
+from app.modules.agent import governance, mcp_oauth, schemas, service, tools
 from app.modules.skill.methods import METHODS, get_method
 
 router = APIRouter(tags=["creative methods"])
@@ -50,29 +50,25 @@ def method_detail(slug: str, locale: MethodLanguage = None):
 def _project_call(request, action, project_id=None, *, write=False, listing=False):
     with Session(request.state.mcp_bind) as db, db.begin():
         bound = request.state.mcp_project
-        if request.state.oauth_resource:
-            grant = mcp_oauth.get_access_grant(
-                db, bound, request.state.mcp_digest, request.state.oauth_resource, record=True
-            )
-            ctx = mcp_oauth.member(db, grant)
-            if write and mcp_oauth.SCOPE not in grant.scope.split():
-                raise ToolError("This connection has read-only access.")
-            if bound is None:
-                if listing or project_id is None:
-                    projects = mcp_oauth.shared_projects(
-                        db, ctx, [uuid.UUID(v) for v in grant.project_ids]
-                    )
-                    if listing:
-                        return {"projects": projects}
-                    if len(projects) != 1:
-                        raise ToolError("Choose a project from list_projects and pass project_id.")
-                    project_id = uuid.UUID(projects[0]["project_id"])
-                if str(project_id) not in grant.project_ids:
-                    raise Forbidden("Project outside the authorized selection.")
-                ctx = get_project_context(project_id, ctx, db)
-        else:
-            ctx = connections.authenticate(db, bound, request.state.mcp_digest)
-            connections.record_use(db, ctx.project.id, request.state.mcp_digest)
+        grant = mcp_oauth.get_access_grant(
+            db, bound, request.state.mcp_digest, request.state.oauth_resource, record=True
+        )
+        ctx = mcp_oauth.member(db, grant)
+        if write and mcp_oauth.SCOPE not in grant.scope.split():
+            raise ToolError("This connection has read-only access.")
+        if bound is None:
+            if listing or project_id is None:
+                projects = mcp_oauth.shared_projects(
+                    db, ctx, [uuid.UUID(v) for v in grant.project_ids]
+                )
+                if listing:
+                    return {"projects": projects}
+                if len(projects) != 1:
+                    raise ToolError("Choose a project from list_projects and pass project_id.")
+                project_id = uuid.UUID(projects[0]["project_id"])
+            if str(project_id) not in grant.project_ids:
+                raise Forbidden("Project outside the authorized selection.")
+            ctx = get_project_context(project_id, ctx, db)
         if bound and project_id and project_id != bound:
             raise Forbidden("Project outside the authorized selection.")
         if listing:
@@ -216,22 +212,15 @@ def serve_mcp(request, db, project_id):
         if not valid_origin:
             raise Forbidden(msg("agent.connectionOriginDenied"))
     scheme, _, secret = request.headers.get("authorization", "").partition(" ")
-    if scheme.lower() != "bearer":
-        return mcp_oauth.challenge(request, project_id)
+    denied = Response(status_code=401, headers={**mcp_oauth.PRIVATE, "WWW-Authenticate": "Bearer"})
+    if scheme.lower() != "bearer" or not secret.startswith("insp_oauth_"):
+        return denied
     request.state.mcp_project = project_id
     request.state.mcp_digest = token_hash(secret)
-    request.state.oauth_resource = None
+    request.state.oauth_resource = mcp_oauth.resource_url(request, project_id)
     try:
-        if secret.startswith("insp_oauth_"):
-            request.state.oauth_resource = mcp_oauth.resource_url(request, project_id)
-            mcp_oauth.authenticate(
-                db, project_id, request.state.mcp_digest, request.state.oauth_resource
-            )
-        elif project_id and secret.startswith("insp_mcp_"):
-            connections.authenticate(db, project_id, request.state.mcp_digest)
-        else:
-            return mcp_oauth.challenge(request, project_id)
+        mcp_oauth.authenticate(db, project_id, request.state.mcp_digest, request.state.oauth_resource)
     except Unauthorized:
-        return mcp_oauth.challenge(request, project_id)
+        return denied
     request.state.mcp_bind = db.get_bind()
     return McpResponse()

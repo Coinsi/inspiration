@@ -1,6 +1,5 @@
 .method-width { width: min(1190px, calc(100% - 80px)); margin-inline: auto; }
-.method-hero, .method-detail { display: grid; grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr); gap: clamp(30px, 5vw, 78px); align-items: center; }
-.method-hero { padding-block: clamp(42px, 6vw, 84px); }
+.method-detail { display: grid; grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr); gap: clamp(30px, 5vw, 78px); align-items: center; }
 .method-intro { min-width: 0; }
 .method-eyebrow { color: hsl(var(--muted)); font-size: 14px; font-weight: 600; }
 .method-intro h1 { margin: 14px 0 20px; font-size: clamp(35px, 4.15vw, 62px); font-weight: 550; line-height: 1.16; letter-spacing: -.045em; }
@@ -18,24 +17,14 @@
 .method-still { overflow: hidden; aspect-ratio: 16 / 9; position: relative; background: #273534; }
 .method-still img { display: block; position: absolute; top: 50%; left: 0; width: 300%; max-width: none; height: auto; transform: translateY(-50%); }
 .method-still img.method-frame-middle { transform: translate(-33.333333%, -50%); }
-.method-feature { min-width: 0; display: block; position: relative; border-radius: 16px; overflow: hidden; background: #273534; }
-.method-feature-caption { position: absolute; inset: auto 0 0; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; padding: 48px 24px 22px; color: white; background: linear-gradient(0deg,rgba(9,18,20,.94),transparent); }
-.method-feature-caption small, .method-feature-caption strong { display: block; }
-.method-feature-caption small { margin-bottom: 3px; font-size: 13px; }
-.method-feature-caption strong { font-size: clamp(21px, 2.1vw, 30px); font-weight: 500; }
 .method-directory { border-top: 1px solid hsl(var(--border)); padding-top: 25px; }
-.method-directory h2, .method-connect h2, .method-example h2 { font-size: 24px; font-weight: 550; line-height: 1.4; }
+.method-directory h2, .method-example h2 { font-size: 24px; font-weight: 550; line-height: 1.4; }
 .method-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 24px; margin-top: 18px; }
 .method-card { min-width: 0; }
 .method-card .method-still { border-radius: 12px; aspect-ratio: 2.3; }
 .method-card h3 { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 13px 0 5px; font-size: 19px; font-weight: 550; }
-.method-card p, .method-connect p, .method-example-body > p { font-size: 14px; line-height: 1.75; color: hsl(var(--muted)); }
+.method-card p, .method-example-body > p { font-size: 14px; line-height: 1.75; color: hsl(var(--muted)); }
 .method-card > div > span { display: block; margin-top: 8px; font-size: 13px; color: hsl(var(--muted)); }
-.method-connect { display: flex; align-items: center; gap: 18px; padding: 24px 0; margin-top: 48px; border-block: 1px solid hsl(var(--border)); scroll-margin: 80px; }
-.method-connect p { max-width: 58em; }
-.method-connect > svg, .method-connect > a { flex-shrink: 0; }
-.method-connect-actions { margin-left: auto; flex-shrink: 0; display: grid; justify-items: start; }
-.method-connect-actions .method-text { min-height: 32px; }
 .method-back { margin-top: 24px; }
 .method-detail { align-items: start; padding-block: 25px 28px; grid-template-areas: "intro example" "actions example"; grid-template-rows: min-content 1fr; row-gap: 0; }
 .method-detail .method-intro { grid-area: intro; }
@@ -76,15 +65,9 @@
 .method-objects input { margin-top: 4px; accent-color: hsl(var(--fg)); }
 .method-form .method-actions { margin-block: 16px 0; }
 .method-note { font-size: 14px; line-height: 1.65; color: hsl(var(--muted)); }
-.method-handoff { margin-top: 14px; }
-.method-handoff textarea { min-height: 135px; }
-.method-mode { display: flex; gap: 6px; flex-wrap: wrap; }
-.method-mode a { border-radius: 7px; padding: 8px 13px; font-size: 14px; }
-.method-mode a[aria-current=page] { background: hsl(var(--fg)); color: hsl(var(--bg)); }
 @media (max-width: 760px) {
   .method-width { width: calc(100% - 32px); }
-  .method-hero, .method-detail { grid-template-columns: minmax(0,1fr); gap: 18px; }
-  .method-hero { padding-block: 29px; }
+  .method-detail { grid-template-columns: minmax(0,1fr); gap: 18px; }
   .method-intro h1 { margin: 9px 0 12px; }
   .method-deck { font-size: 15px; }
   .method-actions { margin-block: 17px 0; gap: 8px 12px; }
@@ -93,9 +76,6 @@
   .method-card .method-still { aspect-ratio: 1.65; }
   .method-card h3 { margin-top: 0; font-size: 17px; }
   .method-card > div > span { margin-top: 3px; }
-  .method-connect { align-items: flex-start; flex-wrap: wrap; margin-top: 28px; }
-  .method-connect > div { flex: 1; min-width: 200px; }
-  .method-connect .method-connect-actions { flex: 1 1 100%; margin: 0 0 0 42px; display: flex; align-items: center; gap: 14px; }
   .method-detail { padding-block: 5px 20px; grid-template-areas: "intro" "example" "actions"; grid-template-rows: auto; gap: 15px; }
   .method-detail .method-intro { padding: 5px 0; }
   .method-back { margin-top: 12px; }

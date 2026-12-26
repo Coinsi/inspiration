@@ -2,8 +2,8 @@ import { useI18n } from "@/lib/i18n";
 import { message as uiText } from "@/lib/localization";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Cable, Copy, Play } from "lucide-react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { ArrowLeft, Play } from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { GenerationModelSelect } from "@/components/GenerationModelSelect";
 import { api, type Asset, type Project, type Shot } from "@/lib/api";
@@ -12,12 +12,8 @@ import { assetChoices } from "@/lib/assetChoices";
 import { shotChoices } from "@/lib/shotLabels";
 import { useTextModelSelection } from "@/lib/useTextModelSelection";
 import {
-  clientSuffix,
-  handoffText,
-  projectMethod,
   useCreativeMethods,
   type CreativeMethod,
-  type MethodMode,
 } from "@/lib/creativeMethods";
 import "./creative-methods.css";
 
@@ -46,7 +42,6 @@ function readDraft(storageKey: string): Draft {
 export default function MethodWorkspace() {
   useI18n();
   const { projectId, slug } = useParams();
-  const [params] = useSearchParams();
   const methods = useCreativeMethods();
   const { me } = useAuth();
   const method = methods.data?.find((m) => m.id === slug);
@@ -69,11 +64,9 @@ export default function MethodWorkspace() {
     <MethodForm
       key={storageKey}
       storageKey={storageKey}
-      clientId={params.get("client")}
       projectId={projectId}
       method={method}
       role={me.memberships.find((m) => m.project_id === projectId)?.role ?? ""}
-      mode={params.get("via") === "external" ? "external" : "studio"}
     />
   );
 }
@@ -81,17 +74,13 @@ export default function MethodWorkspace() {
 function MethodForm({
   projectId,
   method,
-  mode,
   role,
   storageKey,
-  clientId,
 }: {
   projectId: string;
   method: CreativeMethod;
-  mode: MethodMode;
   role: string;
   storageKey: string;
-  clientId: string | null;
 }) {
   const root = `/projects/${projectId}`;
   const project = useQuery({ queryKey: ["project", projectId], queryFn: () => api.get<Project>(root) });
@@ -107,11 +96,10 @@ function MethodForm({
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
-  const [feedback, setFeedback] = useState("");
   const [error, setError] = useState("");
   const qc = useQueryClient();
   const navigate = useNavigate();
-  const model = useTextModelSelection(mode === "studio" ? projectId : undefined);
+  const model = useTextModelSelection(projectId);
   useEffect(() => {
     try {
       sessionStorage.setItem(storageKey, JSON.stringify(draft));
@@ -121,7 +109,6 @@ function MethodForm({
   }, [draft, storageKey]);
   function change(next: Partial<Draft>) {
     setDraft((previous) => ({ ...previous, ...next, key: undefined }));
-    setFeedback("");
     setError("");
   }
   const choices = objects.data ?? [];
@@ -134,16 +121,12 @@ function MethodForm({
   );
   const canEdit = ["admin", "director", "artist"].includes(role);
   const canRun = canEdit || (role === "writer" && !method.target);
-  const permitted = mode === "external" && !method.target ? !!role : canRun;
   const ready =
     selected.length >= method.minimum &&
     (method.target || draft.note.trim()) &&
-    permitted &&
+    canRun &&
     project.data;
   const goal = [method.goal, draft.note.trim()].filter(Boolean).join("\n");
-  const text = project.data
-    ? handoffText(method, project.data, goal, selected, window.location.origin)
-    : "";
   const objectLabel = method.target === "shot" ? uiText("canvas:shot") : uiText("asset.character");
 
   async function addExample() {
@@ -198,15 +181,6 @@ function MethodForm({
     }
   }
 
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(text);
-      setFeedback(uiText("agents:taskBriefCopiedYouCanSendItToYour"));
-    } catch {
-      setFeedback(uiText("agents:selectTheTaskBriefBelowAndCopyIt"));
-    }
-  }
-
   return (
     <div className="studio-page method-workspace">
       <Link className="method-back" to={`/for-agents/${method.id}`}>
@@ -219,16 +193,6 @@ function MethodForm({
         </div>
       </header>
       <section className="method-form">
-        <nav className="method-mode" aria-label={uiText("agents:howToRun")}>
-          <Link
-            to={projectMethod(projectId, method.id, "studio", clientId)}
-            aria-current={mode === "studio" ? "page" : undefined}
-          >{uiText("agents:webCreativeAssistant")}</Link>
-          <Link
-            to={projectMethod(projectId, method.id, "external", clientId)}
-            aria-current={mode === "external" ? "page" : undefined}
-          >{uiText("agents:externalAgent")}</Link>
-        </nav>
         {project.isError && (
           <p role="alert" className="method-note">{uiText("agents:couldnTLoadTheProject")}<Button size="sm" variant="ghost" onClick={() => void project.refetch()}>{uiText("common:retry")}</Button>
           </p>
@@ -314,7 +278,7 @@ function MethodForm({
           />
         </label>
         <p className="method-note">{uiText("agents:deliverableOutput", { output: method.output })}</p>
-        {!permitted && (
+        {!canRun && (
           <p className="method-note" role="status">{uiText("agents:yourProjectRoleLacksThePermissionsThisTaskRequires")}</p>
         )}
         {error && (
@@ -322,60 +286,24 @@ function MethodForm({
             {error}
           </p>
         )}
-        {mode === "studio" ? (
-          <div className="method-actions">
-            <GenerationModelSelect
-              {...model}
-              value={draft.model ?? ""}
-              disabled={busy}
-              onChange={(name) => change({ model: name })}
-              label={uiText("tasks:chooseTheAssistantTextModel")}
-            >
-              <Button disabled={!ready || busy} onClick={() => void start()}>
-                <Play size={15} />
-                {busy ? uiText("assets:submitting") : uiText("agents:startTask")}
-              </Button>
-            </GenerationModelSelect>
-            <span className="method-note">{uiText("agents:usesTheProjectSTextModelYouLlReview")}{!model.models.length && (
-                <Link className="underline" to={`${root}/settings?section=channels`}>{uiText("agents:configureModelService")}</Link>
-              )}
-            </span>
-          </div>
-        ) : (
-          <div className="method-handoff">
-            <Link
-              className="method-text"
-              to={`${root}/settings?section=connections&method=${method.id}${clientSuffix(clientId)}`}
-            >
-              <Cable size={16} />{uiText("agents:connectAnExternalAssistant")}</Link>
-            {ready ? (
-              <>
-                <label className="block">
-                  <strong>{uiText("agents:taskBriefForYourAssistant")}</strong>
-                  <textarea
-                    className="method-field"
-                    readOnly
-                    value={text}
-                    onFocus={(e) => e.target.select()}
-                  />
-                </label>
-                <Button onClick={() => void copy()}>
-                  <Copy size={15} />{uiText("agents:copyTaskBrief")}</Button>
-              </>
-            ) : (
-              <p className="method-note">
-                {method.target
-                  ? uiText("agents:selectTheObjectsToGenerateABriefWithThe")
-                  : uiText("agents:describeTheFootageYouNeedToCopyTheTask")}
-              </p>
+        <div className="method-actions">
+          <GenerationModelSelect
+            {...model}
+            value={draft.model ?? ""}
+            disabled={busy}
+            onChange={(name) => change({ model: name })}
+            label={uiText("tasks:chooseTheAssistantTextModel")}
+          >
+            <Button disabled={!ready || busy} onClick={() => void start()}>
+              <Play size={15} />
+              {busy ? uiText("assets:submitting") : uiText("agents:startTask")}
+            </Button>
+          </GenerationModelSelect>
+          <span className="method-note">{uiText("agents:usesTheProjectSTextModelYouLlReview")}{!model.models.length && (
+              <Link className="underline" to={`${root}/settings?section=channels`}>{uiText("agents:configureModelService")}</Link>
             )}
-            {feedback && (
-              <p role="status" className="method-note">
-                {feedback}
-              </p>
-            )}
-          </div>
-        )}
+          </span>
+        </div>
       </section>
     </div>
   );

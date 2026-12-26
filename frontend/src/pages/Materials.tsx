@@ -1,12 +1,12 @@
 import { useI18n } from "@/lib/i18n";
 import { message as uiText, formatLocale, currentLanguage } from "@/lib/localization";
-import { materialCatalog, type Material } from "@/lib/material-catalog";
+import { materialCatalog, type Material, type GeneratedMaterial } from "@/lib/material-catalog";
 import {
   MaterialProfile,
   MaterialProfileEditor,
 } from "@/components/MaterialProfile";
 import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui/header-menu";
-import { useAuth } from "@/lib/auth";
+import { useAssetPermissions } from "@/components/AssetActions";
 import { SearchField } from "@/components/ui/search-field";
 import { SelectField } from "@/components/ui/select-field";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
@@ -34,7 +34,7 @@ import {
   type LibraryMedia,
   type MediaVersion,
 } from "@/lib/library";
-import { MaterialTabs, MaterialViewTools } from "@/components/MaterialTabs";
+import { MaterialHeading, MaterialTabs, MaterialViewTools } from "@/components/MaterialTabs";
 import { AdoptMaterial } from "@/components/AdoptMaterial";
 import { MaterialVideoPreview } from "@/components/MaterialVideoPreview";
 import { MediaAudio } from "@/components/MediaAudio";
@@ -51,7 +51,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
-import type { GeneratedMaterial } from "./GeneratedLibrary";
+import { projectReturnPath } from "@/lib/workspace-links";
 
 const Detail = lazy(() =>
   import("./MediaLibrary").then((m) => ({ default: m.LibraryDetailContent })),
@@ -104,20 +104,20 @@ function Collection({ projectId }: { projectId: string }) {
   const [reuse, setReuse] = useState(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [editing, setEditing] = useState<Material | null>(null);
-  const { me } = useAuth();
+  const { canEdit } = useAssetPermissions(projectId);
   const toast = useToast();
-  const canEdit = me?.memberships.some(
-    (m) =>
-      m.project_id === projectId &&
-      ["admin", "director", "artist"].includes(m.role),
-  );
+  useEffect(() => {
+    if (params.get("import") !== "1") return;
+    if (canEdit && !deleted) setUpload({});
+    const next = new URLSearchParams(params);
+    next.delete("import");
+    setParams(next, { replace: true });
+  }, [params, setParams, canEdit, deleted]);
   useEffect(
     () => setPreviewId(null),
     [media, generation, attachment, tab, page, kind, source, query, editing],
   );
-  const returnTo = params.get("return")?.startsWith(`${root}/`)
-    ? params.get("return")!
-    : `${root}/workbench`;
+  const returnTo = projectReturnPath(params.get("return"), root) || `${root}/workbench`;
   const returnParams = new URLSearchParams(returnTo.split("?")[1]);
   const fromConversation = returnTo.split("?")[0] === `${root}/workbench` &&
     (returnParams.has("conversation") || returnParams.has("draft"));
@@ -262,32 +262,17 @@ function Collection({ projectId }: { projectId: string }) {
     : result?.title ?? "";
   return (
     <div className="studio-page material-workspace unified-materials">
-      <header className="materials-heading">
-        <div>
-          <h1>{deleted ? uiText("nav.trash") : uiText("nav.materials")}</h1>
-        </div>
-        <div className="materials-heading-actions">
-          <Link to={returnTo}>
-            {fromConversation
-              ? uiText("library:backToConversations")
-              : returnTo.split("?")[0].endsWith("/tasks")
-                ? uiText("library:returnTask")
-                : uiText("library:returnToCreation")}{" "}
-            ↗
-          </Link>
-          {!deleted && canEdit && (
-            <Button onClick={() => setUpload({})}>
-              <Plus size={16} />{uiText("library:importMedia")}</Button>
-          )}
-        </div>
-      </header>
+      <MaterialHeading
+        projectId={projectId}
+        title={deleted ? uiText("nav.trash") : source === "generated" && tab === "browse" ? uiText("nav.generatedLibrary") : uiText("nav.materials")}
+        onUpload={!deleted && canEdit ? () => setUpload({}) : undefined}
+      />
       {!deleted && <PendingUploads projectId={projectId} canEdit={!!canEdit} onResume={resume => setUpload({ resume })} onChange={refresh} />}
       <div className="materials-navigation">
         <MaterialTabs projectId={projectId} />
         {!deleted && (
-          <MaterialViewTools view={tab} onChange={changeView}>
+          <MaterialViewTools projectId={projectId} view={tab} onChange={changeView}>
             {canEdit && <ActionMenuItem onSelect={() => setReuse(true)}>{uiText("library:reuseFromAnotherProject")}</ActionMenuItem>}
-            <ActionMenuItem asChild><Link to={`${root}/library`}>{uiText("library:manageFilesAndVersions")}</Link></ActionMenuItem>
           </MaterialViewTools>
         )}
       </div>

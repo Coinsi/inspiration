@@ -57,7 +57,7 @@ export function Pulse({
   const warning = late || lost || data.expired_leases > 0 || !!data.wake_errors;
   const cards: [string, number, string, string?][] = [
     ["unknownJobs", data.uncertain_jobs, "/admin/tasks?kind=generation&state=uncertain", "noRetry"],
-    ["staleRuns", data.stale_runs, "/admin/agents?state=stale&order=oldest", "noChange"],
+    ["staleRuns", data.stale_runs, "/admin/tasks?kind=production&state=stale&order=oldest", "noChange"],
     ["staleJobs", data.stale_jobs, "/admin/tasks?kind=generation&state=stale&order=oldest", "noChange"],
     ["failedDay", data.failed_day, "/admin/tasks?kind=generation&state=failed&period=1"],
     ["openCases", data.cases, "/admin/cases"],
@@ -133,7 +133,7 @@ export function Pulse({
           <Link to="/admin/system">{t("administration:systemStatus")} ↗</Link>
         )}
         {data.uncertain_runs > 0 && (
-          <Link to="/admin/agents?state=uncertain">
+          <Link to="/admin/tasks?kind=production&state=uncertain">
             {t("administration:ops.unknownRuns")} · {data.uncertain_runs} ↗
           </Link>
         )}

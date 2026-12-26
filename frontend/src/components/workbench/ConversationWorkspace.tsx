@@ -44,7 +44,7 @@ import {
 import { ConversationGenerationDetails } from "./ConversationGenerationDetails";
 import type { ImageRole } from "./input-summary";
 import { ConversationGenerationProgress, type MediaProgress } from "./ConversationGenerationProgress";
-import type { GeneratedMaterial } from "@/pages/GeneratedLibrary";
+import type { GeneratedMaterial } from "@/lib/material-catalog";
 import { SearchField } from "@/components/ui/search-field";
 import {
   lazy,
@@ -138,7 +138,7 @@ const DocumentChangeReview = lazy(() =>
   import("@/components/DocumentChangeReview").then(m => ({ default: m.DocumentChangeReview })),
 );
 const TaskInspector = lazy(() =>
-  import("@/pages/Agent").then((m) => ({ default: m.AgentWorkspace })),
+  import("@/pages/Agent").then((m) => ({ default: m.AgentRunDetail })),
 );
 const modeLabels: Record<CreationMode, string> = { get audio() { return uiText("common:audio"); }, get text() { return uiText("workbench:chat"); }, get image() { return uiText("common:image"); }, get video() { return uiText("gen.video"); } };
 type CutSelection = { returnKey?: string; timelineId: string; revision: number; clipId?: string; track?: "audio" | "visuals" | "subtitles"; name: string; start: number; end: number; projectId: string; workId: string };
@@ -2574,9 +2574,7 @@ function ConversationSession({ projectId, scope, tab, tabs, recent, visible, act
             <TaskInspector
               key={inspect}
               projectId={projectId}
-              initialRunId={inspect}
-              embedded
-              taskOnly
+              runId={inspect}
             />
           )}
         </Suspense>

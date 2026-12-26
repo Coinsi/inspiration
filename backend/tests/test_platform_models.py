@@ -136,22 +136,10 @@ def test_shared_runtime_default_vision_and_project_override(studio):
     with sessions() as db:
         assert channels.llm_config(db, ids["project"]).provider_name == own["provider_name"]
         assert channels.llm_config(db, ids["other"]).provider_name == text["provider_name"]
-        # Test endpoint must never borrow platform credentials for a user-supplied address.
-        from unittest.mock import patch
-
-        from app.core.config import settings
-
-        with patch.object(settings, "llm_api_key", ""):
-            ok, _ = service.test_provider(
-                db,
-                ids["project"],
-                text["provider_name"],
-                "llm",
-                "https://attacker.example",
-                None,
-                {},
-            )
-            assert not ok
+    # Project checks cannot borrow the platform's connection or credential.
+    assert client.post(root + f"/model-channels/check?channel_id={cid}", json={
+        "name": "Private", "endpoint": "https://example.invalid/v1",
+    }).status_code == 404
 
 
 def test_shared_generation_stays_in_project_and_disabled_models_fail(studio):

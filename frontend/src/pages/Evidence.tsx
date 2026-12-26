@@ -5,7 +5,8 @@ import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { MaterialReturnLink } from "@/components/MaterialTabs";
+import { useParams, useSearchParams } from "react-router-dom";
 import { Check, History, Plus, Search, Users, X } from "lucide-react";
 import { api, blobUrl, type Asset } from "@/lib/api";
 import { mediaTime } from "@/lib/library";
@@ -224,14 +225,7 @@ function Workspace({ projectId }: { projectId: string }) {
             <Users className="h-6 w-6" />{uiText("nav.evidence")}</h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">{uiText("tasks:establishCharacterCluesBasedOnObservationsInTheOriginal")}</p>
         </div>
-        <Link
-          className={buttonVariants({ variant: "outline" })}
-          to={
-            params.get("return")?.startsWith(root + "/")
-              ? params.get("return")!
-              : root + "/materials"
-          }
-        >{uiText("tasks:backToMaterials")}</Link>
+        <MaterialReturnLink projectId={projectId} fallback="materials" className={buttonVariants({ variant: "outline" })} />
       </header>
       {params.get("asset") && (
         <p className="text-sm text-muted-foreground">{uiText("tasks:onlyTheIdentitiesAndFragmentsAssociatedWithThisRole")}</p>

@@ -5,6 +5,8 @@ import { Link, useLocation } from "react-router-dom";
 import { useDialogFocus } from "@/components/ui/useDialogFocus";
 import { WORKSPACE_DESTINATIONS, WORKSPACE_GROUPS } from "@/lib/workspace-navigation";
 import { useI18n } from "@/lib/i18n";
+import { useAssetPermissions } from "@/components/AssetActions";
+import { workspaceLink, workspacePath } from "@/lib/workspace-links";
 import { SearchField } from "@/components/ui/search-field";
 import "./workspace-navigator.css";
 
@@ -20,19 +22,23 @@ export function WorkspaceNavigator({
   const location = useLocation();
   const [search, setSearch] = useState("");
   const ref = useDialogFocus(true, onClose);
-  const label = (item: (typeof WORKSPACE_DESTINATIONS)[number]) =>
-    item.to === "assets/trash" ? (uiText("trash.title")) : t(item.label);
+  const { canEdit: canEditMedia } = useAssetPermissions(projectId);
+  type Item = (typeof WORKSPACE_DESTINATIONS)[number];
+  const visible = (item: Item) => !("editMedia" in item && item.editMedia) || !!canEditMedia;
+  const label = (item: Item) => t(item.label);
+  const currentPath = workspacePath(projectId, location);
   const query = search.trim().toLocaleLowerCase(formatLocale());
   const terms = query.split(/\s+/);
   const labelMatch = (item: (typeof WORKSPACE_DESTINATIONS)[number]) =>
     Number(label(item).toLocaleLowerCase(formatLocale()).includes(query));
   const matches = WORKSPACE_DESTINATIONS.filter((item) => {
+    if (!visible(item)) return false;
     const haystack = (label(item) + " " + item.keywords).toLocaleLowerCase(formatLocale());
     return terms.every(term => haystack.includes(term));
   }).sort((a, b) => labelMatch(b) - labelMatch(a));
   const groups = query
     ? [{ title: "", items: matches }]
-    : WORKSPACE_GROUPS;
+    : WORKSPACE_GROUPS.map(group => ({ ...group, items: group.items.filter(visible) }));
   const results = () => Array.from(ref.current?.querySelectorAll<HTMLAnchorElement>("[data-destination]") ?? []);
   return (
     <div className="studio-modal-layer navigator-layer fixed inset-0 z-[100] flex items-start justify-center bg-black/50"
@@ -82,8 +88,8 @@ export function WorkspaceNavigator({
           {groups.map(group => <div key={group.title}>
             {group.title && <h3 className="navigator-group">{t(group.title)}</h3>}
             {group.items.map(item => {
-              const to = `/projects/${projectId}/${item.to}`;
-              const current = location.pathname === to;
+              const to = workspaceLink(projectId, item.to, location);
+              const current = currentPath === item.to;
               return <Link key={item.to} data-destination to={to} aria-current={current ? "page" : undefined}
                 onClick={() => { onNavigate(); onClose(); }} className="navigator-result">
                 <item.icon size={17} aria-hidden />

@@ -291,36 +291,16 @@ def channel(db, project_id, channel_id, lock=False):
 def profile(db, project_id, model_id):
     row = db.scalar(
         select(ProviderConfig)
-        .where(ProviderConfig.id == model_id, ProviderConfig.project_id == project_id)
+        .where(ProviderConfig.id == model_id, ProviderConfig.project_id == project_id, ProviderConfig.channel_profile())
         .with_for_update()
     )
-    if not row or not row.config.get("channel_id"):
+    if not row:
         raise NotFound(msg('generation.theModelDoesNotExist'))
     return row
 
 
-def catalog_modality(kind, name, config, capabilities):
-    """Legacy connections predate the modality field, even after channel import."""
-    if kind == "llm":
-        return "text"
-    if config.get("modality") in ("image", "video", "audio"):
-        return config["modality"]
-    types = PROTOCOLS.get(config.get("protocol") or name, {}).get("types", [])
-    if len(types) == 1:
-        return types[0]
-    supported = (capabilities or {}).get("modalities")
-    if isinstance(supported, list) and len(supported) == 1 and supported[0] in (
-        "image", "video", "audio"
-    ):
-        return supported[0]
-    return None  # Older multi-output connections must retain all their picker modes.
-
-
 def profile_modality(row):
-    # Personal service views carry the explicit modality, but no legacy capabilities.
-    return catalog_modality(
-        row.kind, row.provider_name, row.config, getattr(row, "capabilities", None)
-    ) or "image"
+    return row.config["modality"]
 
 
 def video_profile(config, endpoint):
@@ -340,7 +320,7 @@ def public_model(row, endpoint=None):
         "workspace_id": c.get("workspace_id"),
         "name": c.get("display_name", row.provider_name),
         "model": c.get("model", ""),
-        "protocol": c.get("protocol", row.provider_name),
+        "protocol": c["protocol"],
         "sdk_provider": c.get("sdk_provider", "openai"),
         "modality": profile_modality(row),
         "enabled": row.enabled,
@@ -367,7 +347,7 @@ def catalog(db, project_id):
     models = list(
         db.scalars(
             select(ProviderConfig)
-            .where(ProviderConfig.project_id == project_id)
+            .where(ProviderConfig.project_id == project_id, ProviderConfig.channel_profile())
             .order_by(ProviderConfig.created_at)
         )
     )
@@ -403,9 +383,6 @@ def catalog(db, project_id):
             }
             for r in rows
         ],
-        "legacy_count": sum(
-            not p.config.get("channel_id") and p.provider_name in PROTOCOLS for p in models
-        ),
         "protocols": render_labels(PROTOCOLS),
         "suggestions": presets.suggestions(),
     }
@@ -634,6 +611,7 @@ def save_models(db, ctx, channel_id, models, *, model_id=None):
     terms = [
         and_(
             ProviderConfig.project_id == ctx.project.id,
+            ProviderConfig.channel_profile(),
             ProviderConfig.config["channel_id"].astext == str(ch.id),
             func.btrim(ProviderConfig.config["model"].astext).in_({m.model for m in models}),
         )
@@ -643,6 +621,7 @@ def save_models(db, ctx, channel_id, models, *, model_id=None):
     if any(m.is_default for m in models):
         terms.append(and_(
             ProviderConfig.project_id == ctx.project.id,
+            ProviderConfig.channel_profile(),
             ProviderConfig.config["is_default"].as_boolean().is_(True),
         ))
     existing = list(db.scalars(select(ProviderConfig).where(or_(*terms))))
@@ -775,8 +754,6 @@ def _write_model(db, ctx, ch, row, data, *, editing):
         "param_schema": {k: {"enum": list(dict.fromkeys(v))} for k, v in data.parameters.items()},
         "price": data.price.model_dump(mode="json"),
     }
-    row.endpoint = None
-    row.credentials_encrypted = None
     # A newly allocated profile cannot have linked defaults. On edits, lock
     # only simple same-name models that refer to this specific profile.
     if editing:
@@ -811,71 +788,16 @@ def _write_model(db, ctx, ch, row, data, *, editing):
     )
 
 
-def import_legacy(db, ctx):
-    from app.core.config import settings
-
-    lock_model_scope(db, ctx.project.id)
-    count = 0
-    for row in db.scalars(
-        select(ProviderConfig).where(ProviderConfig.project_id == ctx.project.id).with_for_update()
-    ):
-        if row.config.get("channel_id") or row.provider_name not in PROTOCOLS:
-            continue
-        ch = ModelChannel(
-            project_id=ctx.project.id,
-            id=uuid.uuid4(),
-            name=row.provider_name + " · 原配置",
-            endpoint=row.endpoint
-            or (
-                settings.llm_base_url
-                if row.kind == "llm"
-                else "https://api.openai.com/v1"
-                if row.provider_name == "gpt_image"
-                else ""
-            ),
-            credentials_encrypted=row.credentials_encrypted
-            or (
-                encrypt(settings.llm_api_key)
-                if row.kind == "llm" and settings.llm_api_key
-                else None
-            ),
-            enabled=True,
-        )
-        db.add(ch)
-        row.config = {
-            **row.config,
-            "channel_id": str(ch.id),
-            "protocol": row.provider_name,
-            "display_name": row.config.get("model") or row.provider_name,
-            "revision": row.config.get("revision", 1) + 1,
-        }
-        row.endpoint, row.credentials_encrypted = None, None
-        count += 1
-    db.flush()
-    audit.record(
-        db,
-        action="model_channel.import",
-        user_id=ctx.user.id,
-        project_id=ctx.project.id,
-        detail={"imported": count},
-    )
-    return {"imported": count}
-
-
 def resolved(db, row, *, directory=None):
     c = row.config or {}
-    if not c.get("channel_id"):
-        return SimpleNamespace(
-            id=row.id,
-            provider_name=row.provider_name,
-            endpoint=row.endpoint,
-            credentials_encrypted=row.credentials_encrypted,
-            config=video_profile(c, row.endpoint),
-            enabled=row.enabled,
-            channel_name="",
-        )
+    if not c.get("protocol") or not c.get("modality"):
+        raise NotFound(msg("generation.theModelDoesNotExist"))
     if directory is None:
-        ch = channel(db, row.project_id, uuid.UUID(c["channel_id"]))
+        try:
+            channel_id = uuid.UUID(c["channel_id"])
+        except (KeyError, ValueError, TypeError, AttributeError):
+            raise NotFound(msg("generation.theChannelDoesNotExist")) from None
+        ch = channel(db, row.project_id, channel_id)
     else:
         ch = directory.channel(row)
         if ch is None or directory.project_id != row.project_id:
@@ -894,8 +816,7 @@ def resolved(db, row, *, directory=None):
 def missing_connection_settings(resolved_model):
     c = resolved_model.config
     return (
-        c.get("channel_id")
-        and c.get("protocol") != "mock"
+        c.get("protocol") != "mock"
         and not (resolved_model.endpoint and resolved_model.credentials_encrypted)
     )
 
@@ -1031,16 +952,15 @@ def _scope_text_model(db, project_id, user):
         .order_by(CreativeModel.created_at, CreativeModel.id)
     ))
     directory = catalog.RouteDirectory(db, project_id, kind="llm")
+    rows = [p for p in directory.profiles.values() if directory.channel(p) is not None]
     disabled = set(model_access.prefs(user).get("disabled", ()))
     bound = {p.id for m in models for p in model_access.members(m, directory)}
     direct_default = any(
         p.id not in bound and p.enabled and p.config.get("is_default")
         and model_access.choice_key(p.provider_name, project_id) not in disabled
         and model_access.allows(user, p)
-        and (not p.config.get("channel_id") or (
-            (ch := directory.channel(p)) is not None and ch.enabled
-        ))
-        for p in directory.profiles.values()
+        and (ch := directory.channel(p)) is not None and ch.enabled
+        for p in rows
     )
     for model in sorted(models, key=lambda m: not m.definition.get("is_default")):
         if (not model.enabled
@@ -1059,7 +979,6 @@ def _scope_text_model(db, project_id, user):
         # must still verify membership in that original logical model.
         value.logical_selector = catalog.PREFIX + str(model.id)
         return value, bool(model.definition.get("is_default")), True
-    rows = list(directory.profiles.values())
     rows.sort(key=lambda p: not p.config.get("is_default", False))
     for row in rows:
         if (not row.enabled or row.id in bound
@@ -1073,7 +992,7 @@ def _scope_text_model(db, project_id, user):
                     msg("generation.theChannelForTheDefaultTextModelIsMissing")
                 )
             return r, bool(row.config.get("is_default")), True
-    return None, False, bool(models) or any(row.config.get("channel_id") for row in rows)
+    return None, False, bool(models or rows)
 
 
 def model_snapshot(db, project_id, name):

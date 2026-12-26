@@ -17,7 +17,7 @@ const conversation = { id: "chat-fixture", title: "开场镜头讨论", work_id:
   { id: "message-1", ordinal: 1, role: "user", content: "请给这段清晨告别安排三个镜头，保持人物的克制与安静。", status: "completed", created_at: now, context: {}, progress: [] },
   { id: "message-2", ordinal: 2, role: "assistant", content: "先用远景交代被晨光照亮的长廊，再切到旅人的脚步。最后停在他回望的近景，让动作和光线共同表达未说出口的告别。", status: "completed", created_at: now, context: {}, progress: [] },
 ] };
-const emptyCatalog = { channels: [], legacy_count: 0, suggestions: {}, protocols: {} };
+const emptyCatalog = { channels: [], suggestions: {}, protocols: {} };
 const emptyCollections = new Set(["/novels", "/scripts", "/works", "/works/timeline-links", "/providers", "/baselines", "/skills/templates", "/agent/tools", "/canvases/canvas-1/runs", "/canvases/canvas-1/history", "/creative-tool-tasks/recent", "/library/uploads", "/library/folders", "/director-scenes/stage-1/history", "/timelines/timeline-1/history", "/skills/skill-1/history"]);
 const skill = { id: "skill-1", project_id: projectId, name: "电影镜头设计", description: "组织景别、光线与角色动作，生成清晰的镜头说明。", instructions: "从人物动作和情绪出发设计镜头。", required_tools: [], source: "manual", category: "shot", files: [{ path: "references/shot-guide.md", content: "# 镜头参考\n先明确人物目标，再安排景别、运动与光线。", encoding: "utf-8" }], file_count: 2, revision: 1 };
 const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="960" height="640"><defs><linearGradient id="a"><stop stop-color="#274f61"/><stop offset="1" stop-color="#d7b57c"/></linearGradient></defs><rect width="960" height="640" fill="url(#a)"/><circle cx="670" cy="150" r="85" fill="#f7e1ac"/><path d="M0 490L270 280L510 480L790 300L960 460V640H0Z" fill="#273e4b"/><text x="48" y="90" fill="#fff" font-size="35">黎明之前 · 视觉参考</text></svg>';

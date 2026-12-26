@@ -18,11 +18,12 @@ from tests.test_workbench import body
 def output(client, root, **changes):
     job = post_ok(client, root + "/workbench/generate", body(**changes))
     assert job["status"] == "succeeded"
-    return next(
-        g
-        for g in client.get(root + "/library/generated").json()["items"]
-        if g["job_id"] == job["id"]
-    )
+    cards = client.get(root + "/library/materials?source=generated").json()["items"]
+    for card in cards:
+        detail = client.get(root + f"/library/generated/{card['id']}").json()
+        if detail["job_id"] == job["id"]:
+            return detail
+    raise AssertionError(f"No generated material for job {job['id']}")
 
 
 def test_work_shared_by_conversations_but_not_messages(studio):

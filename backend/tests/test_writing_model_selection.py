@@ -4,7 +4,7 @@ import uuid
 
 from app.adapters.decomposition import cloud_llm
 from app.core.crypto import encrypt
-from app.models.generation import ProviderConfig
+from tests.model_fixture import channel_profile
 from app.modules.generation import editing
 from app.modules.narrative import tasks
 from tests.test_media_workflow import studio  # noqa: F401
@@ -21,7 +21,8 @@ def test_text_override_is_scoped_and_reaches_queued_and_immediate_calls(studio, 
             ("camera", "generation", ids["project"]),
         ]:
             db.add(
-                ProviderConfig(
+                channel_profile(
+                    db,
                     project_id=uuid.UUID(str(project)),
                     provider_name=name,
                     kind=kind,

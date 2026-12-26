@@ -130,7 +130,7 @@ docker compose up --build -d
 | 开发 | [前端](frontend/README.md) · [后端](backend/README.md) · [Windows 与 macOS 联网客户端](desktop/README.md) |
 | 模型 | [文字、图片和视频模型](docs/PLATFORM_MODELS.md) · [管理后台](docs/ADMIN_CONSOLE.md) |
 | 素材 | [接入 WISE 和 MediaCMS](deploy/media-services/README.md) · [媒体工具](docs/HARNESS_MEDIA_TOOLS.md) |
-| 接入 | [MCP 和命令行接入](https://coinisi.com/for-agents) · [MCP 网关](services/mcp-gateway/README.md) |
+| 创作工具 | [创作方法与示例](https://coinisi.com/for-agents) · [Inspiration CLI](https://coinisi.com/for-agents/cli) |
 | 作品 | [版本与恢复](docs/architecture/editable-project/CURRENT_STATUS.md) · [创作助理](docs/architecture/agent-harness/CURRENT_STATUS.md) · [长流程运行指南](docs/architecture/agent-harness/DURABLE_RUNBOOK.md) |
 
 剪片时卡在哪一步，或者有什么想试的拍法，都欢迎到 [GitHub Issues](https://github.com/Coinsi/inspiration/issues) 聊聊。

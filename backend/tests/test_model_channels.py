@@ -1,4 +1,4 @@
-"""Channels share credentials, model selection is real and old identities survive."""
+"""Channels share credentials, real models are selected only through active channels."""
 
 # ruff: noqa: F811
 import io
@@ -137,8 +137,8 @@ def test_channel_credentials_defaults_conflicts_and_scope(studio):
     assert "test-secret" not in client.get(root + "/providers").text
 
 
-def test_model_update_validation_disable_and_legacy_import(studio):
-    client, sessions, ids = studio
+def test_model_update_validation_disable_and_retired_endpoints(studio):
+    client, _, ids = studio
     root, cid = setup(client, ids["project"])
     model = add(client, root, cid, protocol="mock", model="mock-image")
     bad = {"name": "x", "model": "x", "protocol": "cloud_llm", "modality": "video"}
@@ -151,16 +151,8 @@ def test_model_update_validation_disable_and_legacy_import(studio):
         == 422
     )
     alias = model["provider_name"]
-    assert (
-        client.put(root + "/providers", json={"provider_name": alias, "config": {}}).status_code
-        == 409
-    )
-    assert (
-        client.put(
-            root + "/providers", json={"provider_name": "fake", "config": {"channel_id": cid}}
-        ).status_code
-        == 409
-    )
+    assert client.put(root + "/providers", json={"provider_name": alias}).status_code == 405
+    assert client.post(root + "/providers/test", json={}).status_code == 404
     body = {k: v for k, v in model.items() if k not in ("id", "provider_name")}
     assert (
         client.put(
@@ -174,24 +166,8 @@ def test_model_update_validation_disable_and_legacy_import(studio):
         client.put(root + f"/model-channels/{cid}/models/{model['id']}", json=body).status_code
         == 409
     )
-    assert (
-        client.put(
-            root + "/providers",
-            json={
-                "provider_name": "gpt_image",
-                "endpoint": "https://old.example/v1",
-                "token": "old-key",
-                "config": {"model": "old-model"},
-            },
-        ).status_code
-        == 200
-    )
-    assert client.post(root + "/model-channels/import-legacy").json()["imported"] == 1
-    assert client.post(root + "/model-channels/import-legacy").json()["imported"] == 0
-    with sessions() as db:
-        provider = service._provider_instance(db, ids["project"], "gpt_image")
-        assert provider._model() == "old-model" and provider.token == "old-key"
-        assert provider.endpoint == "https://old.example/v1"
+    assert client.post(root + "/model-channels/import-legacy").status_code == 405
+    assert "legacy_count" not in client.get(root + "/model-channels").json()
     request_id = str(uuid.uuid4())
     a = client.post(
         root + "/model-channels", json={"name": "重复创建", "request_id": request_id}
@@ -200,6 +176,28 @@ def test_model_update_validation_disable_and_legacy_import(studio):
         root + "/model-channels", json={"name": "重复创建", "request_id": request_id}
     ).json()
     assert a == b
+
+
+def test_old_and_incomplete_profiles_cannot_displace_a_channel_model(studio):
+    client, sessions, ids = studio
+    root, cid = setup(client, ids["project"])
+    with sessions() as db:
+        for i, fields in enumerate((
+            {},
+            {"channel_id": cid},
+            {"channel_id": str(uuid.uuid4()), "protocol": "cloud_llm", "modality": "text"},
+        )):
+            db.add(ProviderConfig(
+                project_id=ids["project"], provider_name=f"old_model_{i}", kind="llm",
+                config={"model": "retired", "is_default": True, **fields},
+            ))
+        db.commit()
+    current = add(client, root, cid, model="current", modality="text", protocol="cloud_llm")
+    assert "old_model_" not in client.get(root + "/providers").text
+    catalog = client.get(root + "/model-channels").json()
+    assert [p["id"] for p in catalog["channels"][0]["models"]] == [current["id"]]
+    with sessions() as db:
+        assert _llm_config(db, ids["project"]).config["model"] == "current"
 
 
 def test_real_image_request_selected_model_and_frozen_profile(studio, monkeypatch):

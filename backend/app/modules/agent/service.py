@@ -367,7 +367,7 @@ def invoke_external(db, ctx, data):
             "tool": data.tool,
             "contract": governance.contract(data.tool),
             "arguments": data.arguments,
-            "message": "外部 AI 提出的操作，请核对后决定是否应用。",
+            "message": "来自 Inspiration CLI 的提议，请核对后决定是否应用。",
             "status": "review",
             "result": result,
         }

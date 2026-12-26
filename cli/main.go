@@ -14,7 +14,7 @@ import (
 )
 
 const defaultSite = "https://coinisi.com"
-const version = "0.1.0"
+const version = "0.1.1"
 
 var uuidPattern = regexp.MustCompile("(?i)^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$")
 var slugPattern = regexp.MustCompile("^[a-z0-9]+(-[a-z0-9]+)*$")

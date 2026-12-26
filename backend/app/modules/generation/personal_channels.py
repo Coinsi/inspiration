@@ -82,7 +82,6 @@ def catalog(user=USER, db=DB):
             for row in rows
         ],
         "protocols": channels.PROTOCOLS,
-        "legacy_count": 0,
         "suggestions": presets.suggestions(),
     }
 

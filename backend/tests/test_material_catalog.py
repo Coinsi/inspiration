@@ -18,7 +18,8 @@ def seed(studio):
     client, sessions, ids = studio
     root = f"/api/v1/projects/{ids['project']}"
     post_ok(client, root + "/workbench/generate", body(prompt_override="生成图像：清晨 100%"))
-    generation = client.get(root + "/library/generated").json()["items"][0]
+    card = client.get(root + "/library/materials?source=generated").json()["items"][0]
+    generation = client.get(root + f"/library/generated/{card['id']}").json()
     with sessions() as db:
         media = LibraryMedia(project_id=ids["project"], name="上传的视频 100%")
         db.add(media)
@@ -69,14 +70,14 @@ def test_generated_trash_restores_without_removing_source_or_blob(studio):
     base = root + "/library/materials"
     post_ok(client, f"{base}/generated/{g['id']}/trash")
     assert client.get(base).json()["total"] == 1
-    assert client.get(root + "/library/generated").json()["total"] == 0
+    assert client.get(root + "/library/materials?source=generated").json()["total"] == 0
     assert client.get(base + "?deleted=true").json()["items"][0]["id"] == g["id"]
     with sessions() as db:
         assert db.get(Generation, uuid.UUID(g["id"])) is not None
         assert db.get(Blob, g["blob_hash"]) is not None
     post_ok(client, f"{base}/generated/{g['id']}/restore")
     assert client.get(base).json()["total"] == 2
-    assert client.get(root + "/library/generated").json()["total"] == 1
+    assert client.get(root + "/library/materials?source=generated").json()["total"] == 1
 
 
 def test_shared_trash_includes_entities_and_preserves_media_reference_guards(studio):

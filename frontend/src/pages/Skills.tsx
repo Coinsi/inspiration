@@ -732,10 +732,10 @@ function SkillWorkspace({
       </div>
       <footer className="knowledge-page-footer">
         <div>
-          <Link to={`${base}/agent`}>{uiText("tasks:goToTheCreationAssistant")}<ArrowUpRight size={12} />
+          <Link to={`${base}/workbench?view=chat`}>{uiText("tasks:goToCreateConversation")}<ArrowUpRight size={12} />
           </Link>
           <Link to={`${base}/assets/import`}>{uiText("tasks:importExternalDirectory")}</Link>
-          <Link to={`${base}/settings?section=connections`}>{uiText("tasks:externalAiConnection")}</Link>
+          <Link to="/for-agents/cli">{uiText("agents:commandLine")}</Link>
         </div>
       </footer>
       {installOpen && (
