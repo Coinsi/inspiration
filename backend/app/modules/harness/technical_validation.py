@@ -34,6 +34,7 @@ from app.modules.harness import media_context
 from app.modules.harness.context import ContextReference, revalidate_context
 from app.modules.harness.video_timing import STRICT_MS
 from app.storage import cas
+from app.storage.object_store import locate
 
 VALIDATOR_VERSION = "studio.media.technical@2"
 # Bound the timestamp sidecar even for malformed, tiny, high-framerate inputs.
@@ -102,8 +103,8 @@ def _reference(output):
 
 def _identity(blob):
     identity = {"uri": blob.storage_uri, "size_bytes": blob.size_bytes, "mime": blob.mime}
-    path = Path(blob.storage_uri)
-    if path.is_absolute() or path.is_file():
+    path = locate(blob.storage_uri)
+    if isinstance(path, Path):
         try:
             stat = path.stat()
             identity["physical"] = [stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]

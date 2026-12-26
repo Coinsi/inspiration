@@ -1,0 +1,10 @@
+# Optional local overlay. Keep the original example defaults, then apply only
+# storage settings from the untracked file to all processes that handle blobs.
+x-storage: &storage
+  env_file:
+    - ${INSPIRATION_STORAGE_ENV_FILE:-../.runtime/storage.env}
+
+services:
+  api: *storage
+  worker: *storage
+  temporal-worker: *storage

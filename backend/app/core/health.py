@@ -71,9 +71,9 @@ def storage_ready():
         with tempfile.TemporaryFile(dir=root) as stream:
             stream.write(b"ready")
         return True
-    from app.storage.cas import _minio
+    from app.storage.cas import object_storage_ready
 
-    return _minio().bucket_exists(settings.minio_bucket)
+    return object_storage_ready()
 
 
 def queue_ready():

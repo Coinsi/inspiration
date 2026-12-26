@@ -108,6 +108,23 @@ class StartupTests(unittest.TestCase):
             self.launcher.dependencies(config)
         self.assertEqual([c.args[0] for c in service.call_args_list], ["postgres"])
 
+    def test_external_storage_is_probed_without_starting_minio(self):
+        for backend in ("rustfs", "oss"):
+            config = {
+                "database": ["localhost", 5432],
+                "compose_database": False,
+                "storage": backend,
+                "eager": True,
+            }
+            with (
+                self.subTest(backend=backend),
+                patch.object(self.launcher, "ensure_service") as service,
+                patch.object(self.launcher, "command") as command,
+            ):
+                self.launcher.dependencies(config)
+                self.assertEqual([c.args[0] for c in service.call_args_list], ["postgres"])
+                self.assertIn("probe_storage()", command.call_args.args[0][-1])
+
     def test_async_mode_checks_redis(self):
         config = {
             "database": ["localhost", 5432],

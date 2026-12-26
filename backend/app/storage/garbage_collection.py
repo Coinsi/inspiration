@@ -13,6 +13,7 @@ from sqlalchemy import select, text
 from app.core.config import settings
 from app.models.storage import Blob, BlobDeletion
 from app.storage import cas, gc_guards, retention
+from app.storage.object_store import bucket_for, locate
 
 
 class Deferred(RuntimeError):
@@ -90,10 +91,10 @@ def delete_object(operation):
     digest = operation.blob_hash
     if not re.fullmatch(r"[0-9a-f]{64}", digest):
         raise ValueError("Invalid object hash")
-    path = Path(operation.storage_uri)
-    if path.is_absolute() or path.is_file():
+    location = locate(operation.storage_uri)
+    if isinstance(location, Path):
         root = Path(settings.fs_storage_dir).resolve()
-        resolved = path.resolve()
+        resolved = location.resolve()
         resolved.relative_to(root)
         if resolved.parent != root / digest[:2] or not re.fullmatch(
             digest + r"(?:\.[0-9a-f]{32})?", resolved.name
@@ -101,12 +102,11 @@ def delete_object(operation):
             raise ValueError("Refusing a non-CAS filesystem path")
         resolved.unlink(missing_ok=True)
     else:
-        bucket, key = operation.storage_uri.split("/", 1)
-        if bucket != settings.minio_bucket or not re.fullmatch(
-            digest[:2] + "/" + digest + r"(?:\.[0-9a-f]{32})?", key
+        if location.bucket != bucket_for(location.backend) or not re.fullmatch(
+            digest[:2] + "/" + digest + r"(?:\.[0-9a-f]{32})?", location.key
         ):
             raise ValueError("Refusing a non-CAS object key")
-        cas._minio().remove_object(bucket, key)
+        cas._store(location.backend).remove(location)
 
 
 def execute(sessions, operation_id):

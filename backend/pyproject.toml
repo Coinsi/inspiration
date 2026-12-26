@@ -21,6 +21,7 @@ dependencies = [
     "e2b==2.67.1",
     "redis>=5.0",
     "minio>=7.2",
+    "alibabacloud-oss-v2>=1.4.2,<2",
     "pgvector>=0.2.5",
     "pillow>=11.0",
     "qrcode==8.2",

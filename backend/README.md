@@ -18,7 +18,7 @@
 | 制作调度 | 应用持久任务图 + Temporal 或本地调度器，创建时固定 |
 | 生成执行 | Celery + Redis。`CELERY_EAGER=true` 只用于同步开发，跨进程恢复需要独立执行器 |
 | 受控工具 | E2B Python 环境，默认关闭。自托管语音识别服务单独配置 |
-| 对象存储 | MinIO(S3 兼容)/ 本地文件系统(`STORAGE_BACKEND=fs`)双后端,内容寻址(CAS) |
+| 对象存储 | MinIO、RustFS、阿里云 OSS 和本地文件系统，共用内容寻址存储（CAS） |
 | 鉴权 | JWT;项目级 RBAC(角色 → 动作权限矩阵) |
 | 凭据安全 | 供应商密钥用 Fernet 加密入库 |
 | 模型 SDK | `litellm-core==1.106.12`，Python 进程内调用，无需 Node 或额外网关服务 |
@@ -142,7 +142,7 @@ cd ../deploy && docker compose up --build   # 自动迁移 + 种子;前端:5173 
 
 - `SECRET_KEY` JWT 签名密钥(生产务必改)
 - `DATABASE_URL` 本地 PostgreSQL(开发默认 `postgres / 123456`)
-- `STORAGE_BACKEND` `fs`(本地文件系统,无需 MinIO)/ `minio`
+- `STORAGE_BACKEND` 可选 `minio`（默认）、`fs`、`rustfs` 或 `oss`，见[存储配置和本地验证](STORAGE.md)
 - `CELERY_EAGER=true` 任务同步执行(本地免 worker)
 - `CREDENTIALS_FERNET_KEY` 供应商密钥加密钥(留空自动派生)
 - `ENABLE_PGVECTOR` 未装 vector 扩展时设 `false` 自动降级
@@ -171,4 +171,4 @@ alembic revision -m "xxx"     # 新建迁移(本项目迁移为手写,非 autoge
 | `jimeng` | 图/视频 | 即梦/火山引擎(请求体/签名按其 API 对接,部分为 TODO 桩) |
 | `gpt_image` | 仅图 | OpenAI 兼容 Images API,**流式生成**规避网关超时;`/images/edits` 走参考图;质量可配 |
 
-参考图统一由服务层 `_materialize_references` 物化为 base64 data URI(fs/MinIO 通用)后下发,契约层只传 `blob_hash`。
+参考图统一由服务层 `_materialize_references` 从 CAS 读取并转换为 base64 data URI 后下发，契约层只传 `blob_hash`。

@@ -51,8 +51,8 @@ class Settings(BaseSettings):
     celery_eager: bool = False  # true: 任务同步执行(无需 worker/broker,便于本地验收)
     generation_executor: str = "celery"  # local: 单进程后台队列；celery: 持久化分布式队列
 
-    # 对象存储:minio(生产)| fs(本地文件系统,轻量自托管/开发)
-    storage_backend: str = "minio"
+    # Only new writes use this selection. Historical objects retain their own backend.
+    storage_backend: Literal["minio", "rustfs", "oss", "fs"] = "minio"
     storage_gc_enabled: bool = False
     archive_staging_quota_bytes: int = Field(default=200 * 1024**3, ge=0)
     archive_project_quota_bytes: int = Field(default=50 * 1024**3, ge=0)
@@ -60,10 +60,21 @@ class Settings(BaseSettings):
     archive_retention_days: int = Field(default=7, ge=1)
     fs_storage_dir: str = "./_storage"
     minio_endpoint: str = "localhost:9000"
-    minio_access_key: str = "minioadmin"
-    minio_secret_key: str = "minioadmin"
+    minio_access_key: str = Field(default="minioadmin", repr=False)
+    minio_secret_key: str = Field(default="minioadmin", repr=False)
     minio_bucket: str = "inspiration"
     minio_secure: bool = False
+    rustfs_endpoint: str = "127.0.0.1:9100"
+    rustfs_access_key: str = Field(default="", repr=False)
+    rustfs_secret_key: str = Field(default="", repr=False)
+    rustfs_bucket: str = "inspiration"
+    rustfs_secure: bool = False
+    oss_region: str = ""
+    oss_endpoint: str = ""
+    oss_bucket: str = ""
+    oss_access_key_id: str = Field(default="", repr=False)
+    oss_access_key_secret: str = Field(default="", repr=False)
+    oss_security_token: str = Field(default="", repr=False)
     # Optional public HTTPS ingress to this API, independent of browser/worker origin.
     generation_reference_public_base_url: str = ""
     library_staging_dir: str = "./_library_staging"

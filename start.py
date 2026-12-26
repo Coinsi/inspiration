@@ -385,7 +385,7 @@ for raw in requirements:
     if not req.specifier.contains(installed, prereleases=True):
         sys.exit(1)
 import fastapi, uvicorn, sqlalchemy, alembic, psycopg, pydantic_settings
-import celery, redis, minio, PIL, yaml, imageio_ffmpeg, httpx, pgvector
+import celery, redis, minio, alibabacloud_oss_v2, PIL, yaml, imageio_ffmpeg, httpx, pgvector
 import jwt, bcrypt, multipart, email_validator, app
 """
         def valid():
@@ -547,17 +547,13 @@ import jwt, bcrypt, multipart, email_validator, app
         )
         if config["storage"] == "minio":
             self.ensure_service("minio", config["minio"], default_port=9000)
-            # 除了端口，还验证真实的存储凭据；不创建或清理 bucket。
+        if config["storage"] != "fs":
+            # Use only the selected provider. RustFS and OSS are supplied separately.
             self.command(
                 [
                     str(self.python),
                     "-c",
-                    (
-                        "from minio import Minio; from app.core.config import settings as s; "
-                        "m = Minio(s.minio_endpoint, access_key=s.minio_access_key, "
-                        "secret_key=s.minio_secret_key, secure=s.minio_secure); "
-                        "m.bucket_exists(s.minio_bucket)"
-                    ),
+                    "from app.storage.object_store import probe_storage; probe_storage()",
                 ],
                 timeout=30,
             )

@@ -7,14 +7,12 @@ Only server-pinned references are usable. An assistant's text cannot create one.
 import hashlib
 import json
 
-from minio.error import MinioException
-from urllib3.exceptions import HTTPError
-
 from app.core.errors import AppError
 from app.modules.harness import media_context
 from app.modules.harness.context import ContextReference
 from app.modules.harness.kernel_modalities import validate_media_parts
 from app.storage import cas
+from app.storage.object_store import READ_ERRORS
 
 INSTRUCTIONS = """
 chat_media 是本对话已核验的可复用素材，按消息顺序排列，index 从 1 开始，current 是本轮明确引用。
@@ -232,7 +230,7 @@ def preview_parts(db, ctx, references, contract):
             candidate = [*parts, {"type": "text", "text": json.dumps(note)}, image]
             validate_media_parts(contract, candidate)
             parts = candidate
-        except (AppError, OSError, MinioException, HTTPError):
+        except (AppError, *READ_ERRORS):
             # Optional previews must not block a legitimate text reply. The
             # normal inspection and generation paths still validate the original.
             continue
