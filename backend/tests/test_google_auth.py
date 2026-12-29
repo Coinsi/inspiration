@@ -346,9 +346,42 @@ def test_next_cannot_escape_authorized_application_pages(oauth, verified, next_p
     assert exchange.json()["next"] == "/projects"
 
 
-def test_first_login_creates_user_then_exchanges_once_without_url_tokens(oauth, verified):
+def test_admin_return_paths_preserve_filters_and_only_accept_registered_screens():
+    for path in (
+        "/admin",
+        "/admin/trends",
+        "/admin/users",
+        "/admin/projects",
+        "/admin/tasks",
+        "/admin/cases",
+        "/admin/channels",
+        "/admin/models",
+        "/admin/billing",
+        "/admin/quotas",
+        "/admin/website",
+        "/admin/announcements",
+        "/admin/creative",
+        "/admin/blog",
+        "/admin/system",
+        "/admin/connections",
+        "/admin/audit",
+        "/admin/blog/new",
+        "/admin/blog/123ed67-01",
+    ):
+        target = path + "?range=14&status=failed#detail"
+        assert google.safe_next(target) == target
+        assert google.safe_next(path + "/") == path
+    for path in (
+        "/admin/unknown", "/admin/users/extra", "/admin/blog/post/extra",
+        "/administer", "/admin/api", "/admin/tasks%2Fextra", "///admin",
+    ):
+        assert google.safe_next(path) == "/projects"
+
+
+@pytest.mark.parametrize("target", ["/projects?view=recent", "/admin/tasks?status=failed#detail"])
+def test_first_login_creates_user_then_exchanges_once_without_url_tokens(oauth, verified, target):
     client, sessions, _ = oauth
-    _, params = start(client, next_path="/projects?view=recent")
+    _, params = start(client, next_path=target)
     completed = callback(client, params["state"][0])
     assert completed.status_code in {302, 303}
     assert completed.headers["location"] == ORIGIN + "/auth/google/complete"
@@ -359,7 +392,7 @@ def test_first_login_creates_user_then_exchanges_once_without_url_tokens(oauth, 
     assert "no-store" in completed.headers.get("cache-control", "")
     result = client.post(AUTH + "/exchange")
     assert result.status_code == 200, result.text
-    assert result.json()["next"] == "/projects?view=recent"
+    assert result.json()["next"] == target
     assert result.json()["linked"] is False
     assert "no-store" in result.headers.get("cache-control", "")
     claims = decode_access_token(result.json()["access_token"])

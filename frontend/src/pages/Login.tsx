@@ -28,8 +28,8 @@ export default function Login() {
   const registering = location.pathname === "/register";
   const requestedPath = new URLSearchParams(location.search).get("next") || "";
   const returnPath = safeAuthNext(requestedPath);
-  const enteringAdmin = returnPath.startsWith("/admin/");
   const nextUrl = new URL(returnPath, "https://inspiration.invalid");
+  const enteringAdmin = nextUrl.pathname === "/admin" || nextUrl.pathname.startsWith("/admin/");
   const connectingCli = nextUrl.searchParams.get("client_id") === "inspiration-cli" && (
     nextUrl.pathname === "/oauth/consent" || nextUrl.pathname.endsWith("/agent-consent") ||
     (nextUrl.pathname === "/projects" && nextUrl.searchParams.get("launch") === "connections")

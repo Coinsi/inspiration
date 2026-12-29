@@ -136,8 +136,37 @@ def secure_cookie() -> bool:
     return urlsplit(settings.google_redirect_uri).scheme == "https"
 
 
+# These are frontend destinations, not API prefixes or permission grants.
+_ADMIN_DESTINATIONS = frozenset({
+    "/admin",
+    "/admin/trends",
+    "/admin/users",
+    "/admin/projects",
+    "/admin/tasks",
+    "/admin/cases",
+    "/admin/channels",
+    "/admin/models",
+    "/admin/billing",
+    "/admin/quotas",
+    "/admin/website",
+    "/admin/announcements",
+    "/admin/creative",
+    "/admin/blog",
+    "/admin/system",
+    "/admin/connections",
+    "/admin/audit",
+})
+
+
 def safe_next(raw: str) -> str:
-    if not raw or len(raw) > 2048 or "\\" in raw or any(ord(c) < 32 for c in raw):
+    if (
+        not raw
+        or not raw.startswith("/")
+        or raw.startswith("//")
+        or len(raw) > 2048
+        or "\\" in raw
+        or any(ord(c) < 32 for c in raw)
+    ):
         return "/projects"
     try:
         parsed = urlsplit(raw)
@@ -161,15 +190,14 @@ def safe_next(raw: str) -> str:
         or any(segment in {".", ".."} for segment in path.split("/"))
     ):
         return "/projects"
+    admin_path = parsed.path.removesuffix("/")
+    if admin_path in _ADMIN_DESTINATIONS or re.fullmatch(r"/admin/blog/[a-zA-Z0-9_-]+", admin_path):
+        return parsed._replace(path=admin_path).geturl()
     allowed = (
         parsed.path == "/projects"
         or parsed.path.startswith("/projects/")
         or parsed.path in {"/oauth/consent", "/account/connections"}
         or parsed.path == "/billing"
-        or parsed.path == "/admin/billing"
-        or parsed.path == "/admin/website"
-        or parsed.path == "/admin/blog"
-        or parsed.path.startswith("/admin/blog/")
     )
     return raw if allowed else "/projects"
 

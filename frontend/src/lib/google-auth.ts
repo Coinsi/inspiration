@@ -86,15 +86,39 @@ type GoogleAuthMode = "login" | "link";
 const ATTEMPT_KEY = "inspiration_google_attempt";
 let exchangePromise: Promise<GoogleAuthResult> | undefined;
 
+// Match the registered admin screens only. AdminShell checks access after login.
+const adminDestinations = new Set([
+  "/admin",
+  "/admin/trends",
+  "/admin/users",
+  "/admin/projects",
+  "/admin/tasks",
+  "/admin/cases",
+  "/admin/channels",
+  "/admin/models",
+  "/admin/billing",
+  "/admin/quotas",
+  "/admin/website",
+  "/admin/announcements",
+  "/admin/creative",
+  "/admin/blog",
+  "/admin/system",
+  "/admin/connections",
+  "/admin/audit",
+]);
+
 /** Keep login destinations on the existing protected routes, even after URL normalization. */
 export function safeAuthNext(requested: string | null | undefined): string {
-  if (!requested || !requested.startsWith("/") || /[\\\u0000-\u001f]/.test(requested))
+  if (!requested || !requested.startsWith("/") || requested.startsWith("//") || /[\\\u0000-\u001f]/.test(requested))
     return "/projects";
   try {
     const url = new URL(requested, "https://inspiration.invalid");
+    if (url.origin !== "https://inspiration.invalid") return "/projects";
+    if (url.pathname.startsWith("/admin/")) url.pathname = url.pathname.replace(/\/$/, "");
     if (
-      url.origin !== "https://inspiration.invalid" ||
-      !/^\/(?:projects(?:\/|$)|creative$|oauth\/consent$|account\/connections$|billing$|admin\/(?:billing$|creative$|website$|blog(?:\/|$)))/.test(url.pathname)
+      !/^\/(?:projects(?:\/|$)|creative$|oauth\/consent$|account\/connections$|billing$)/.test(url.pathname) &&
+      !adminDestinations.has(url.pathname) &&
+      !/^\/admin\/blog\/[\w-]+$/.test(url.pathname)
     )
       return "/projects";
     return url.pathname + url.search + url.hash;

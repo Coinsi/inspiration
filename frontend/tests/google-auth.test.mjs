@@ -40,6 +40,24 @@ function browser() {
 
 const response = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json' } });
 
+test('admin bookmarks return to the same screen with their filters after sign-in', () => {
+  const paths = [
+    '/admin', '/admin/trends', '/admin/users', '/admin/projects', '/admin/tasks', '/admin/cases',
+    '/admin/channels', '/admin/models', '/admin/billing', '/admin/quotas', '/admin/website',
+    '/admin/announcements', '/admin/creative', '/admin/blog', '/admin/blog/new', '/admin/blog/123ed67-01',
+    '/admin/system', '/admin/connections', '/admin/audit',
+  ];
+  for (const path of paths) {
+    const target = path + '?range=14&status=failed#detail';
+    assert.equal(safeAuthNext(target), target);
+    assert.equal(safeAuthNext(path + '/'), path);
+  }
+  for (const value of ['/admin/unknown', '/admin/users/extra', '/admin/blog/post/extra', '/administer',
+    '/admin/api', '/admin/tasks%2Fextra', '//inspiration.invalid/admin', '///admin']) {
+    assert.equal(safeAuthNext(value), '/projects', value);
+  }
+});
+
 test('return targets reject external and normalized off-route URLs while preserving account settings', () => {
   for (const value of ['https://evil.test', '//evil.test/projects', '/projects/../../login', '/projects/%2e%2e/login', '/projects\\evil', '/projects\n', '/projectsevil', '/admin/website/extra']) {
     assert.equal(safeAuthNext(value), '/projects', value);

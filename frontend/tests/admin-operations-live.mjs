@@ -14,17 +14,19 @@ const browser = await chromium.launch({ headless: true, channel: "chrome" });
 const errors = [];
 const screenshots = [];
 let page;
-async function login(name, lang = "zh", theme = "light", width = 1440) {
+async function login(name, lang = "zh", theme = "light", width = 1440, entry = null) {
   if (page) await page.context().close();
   const context = await browser.newContext({ viewport: { width, height: width < 450 ? 844 : 985 } });
-  const response = await context.request.post(base + "/api/v1/auth/login", {
-    data: { email: name + "-review@example.com", password },
-  });
-  assert.equal(response.status(), 200, "Fixture login failed");
-  const token = (await response.json()).access_token;
+  const email = name + "-review@example.com";
+  let token;
+  if (!entry) {
+    const response = await context.request.post(base + "/api/v1/auth/login", { data: { email, password } });
+    assert.equal(response.status(), 200, "Fixture login failed");
+    token = (await response.json()).access_token;
+  }
   await context.addInitScript(
     ({ token, lang, theme }) => {
-      localStorage.setItem("inspiration_token", token);
+      if (token) localStorage.setItem("inspiration_token", token);
       localStorage.setItem("inspiration_lang", lang);
       localStorage.setItem("inspiration_theme", theme);
     },
@@ -43,6 +45,17 @@ async function login(name, lang = "zh", theme = "light", width = 1440) {
     const path = new URL(r.url()).pathname;
     if (path.startsWith("/api/") && r.status() >= 400) errors.push(path + " " + r.status());
   });
+  if (entry) {
+    await page.goto(base + entry);
+    await page.getByRole("heading", { name: "登录平台管理", exact: true }).waitFor();
+    assert.equal(new URL(page.url()).searchParams.get("next"), entry);
+    await page.locator("input[type=email]").fill(email);
+    await page.locator("input[type=password]").fill(password);
+    await page.locator("form button[type=submit]").click();
+    await page.waitForURL(base + entry);
+    token = await page.evaluate(() => localStorage.getItem("inspiration_token"));
+    assert(token);
+  }
   return token;
 }
 const go = async (path) => page.goto(base + "/admin" + path);
@@ -136,8 +149,12 @@ async function testCaseEditing(id, staffToken, superToken) {
   await write(superToken, path, { revision: owner.revision, action: "resolve", note: "测试工单结案" });
 }
 try {
-  const superToken = await login("admin");
-  await go("");
+  await login("creator", "zh", "light", 390, "/admin/tasks");
+  await page.locator(".admin-denied a[href='/projects']").waitFor();
+  assert.equal(await page.locator(".admin-sidebar").count(), 0);
+  await login("admin", "zh", "dark", 390, "/admin/tasks?kind=generation&state=uncertain#detail");
+  await assertCount(button("查看详情"), 1);
+  const superToken = await login("admin", "zh", "light", 1440, "/admin");
   await assertCount(page.locator(".desk-day"), 7);
   await button("14 天").click();
   await assertCount(page.locator(".desk-day"), 14);
