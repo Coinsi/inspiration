@@ -1,3 +1,4 @@
+import { Person } from "./DeskUI";
 import { useI18n } from "@/lib/i18n";
 import { message as uiText } from "@/lib/localization";
 import { useState } from "react";
@@ -49,7 +50,7 @@ export function AdminCredits() {
     queryFn: ({ signal }) => api.get<CreditSettings>("/admin/billing/credit-settings", { signal }),
   });
   return (
-    <div className="grid gap-4">
+    <div className="ops-credits">
       {settings.isPending && <Loading />}
       {settings.error && <ErrorNotice error={settings.error} retry={() => void settings.refetch()} />}
       {settings.data && <WelcomeCredits initial={settings.data.welcome_points} />}
@@ -68,8 +69,8 @@ export function AdminCredits() {
               <thead><tr><th>{uiText("administration:userCreditbalances")}</th><th>{uiText("administration:availablePoints")}</th><th>{uiText("administration:reserved")}</th><th>{uiText("administration:returnableGiftPoints")}</th><th><span className="sr-only">{uiText("common:actions")}</span></th></tr></thead>
               <tbody>{users.data.map((user) => (
                 <tr key={user.user_id}>
-                  <td><div>{user.display_name || user.username}</div><small>{user.email || user.username}</small></td>
-                  <td><span className="admin-resource-label">{uiText("administration:availablePoints")}</span>{points(user.available)}</td>
+                  <td><Person name={user.display_name || user.username}><strong>{user.display_name || user.username}</strong><small>{user.email || user.username}</small></Person></td>
+                  <td><span className="admin-resource-label">{uiText("administration:availablePoints")}</span><strong className="ops-price">{points(user.available)}</strong></td>
                   <td><span className="admin-resource-label">{uiText("administration:reserved")}</span>{points(user.reserved)}</td>
                   <td><span className="admin-resource-label">{uiText("administration:returnableGiftPoints")}</span>{points(user.grant_available)}</td>
                   <td className="admin-resource-actions"><Button variant="outline" onClick={() => setSelected(user)}>{uiText("administration:manageCredits")}</Button></td>
@@ -110,7 +111,7 @@ function WelcomeCredits({ initial }: { initial: string }) {
   const units = parseMinor(value);
   const canSave = units != null && units >= 0 && value !== baseline && !save.isPending;
   return (
-    <section className="admin-panel p-5">
+    <section className="admin-panel ops-allowance">
       <form className="admin-detail" onSubmit={(e) => { e.preventDefault(); if (canSave) save.mutate(value); }}>
         <h2 className="font-medium">{uiText("administration:welcomePoints")}</h2>
         <Notice>{uiText("administration:newAccountRegistrationWillAutomaticallyReceiveOneCopyFill")}</Notice>

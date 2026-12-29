@@ -33,7 +33,7 @@ type Gesture = {
   moved: boolean;
 };
 export function TimelineOverview({
-  content,
+  tools,content,
   projectId, trimMode, focusKind, focusId, range, onRange, onTrimPreview,
   bounds,
   shots,
@@ -47,6 +47,7 @@ export function TimelineOverview({
   onTime,
   onInspect,
 }: {
+  tools?:import("react").ReactNode;
   projectId: string;
   trimMode: TrimMode;
   focusKind: TrackKind;
@@ -331,6 +332,7 @@ export function TimelineOverview({
           <span>{uiText("editing:lengthSegments", { length: content.items.length })}{(timelineDuration(displayed.items) / 1000).toFixed(1)}s
           </span>
         </div>
+        {tools}
         <div>
           <button aria-label={uiText("editing:snapToEditPoints")} title={uiText("editing:snapToCutPointsAndSoundEdgesTemporaryClose")} aria-pressed={magnet} onClick={() => setMagnet(!magnet)}><Magnet/></button>
           <button aria-label={uiText("editing:selectATimeRange")} title={uiText("editing:dragTheTimeScaleSelectionOrHoldShiftAnd")} aria-pressed={rangeTool} onClick={() => setRangeTool(!rangeTool)}><ScanLine/></button>
@@ -467,6 +469,35 @@ export function TimelineOverview({
           <div className="timeline-overview-row">
             <button
               className="timeline-track-label"
+              onClick={() => onTracks("subtitles")}
+            >
+              <Captions />{uiText("editing:captions")}</button>
+            <div className="timeline-overview-lane timeline-caption-lane">
+              {displayed.subtitles
+                .slice(0, 500)
+                .map((c, i) =>
+                  block(
+                    "subtitles",
+                    i,
+                    uiText("editing:subtitleSegmentValue", { value: i + 1 }),
+                    c.start_ms,
+                    c.end_ms - c.start_ms,
+                    "timeline-caption-block",
+                    () => onTracks("subtitles", c.id),
+                    c.text,
+                  ),
+                )}
+              {!displayed.subtitles.length && (
+                <button
+                  className="timeline-lane-empty"
+                  onClick={() => onTracks("subtitles")}
+                >{uiText("editing:addOrImportSubtitles")}</button>
+              )}
+            </div>
+          </div>
+          <div className="timeline-overview-row">
+            <button
+              className="timeline-track-label"
               onClick={() => onTracks("audio")}
             >
               <Music2 />{uiText("editing:sound")}</button>
@@ -492,35 +523,6 @@ export function TimelineOverview({
                   className="timeline-lane-empty"
                   onClick={() => onTracks("audio")}
                 >{uiText("editing:addMusicDialogueOrSoundEffects")}</button>
-              )}
-            </div>
-          </div>
-          <div className="timeline-overview-row">
-            <button
-              className="timeline-track-label"
-              onClick={() => onTracks("subtitles")}
-            >
-              <Captions />{uiText("editing:captions")}</button>
-            <div className="timeline-overview-lane timeline-caption-lane">
-              {displayed.subtitles
-                .slice(0, 500)
-                .map((c, i) =>
-                  block(
-                    "subtitles",
-                    i,
-                    uiText("editing:subtitleSegmentValue", { value: i + 1 }),
-                    c.start_ms,
-                    c.end_ms - c.start_ms,
-                    "timeline-caption-block",
-                    () => onTracks("subtitles", c.id),
-                    c.text,
-                  ),
-                )}
-              {!displayed.subtitles.length && (
-                <button
-                  className="timeline-lane-empty"
-                  onClick={() => onTracks("subtitles")}
-                >{uiText("editing:addOrImportSubtitles")}</button>
               )}
             </div>
           </div>

@@ -167,23 +167,7 @@
 .integrated-history.is-empty .conversation-messages { scrollbar-gutter: auto; }
 .integrated-history .conversation-heading { padding: 10px 22px; }
 @media (max-width: 767px) {
-  .workbench-page { container: chat-page / size; padding: 0 4px 8px; row-gap: 2px; }
-  .workbench-creation-tabs {
-    gap: 16px;
-    padding-inline: 12px;
-    border-bottom: 1px solid hsl(var(--border) / .65);
-  }
-  .workbench-creation-tabs button {
-    min-height: 44px;
-    padding-inline: 1px;
-    border-radius: 0;
-    border-bottom: 2px solid transparent;
-    font-weight: 500;
-  }
-  .workbench-creation-tabs button[aria-selected="true"] {
-    background: transparent;
-    border-bottom-color: hsl(var(--primary));
-  }
+  .workbench-page { container: chat-page / size; padding: 0 4px 8px; }
   .conversation-workspace.integrated-history { flex: 1; min-height: 0; height: auto; }
   .integrated-history .conversation-main { min-width: 0; }
   .integrated-history .conversation-messages { padding-inline: 12px; }

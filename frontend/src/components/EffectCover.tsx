@@ -95,7 +95,7 @@ export function EffectCoverEditor({ value, onChange, onBusyChange, previewLayout
     <p className="text-xs text-muted-foreground">
       {previewLayout === "original" ? uiText("interface:uploadARenderImageOrSampleScreenshotThePreviewWill") : uiText("interface:uploadActualOutputOrSampleScreenshotsToAllowViewers")}
     </p>
-    {value && <EffectCover src={value} name={uiText("core:coverPreview")} layout={previewLayout} />}
+    {value && <EffectCover src={value} name={uiText("core:coverPreview")} layout={previewLayout} zoomable={previewLayout === "original"} />}
     <div className="flex flex-wrap gap-2">
       <Button type="button" variant="outline" size="sm" disabled={processing} onClick={() => input.current?.click()}><Upload size={14} />{processing ? uiText("interface:processingTheImage") : value ? uiText("interface:replaceTheImage") : uiText("interface:uploadTheRenderings")}</Button>
       {value && <Button type="button" variant="ghost" size="sm" disabled={processing} onClick={() => onChange("")}><X size={14} />{uiText("interface:removeCover")}</Button>}

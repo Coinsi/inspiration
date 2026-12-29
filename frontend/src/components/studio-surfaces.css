@@ -1,0 +1,134 @@
+/* Palette local to the production tools. Other project pages keep their own surface. */
+:where(
+    .frame-room,
+    .is-cuts-workspace,
+    .cut-library,
+    .ops-shell,
+    .studio-modal-panel:has(.admin-detail, .billing-order-user, .ops-case-form),
+    .job-surface,
+    .pr-page,
+    .editor-space
+  ) {
+  --accent: 165 62% 26%;
+  --primary: 165 57% 27%;
+  --primary-strong: 165 60% 22%;
+  --primary-fg: 157 26% 99%;
+  --fg: 189 15% 15%;
+  --muted: 188 8% 37%;
+  --faint: 184 7% 43%;
+  --bg: 150 10% 98%;
+  --surface: 156 12% 96%;
+  --card: 0 0% 100%;
+  --elevated: 164 11% 92%;
+  --border: 167 9% 87%;
+  --border-strong: 168 10% 73%;
+  --ink: hsl(var(--fg));
+  --page-inset: 32px;
+  --rule: 1px solid var(--stroke);
+  --stroke: hsl(var(--fg) / 0.105);
+  --tint: hsl(var(--accent) / 0.085);
+  --raised: hsl(var(--card));
+  --frost: #f5f7f7;
+  --ok: #176b54;
+  --studio-warning: #975619;
+  --failed: #b63938;
+  --running: #3062a9;
+  --pop: 0 2px 6px #0b30200a, 0 8px 28px #0b302012;
+  --ease-out: cubic-bezier(0.22, 0.68, 0.26, 1);
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--fg));
+  background-color: hsl(var(--bg));
+}
+.dark
+  :where(
+    .frame-room,
+    .is-cuts-workspace,
+    .cut-library,
+    .ops-shell,
+    .studio-modal-panel:has(.admin-detail, .billing-order-user, .ops-case-form),
+    .job-surface,
+    .pr-page,
+    .editor-space
+  ) {
+  --primary: 161 47% 77%;
+  --primary-strong: 161 50% 84%;
+  --primary-fg: 165 50% 10%;
+  --accent: 161 45% 73%;
+  --ring: 160 47% 67%;
+  --bg: 220 10% 8%;
+  --surface: 218 10% 11%;
+  --card: 218 9% 13%;
+  --elevated: 216 8% 17%;
+  --border: 215 7% 20%;
+  --border-strong: 214 7% 31%;
+  --fg: 170 8% 94%;
+  --muted: 200 6% 70%;
+  --faint: 198 5% 58%;
+  --stroke: hsl(var(--fg) / 0.115);
+  --frost: #17191b;
+  --ok: #83d5b6;
+  --studio-warning: #f6ba70;
+  --failed: #ff9994;
+  --running: #94bdff;
+  --pop: 0 4px 20px #0003, 0 10px 32px #0002;
+}
+@media (max-width: 1200px) {
+  :where(.frame-room, .is-cuts-workspace, .cut-library, .ops-shell, .job-surface, .pr-page, .editor-space) {
+    --page-inset: 24px;
+  }
+}
+@media (max-width: 800px) {
+  :where(.frame-room, .is-cuts-workspace, .cut-library, .ops-shell, .job-surface, .pr-page, .editor-space) {
+    --page-inset: 16px;
+  }
+}
+:where(.ops-shell, .job-surface, .frame-room, .editor-space, .pr-page) svg.lucide {
+  stroke-width: 1.75;
+  flex-shrink: 0;
+}
+:where(.ops-shell, .job-surface, .frame-room, .editor-space, .pr-page)
+  :where(button, a, input, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid hsl(var(--accent));
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes studio-reveal {
+    from {
+      opacity: 0.52;
+      translate: 0 4px;
+    }
+  }
+  :where(
+      .editor-space,
+      .task-detail-body,
+      .pr-page .knowledge-catalog,
+      .pr-page .prompt-detail-content,
+      .admin-content,
+      .cut-library
+    ) {
+    animation: studio-reveal 0.18s ease-out;
+  }
+  :where(.ops-shell, .job-surface, .frame-room, .editor-space, .pr-page) :where(button, a):not(:disabled) {
+    transition:
+      background-color 0.16s,
+      color 0.16s,
+      border-color 0.16s,
+      box-shadow 0.16s;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes reveal-media {
+    from {
+      opacity: 0.55;
+    }
+  }
+  .frame-room .frame-reel section > :is(video, span, div, img),
+  .cut-proof .cut-window > img,
+  .job-surface .task-output > :first-child {
+    animation: reveal-media 0.18s ease-out;
+  }
+  .editor-space .desk-stage-copy > p {
+    animation: studio-reveal 0.16s ease-out;
+  }
+}

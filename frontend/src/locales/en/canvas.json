@@ -379,5 +379,22 @@
   "youCanImportAMaximumOf20FilesAt": "You can import a maximum of 20 files at a time. The number of nodes on the canvas should not exceed 500.",
   "zoomInOnLabel": "Zoom in on {{label}}",
   "managedInChat": "This batch is managed in chat.",
-  "openChat": "Open original chat"
+  "openChat": "Open original chat",
+  "boardReel": "Screening",
+  "locateFrame": "Locate node",
+  "previousFrame": "Previous frame",
+  "nextBoardFrame": "Next frame",
+  "frameStrip": "Canvas frames",
+  "renameBoard": "Rename canvas",
+  "clearFrame": "Clear selection",
+  "versionsShort": "Versions",
+  "splitShort": "Split",
+  "animateFrame": "To video",
+  "motionSuffix": " · Motion",
+  "composeNext": "Describe the next shot",
+  "pickTarget": "Choose a shot or asset",
+  "shotDetails": "View shot",
+  "assetDetails": "View asset",
+  "startNext": "Compose next shot",
+  "boardStatus": "Canvas status"
 }

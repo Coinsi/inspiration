@@ -1,3 +1,4 @@
+import { Stamp } from "./DeskUI";
 import { useEffect, useState } from "react";
 import { useAdminUnsaved } from "./navigation";
 import { Link } from "react-router-dom";
@@ -226,7 +227,7 @@ export default function Cases() {
                       <td>
                         <Status value={item.status} disposition={item.disposition} />
                       </td>
-                      <td>{date(item.updated_at)}</td>
+                      <td><Stamp value={item.updated_at} /></td>
                       <td className="admin-resource-actions">
                         <Button variant="ghost" onClick={() => set("detail", item.id)}>
                           {t("administration:ops.caseOpen")}

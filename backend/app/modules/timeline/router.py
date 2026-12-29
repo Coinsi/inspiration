@@ -89,12 +89,15 @@ def assemble_storyboard(
     return storyboard.assemble(db, ctx, data)
 
 
-@router.get("/timelines", response_model=list[schemas.TimelineOut])
+@router.get(
+    "/timelines", response_model=list[schemas.TimelineCard], response_model_exclude_unset=True
+)
 def list_timelines(
+    frames: bool = False,
     ctx: ProjectContext = Depends(get_project_context),
     db: Session = Depends(get_db, scope="function"),
 ):
-    return service.list_timelines(db, ctx.project.id)
+    return service.list_timelines(db, ctx.project.id, frames=frames)
 
 
 @router.put("/timelines/{timeline_id}/items", response_model=list[schemas.TimelineItemOut])

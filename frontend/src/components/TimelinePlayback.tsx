@@ -1,3 +1,4 @@
+import {LiveCaptions} from "./CaptionProof";
 import { useI18n } from "@/lib/i18n";
 import { Viewfinder } from "./film/Viewfinder";
 import type { StillMotion } from "./film/camera";
@@ -191,6 +192,7 @@ export interface PlaybackControls {
   toggle(): void;
   pause(): void;
   audition(at: number): void;
+  auditionLine(start:number,end:number):void;
   seek(at: number): void;
 }
 type PlaybackProps = {
@@ -274,7 +276,7 @@ export const TimelinePlayback = forwardRef<PlaybackControls, PlaybackProps>(func
   }, []);
   useEffect(() => {
     const observer = new ResizeObserver(([e]) =>
-      setSize({ width: e.contentRect.width, height: e.contentRect.height }),
+      e.contentRect.width>0 && e.contentRect.height>0 && setSize({ width: e.contentRect.width, height: e.contentRect.height }),
     );
     if (root.current) observer.observe(root.current);
     return () => observer.disconnect();
@@ -353,6 +355,12 @@ export const TimelinePlayback = forwardRef<PlaybackControls, PlaybackProps>(func
     toggle: () => { void play(); },
     pause: () => { audition.current = null; setPlaying(false); },
     seek,
+    auditionLine: (start,end) => {
+      if(!total||disabled||error||start<0||end<=start||end>total)return;
+      seek(start);
+      audition.current={center:start,end};
+      void play(true);
+    },
     audition: (at) => {
       if (!total || disabled || error) return;
       seek(Math.max(0, at - 1500));
@@ -365,7 +373,7 @@ export const TimelinePlayback = forwardRef<PlaybackControls, PlaybackProps>(func
       <div ref={root} className="timeline-composition-stage">
         <div
           className="timeline-composition-frame"
-          style={{ width, height: width / ratio }}
+          style={{ width: "var(--monitor-fit, " + width + "px)", aspectRatio: ratio, "--frame-ratio": ratio } as React.CSSProperties}
         >
           {transition.active.map((s, i) => {
             const incoming = i === 1 && transition.active.length === 2,
@@ -436,13 +444,7 @@ export const TimelinePlayback = forwardRef<PlaybackControls, PlaybackProps>(func
             </div>
           ))}
           {subtitleMode !== "none" && (
-            <div className="timeline-live-captions">
-              {content.subtitles
-                .filter((c) => now >= c.start_ms && now < c.end_ms)
-                .map((c, i) => (
-                  <div key={i}>{c.text}</div>
-                ))}
-            </div>
+            <LiveCaptions cues={content.subtitles} now={now} width={width}/>
           )}
         </div>
       </div>

@@ -154,7 +154,7 @@ export function Badge({ value }: { value: string }) {
         ? "good"
         : "neutral";
   return (
-    <span className={`admin-badge ${tone}`}>{labels[value] || value}</span>
+    <span data-status={value} className={`admin-badge ${tone}`}>{labels[value] || value}</span>
   );
 }
 export function SearchBox({

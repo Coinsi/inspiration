@@ -14,7 +14,7 @@ const browser = process.env.MOBILE_WEBKIT === "1"
   ? await webkit.launch({ headless: true })
   : await chromium.launch({ headless: true, channel: "chrome", args: ["--enable-unsafe-swiftshader"] });
 const routes = [
-  ["projects", "/projects"], ["chat", "/workbench"], ["overview", "/workbench?view=overview"],
+  ["projects", "/projects"], ["chat", "/workbench"],
   ["chat-history", "/workbench?conversation=chat-fixture"], ["video-toolbar", "/workbench?conversation=chat-fixture"],
   ["assets", "/assets"], ["materials", "/materials"], ["library", "/library"], ["tasks", "/tasks"],
   ["canvas", "/canvas?canvas=canvas-1"], ["director", "/director"], ["cuts", "/cuts?timeline=timeline-1"],
@@ -316,10 +316,19 @@ async function phoneInteractions(context, variant, repeat) {
     await page.getByRole("button", { name: "关闭画布面板", exact: true }).click();
     await canvasPanel.waitFor({ state: "hidden" });
     const canvasName = `手机画布草稿 ${repeat}`;
-    await page.getByLabel("画布名称", { exact: true }).fill(canvasName);
+    const rename = page.getByRole("button", { name: "重命名画布", exact: true });
+    await rename.tap();
+    const nameField = page.getByLabel("画布名称", { exact: true });
+    await nameField.fill(canvasName);
+    await page.locator(".board-rename button").tap();
+    await page.locator(".canvas-switcher").getByText(canvasName, { exact: true }).waitFor();
     await page.getByRole("button", { name: "保存", exact: true }).click();
     await page.getByText("Browser fixture blocks server mutations", { exact: false }).first().waitFor();
-    assert.equal(await page.getByLabel("画布名称", { exact: true }).inputValue(), canvasName);
+    await rename.tap();
+    assert.equal(await nameField.inputValue(), canvasName);
+    await nameField.fill("撤销这次改名");
+    await nameField.press("Escape");
+    await page.locator(".canvas-switcher").getByText(canvasName, { exact: true }).waitFor();
     result.checks.push("canvas add menu and inspector open/close; failed save preserves name draft");
     await visit("/director");
     await page.getByRole("button", { name: /^预演场景(?: · |$)/ }).click();
@@ -430,11 +439,22 @@ try {
           await page.setViewportSize({ width: 320, height: 700 });
           await page.getByRole("button", { name: /^语言(?: ·|$)/ }).click();
           await page.getByRole("option", { name: "English", exact: true }).click();
-          const nav = page.locator(name === "skills" ? ".knowledge-tabs" : ".model-settings-nav");
-          await nav.getByText(name === "skills" ? "Templates" : "Routing", { exact: true }).waitFor();
-          assert.equal(await nav.getByRole(name === "skills" ? "tab" : "button").count(), 4);
-          assert.ok(await nav.evaluate(el => el.scrollWidth <= el.clientWidth + 1),
-            "All four English navigation labels fit at 320px");
+          if (name === "skills") {
+            const nav = page.locator(".knowledge-tabs");
+            await nav.getByText("Templates", { exact: true }).waitFor();
+            assert.equal(await nav.getByRole("tab").count(), 4);
+            assert.ok(await nav.evaluate(el => el.scrollWidth <= el.clientWidth + 1),
+              "All four English navigation labels fit at 320px");
+          } else {
+            const picker = page.locator(".settings-section-picker button");
+            await picker.getByText("Project details", { exact: true }).waitFor();
+            await picker.click();
+            await page.getByRole("option", {name: "Model services", exact: true}).waitFor();
+            assert.equal(await page.getByRole("option").count(), 4);
+            assert.ok(await page.getByRole("listbox").evaluate(el => el.scrollWidth <= el.clientWidth + 1 &&
+              el.getBoundingClientRect().left >= 0 && el.getBoundingClientRect().right <= innerWidth),
+              "All four English settings categories fit at 320px");
+          }
           await page.screenshot({ path: resolve(out, `phone-320-en-${name}.png`) });
         }
         item.passed = !errors.length && item.metrics.document <= variant.viewport.width + 1 && item.metrics.body <= variant.viewport.width + 1 && item.metrics.textLength > 0;

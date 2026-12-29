@@ -364,7 +364,7 @@
   "searchForSkillNamesOrCreativeMethods": "搜索技能名称或创作方法",
   "searchForSkillsRelatedToThisProject": "搜索本项目技能",
   "searchSkills": "搜索技能",
-  "searchSourceNamesOrTaskIds": "搜索创作、素材或任务编号",
+  "searchSourceNamesOrTaskIds": "搜名称或任务编号",
   "searchTasks": "搜索任务",
   "selectAMarkdownOrTxtFile": "请选择 Markdown 或 TXT 文件",
   "selectSkillInstallationFile": "选择技能安装文件",
@@ -515,5 +515,12 @@
   "yourContentRemainsInTheProjectPleaseTryAgainLater": "你的内容仍保留在项目中，请稍后重试。",
   "zipSkillPack": "ZIP 技能包",
   "skillFileCount_other": "{{count}} 个文件",
-  "conversationsAndReviews": "对话与助理任务"
+  "conversationsAndReviews": "对话与助理任务",
+  "listView": "只看任务列表",
+  "splitView": "同时查看列表和详情",
+  "allJobs": "全部任务",
+  "assistantJobs": "助理记录",
+  "refineJobs": "筛选",
+  "noJobResult": "这次生成未完成",
+  "jobInProgress": "制作中"
 }

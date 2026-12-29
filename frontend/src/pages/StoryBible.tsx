@@ -34,7 +34,7 @@ import { Link, useParams } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Modal } from "@/components/ui/modal";
+import { EditorSpace, OriginalCopy } from "@/components/EditorSpace";
 import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
 import { useI18n } from "@/lib/i18n";
@@ -610,7 +610,7 @@ function StoryBibleWorkspace() {
           onClose={() => setEditor(null)}
           onSaved={() => {
             invalidate();
-            clearFilters();
+            if (editor === "new") clearFilters();
             toast.push(uiText("writing:settingsSaved"), "success");
           }}
         />
@@ -657,16 +657,6 @@ function SettingEditor({
     name !== (setting?.name ?? "") ||
     content !== (setting?.content ?? "") ||
     category !== (setting?.category ?? "world");
-  useEffect(() => {
-    const guard = (e: BeforeUnloadEvent) => {
-      if (dirty || pending.current) {
-        e.preventDefault();
-        e.returnValue = "";
-      }
-    };
-    window.addEventListener("beforeunload", guard);
-    return () => window.removeEventListener("beforeunload", guard);
-  }, [dirty]);
   async function close() {
     if (pending.current) return;
     if (
@@ -687,11 +677,7 @@ function SettingEditor({
     setError("");
     try {
       const payload = { name: name.trim(), content, category };
-      if (setting)
-        await api.patch(
-          `/projects/${projectId}/settings/${setting.id}`,
-          payload,
-        );
+      if (setting) await api.patch(`/projects/${projectId}/settings/${setting.id}`, payload);
       else
         await api.post(`/projects/${projectId}/settings`, {
           ...payload,
@@ -707,27 +693,39 @@ function SettingEditor({
     }
   }
   return (
-    <Modal
+    <EditorSpace
       open
+      className="story-writing"
+      dirty={dirty}
+      busy={busy}
       title={setting ? uiText("writing:editingSettings") : uiText("writing:newConstructionAndStabilization")}
       onClose={() => void close()}
-      width={800}
     >
       <form
-        className="story-setting-form"
+        className="story-setting-form story-page-edit"
         onSubmit={(e) => {
           e.preventDefault();
           void save();
         }}
       >
-        <p className="text-xs text-muted-foreground">
-          {setting
-            ? uiText("writing:organizingDetailsToProvideABasisForSubsequentScriptwriting")
-            : novelId
-              ? uiText("writing:saveTheCurrentlySelectedNovel")
-              : uiText("writing:savedAsProjectSettingsNotLinkedToAnySpecific")}
-        </p>
-        <label>{uiText("writing:settingName")}<Input
+        <aside className="setting-context">
+          <p className="text-xs text-muted-foreground">
+            {setting
+              ? uiText("writing:organizingDetailsToProvideABasisForSubsequentScriptwriting")
+              : novelId
+                ? uiText("writing:saveTheCurrentlySelectedNovel")
+                : uiText("writing:savedAsProjectSettingsNotLinkedToAnySpecific")}
+          </p>
+          {setting && (
+            <OriginalCopy
+              original={{ title: setting.name, body: setting.content }}
+              current={{ title: name, body: content }}
+            />
+          )}
+        </aside>
+        <label className="setting-name">
+          {uiText("writing:settingName")}
+          <Input
             autoFocus
             required
             maxLength={255}
@@ -736,7 +734,9 @@ function SettingEditor({
             onChange={(e) => setName(e.target.value)}
           />
         </label>
-        <label>{uiText("writing:category")}<StudioSelect
+        <label>
+          {uiText("writing:category")}
+          <StudioSelect
             aria-label={uiText("writing:category")}
             value={category}
             disabled={busy}
@@ -749,7 +749,9 @@ function SettingEditor({
             ))}
           </StudioSelect>
         </label>
-        <label>{uiText("writing:setMainText")}<textarea
+        <label className="setting-prose">
+          {uiText("writing:setMainText")}
+          <textarea
             aria-label={uiText("writing:setMainText")}
             rows={12}
             value={content}
@@ -759,25 +761,27 @@ function SettingEditor({
           />
         </label>
         <div className="story-form-status">
-          <span>{content.replace(/\s/g, "").length.toLocaleString(formatLocale())}{uiText("writing:characters2")}</span>
+          <span>
+            {content.replace(/\s/g, "").length.toLocaleString(formatLocale())}
+            {uiText("writing:characters2")}
+          </span>
           <span>{dirty ? uiText("writing:noChangesSaved") : ""}</span>
         </div>
         {error && (
-          <p role="alert" className="story-validation">{uiText("writing:errorYourInputHasBeenKeptTryAgain", { error })}</p>
+          <p role="alert" className="story-validation">
+            {uiText("writing:errorYourInputHasBeenKeptTryAgain", { error })}
+          </p>
         )}
-        <div className="flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={busy}
-            onClick={() => void close()}
-          >{uiText("common.cancel")}</Button>
+        <div className="resource-save flex justify-end gap-2">
+          <Button type="button" variant="ghost" disabled={busy} onClick={() => void close()}>
+            {uiText("common.cancel")}
+          </Button>
           <Button type="submit" disabled={busy || !name.trim()}>
             {busy ? uiText("common:saving") : uiText("writing:saveSettings")}
           </Button>
         </div>
       </form>
-    </Modal>
+    </EditorSpace>
   );
 }
 

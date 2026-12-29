@@ -10,7 +10,7 @@ import { usePersistentState } from "@/lib/usePersistentState";
 import { WorkPicker } from "./WorkPicker";
 import { MediaVideo } from "./MediaVideo";
 import { Button } from "./ui/button";
-import { Modal } from "./ui/modal";
+import { CutPage } from "./CutRoom";
 import { useConfirm } from "./ui/confirm";
 import { DocumentChangeReview } from "./WorkPackage";
 
@@ -217,9 +217,9 @@ export function EngineeringReview({
   const queryError =
     current.error || changes.error || detail.error || history.error;
   return (
-      <Modal
+      <CutPage
         open
-        onClose={() => { if (!busy) onClose(); }}
+        closeDisabled={busy} onClose={() => { if (!busy) onClose(); }}
         title={uiText("editing:workVersionAndReview")}
         width={1020}
       >
@@ -451,6 +451,6 @@ export function EngineeringReview({
             </>
           )}
         </div>
-      </Modal>
+      </CutPage>
   );
 }

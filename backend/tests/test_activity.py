@@ -9,7 +9,7 @@ from sqlalchemy import select
 from app.models.agent import AgentRun
 from app.models.canvas import Canvas, CanvasRun
 from app.models.conversation import Conversation, ConversationMessage
-from app.models.generation import GenerationJob
+from app.models.generation import Generation, GenerationJob
 from app.models.identity import AuditLog, Membership, User
 from app.models.library import LibraryMedia, MediaVersion
 from app.models.media_index import MediaIndex
@@ -123,6 +123,47 @@ def test_all_task_types_paginated_counts_and_attention(studio):
     assert client.get(base + "?status=unknown").status_code == 422
     assert client.get(base + "?limit=101").status_code == 422
     assert client.get(f"/api/v1/projects/{ids['other']}/activity").status_code == 403
+
+
+def test_activity_preview_matches_job_output_not_adoption(studio):
+    client, sessions, ids = studio
+    seeded = seed(sessions, ids)
+    base = f"/api/v1/projects/{ids['project']}/activity"
+    with sessions() as db:
+        job = db.get(GenerationJob, uuid.UUID(seeded["generation"]))
+        job.status = "succeeded"
+        job.provider = "local"
+        for i, (key, provider, refs) in enumerate(
+            [
+                ("b", "local", {"adoption_source_id": str(uuid.uuid4())}),
+                ("c", "mock", {}),
+                ("d", "local", {}),
+                ("e", "local", {}),
+            ]
+        ):
+            db.add(Blob(hash=key * 64, storage_uri=f"{key}.png", mime="image/png", size_bytes=10))
+            db.flush()
+            db.add(
+                Generation(
+                    project_id=ids["project"],
+                    job_id=job.id,
+                    target_id=ids["shot"],
+                    provider=provider,
+                    input_refs=refs,
+                    output_type="image",
+                    output_blob_hash=key * 64,
+                    created_at=datetime(2026, 1, 1, 0, i, tzinfo=UTC),
+                )
+            )
+        db.commit()
+
+    rows = client.get(base).json()["items"]
+    assert [(r["id"], r["preview_hash"]) for r in rows if "preview_hash" in r] == [
+        (seeded["generation"], "d" * 64)
+    ]
+    assert all(
+        "preview_hash" not in row for row in client.get(base + "?category=media").json()["items"]
+    )
 
 
 def test_private_conversation_excluded_from_counts_search_and_details(studio):

@@ -1,3 +1,6 @@
+import { useRememberCreativeLocation } from "@/lib/creative-navigation";
+import { CanvasTitle, FrameReel, type Frame } from "@/components/FrameRoom";
+import { Link } from "react-router-dom";
 import { useI18n } from "@/lib/i18n";
 import { formatLocale } from "@/lib/localization";
 import { usePersistentState } from "@/lib/usePersistentState";
@@ -25,6 +28,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import "./canvas.css";
+import "./frame-room.css";
 import {
   Boxes,
   Group,
@@ -122,10 +126,10 @@ function CanvasList({ projectId }: { projectId: string }) {
   const query = selected ? "" : filter.trim();
   const base = `/projects/${projectId}/canvases`,
     list = useQuery({
-      queryKey: ["canvases", projectId, offset, query, sort, !selected],
+      queryKey: ["canvases", projectId, offset, query, sort, !selected, layout],
       staleTime: 30_000,
-      queryFn: () => api.get<(Pick<CanvasDoc, "id" | "name" | "revision"> & { updated_at?: string; node_count?: number; edge_count?: number; excerpt?: string })[]>(
-        `${base}?offset=${offset}&limit=51&sort=${sort}&summary=${!selected}&q=${encodeURIComponent(query)}`,
+      queryFn: () => api.get<(Pick<CanvasDoc, "id" | "name" | "revision"> & { updated_at?: string; node_count?: number; edge_count?: number; excerpt?: string; covers?: string[] })[]>(
+        `${base}?offset=${offset}&limit=51&sort=${sort}&summary=${!selected}&covers=${!selected && layout==="grid"}&q=${encodeURIComponent(query)}`,
       ),
     });
   const page = list.data?.slice(0, 50) ?? [];
@@ -147,60 +151,168 @@ function CanvasList({ projectId }: { projectId: string }) {
     }
   }
   if (!selected) return (
-    <section className="writing-library">
+    <section className="writing-library frame-room">
       <header className="writing-library-header">
         <h1>{uiText("nav.canvas")}</h1>
-        <Button disabled={busy} onClick={() => void create()}><Plus size={16} />{uiText("canvas:newCanvas")}</Button>
+        <Button disabled={busy} onClick={() => void create()}>
+          <Plus size={16} />
+          {uiText("canvas:newCanvas")}
+        </Button>
       </header>
-      <DocumentToolbar layout={layout} onLayout={setLayout} label={uiText("canvas:searchCanvas")} value={filter} sort={sort}
-        onSearch={value => { setFilter(value); setOffset(0); }}
-        onSort={value => { setSort(value); setOffset(0); }}
-        count={!list.isSuccess ? "" : page.length && (offset || list.data.length > 50)
-          ? uiText("canvas:currentlyDisplayingValueValue2Images", { value: offset + 1, value2: offset + page.length }) : uiText("canvas:lengthCanvas", { length: page.length })} />
-      {error && <p role="alert" className="text-danger">{error}</p>}
-      {list.isError ? <div role="alert">{uiText("canvas:canvasLoadingFailed")}<Button variant="ghost" onClick={() => void list.refetch()}>{uiText("common:retry")}</Button></div>
-        : list.isPending ? <p role="status">{uiText("canvas:readingTheCanvas")}</p>
-        : page.length ? <ProjectDocumentCards layout={layout} icon={Workflow} action={uiText("canvas:openTheCanvas")} items={page.map(c => ({
-          id: c.id, name: c.name, to: `?canvas=${encodeURIComponent(c.id)}`, updated: c.updated_at,
-          excerpt: c.excerpt, summary: c.node_count == null ? uiText("canvas:versionRevisionCanvasinspector", { revision: c.revision })
-            : c.node_count ? uiText("canvas:nodeCountNodesValueConnections", { node_count: c.node_count, value: c.edge_count ?? 0 }) : uiText("canvas:blankCanvas"),
-        }))} />
-        : <div className="writing-empty"><Workflow size={32} strokeWidth={1.5} />
-            <h2>{query ? uiText("canvas:noMatchingCanvasFound") : uiText("canvas:noCanvasesYet")}</h2>
-            {query && <Button variant="outline" onClick={() => { setFilter(""); setOffset(0); }}>{uiText("canvas:clearSearch")}</Button>}
-          </div>}
+      <DocumentToolbar
+        layout={layout}
+        onLayout={setLayout}
+        label={uiText("canvas:searchCanvas")}
+        value={filter}
+        sort={sort}
+        onSearch={(value) => {
+          setFilter(value);
+          setOffset(0);
+        }}
+        onSort={(value) => {
+          setSort(value);
+          setOffset(0);
+        }}
+        count={
+          !list.isSuccess
+            ? ""
+            : page.length && (offset || list.data.length > 50)
+              ? uiText("canvas:currentlyDisplayingValueValue2Images", {
+                  value: offset + 1,
+                  value2: offset + page.length,
+                })
+              : uiText("canvas:lengthCanvas", { length: page.length })
+        }
+      />
+      {error && (
+        <p role="alert" className="text-danger">
+          {error}
+        </p>
+      )}
+      {list.isError ? (
+        <div role="alert">
+          {uiText("canvas:canvasLoadingFailed")}
+          <Button variant="ghost" onClick={() => void list.refetch()}>
+            {uiText("common:retry")}
+          </Button>
+        </div>
+      ) : list.isPending ? (
+        <p role="status">{uiText("canvas:readingTheCanvas")}</p>
+      ) : page.length && layout === "grid" ? (
+        <div className="frame-shelf">
+          {page.map((c) => (
+            <Link to={"?canvas=" + encodeURIComponent(c.id)} key={c.id}>
+              <div className="board-stills">
+                {c.covers?.length ? (
+                  c.covers.map((hash) => (
+                    <img loading="lazy" alt="" key={hash} src={blobUrl(projectId, hash, "thumbnail")} />
+                  ))
+                ) : c.excerpt ? (
+                  <p>{c.excerpt}</p>
+                ) : (
+                  <Workflow size={32} strokeWidth={1.25} />
+                )}
+              </div>
+              <strong>{c.name}</strong>
+              <span>
+                {c.node_count
+                  ? uiText("canvas:nodeCountNodesValueConnections", {
+                      node_count: c.node_count,
+                      value: c.edge_count ?? 0,
+                    })
+                  : uiText("canvas:blankCanvas")}
+                {c.updated_at && (
+                  <time dateTime={c.updated_at}>
+                    {new Date(c.updated_at).toLocaleDateString(formatLocale())}
+                  </time>
+                )}
+              </span>
+            </Link>
+          ))}
+        </div>
+      ) : page.length ? (
+        <ProjectDocumentCards
+          layout={layout}
+          icon={Workflow}
+          action={uiText("canvas:openTheCanvas")}
+          items={page.map((c) => ({
+            id: c.id,
+            name: c.name,
+            to: `?canvas=${encodeURIComponent(c.id)}`,
+            updated: c.updated_at,
+            excerpt: c.excerpt,
+            summary:
+              c.node_count == null
+                ? uiText("canvas:versionRevisionCanvasinspector", { revision: c.revision })
+                : c.node_count
+                  ? uiText("canvas:nodeCountNodesValueConnections", {
+                      node_count: c.node_count,
+                      value: c.edge_count ?? 0,
+                    })
+                  : uiText("canvas:blankCanvas"),
+          }))}
+        />
+      ) : (
+        <div className="writing-empty">
+          <Workflow size={32} strokeWidth={1.5} />
+          <h2>{query ? uiText("canvas:noMatchingCanvasFound") : uiText("canvas:noCanvasesYet")}</h2>
+          {query && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setFilter("");
+                setOffset(0);
+              }}
+            >
+              {uiText("canvas:clearSearch")}
+            </Button>
+          )}
+        </div>
+      )}
       {(offset > 0 || (list.data?.length ?? 0) > 50) && (
         <nav aria-label={uiText("canvas:canvasPagination")} className="flex items-center justify-end gap-3">
-          <Button variant="outline" disabled={!offset} onClick={() => setOffset(offset - 50)}>{uiText("common:previous")}</Button>
+          <Button variant="outline" disabled={!offset} onClick={() => setOffset(offset - 50)}>
+            {uiText("common:previous")}
+          </Button>
           <span>{uiText("canvas:pageValue", { value: offset / 50 + 1 })}</span>
-          <Button variant="outline" disabled={(list.data?.length ?? 0) <= 50} onClick={() => setOffset(offset + 50)}>{uiText("common:next")}</Button>
+          <Button
+            variant="outline"
+            disabled={(list.data?.length ?? 0) <= 50}
+            onClick={() => setOffset(offset + 50)}
+          >
+            {uiText("common:next")}
+          </Button>
         </nav>
       )}
     </section>
   );
-  return (
-    <div className="canvas-page">
+  const renderHeader = (name: string, rename?: ReactNode) => (
+    <>
       <header className="canvas-page-header">
-        <Button size="sm" variant="ghost" onClick={() => setParams({})}><ArrowLeft size={16} />{uiText("canvas:canvasList")}</Button>
-        <div className="flex flex-wrap gap-2">
+        <Button size="sm" variant="ghost" onClick={() => setParams({})}>
+          <ArrowLeft size={16} />
+          {uiText("canvas:canvasList")}
+        </Button>
+        <div className="canvas-switcher">
           <StudioSelect
             aria-label={uiText("canvas:selectCanvas")}
             className={`${field} !w-auto max-w-52`}
             value={selected ?? ""}
-            onValueChange={(selectedValue) =>
-              setParams({ canvas: selectedValue })
-            }
+            onValueChange={(selectedValue) => setParams({ canvas: selectedValue })}
           >
-            <option value="" disabled>{uiText("canvas:selectCanvas")}</option>
+            <option value="" disabled>
+              {uiText("canvas:selectCanvas")}
+            </option>
             {selected && !page.some((c) => c.id === selected) && (
-              <option value={selected}>{uiText("canvas:currentCanvas")}</option>
+              <option value={selected}>{name || uiText("canvas:currentCanvas")}</option>
             )}
             {page.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.name}
+                {selected === c.id && name ? name : c.name}
               </option>
             ))}
           </StudioSelect>
+          {rename}
           <Button
             variant="outline"
             className="canvas-create-action"
@@ -209,7 +321,9 @@ function CanvasList({ projectId }: { projectId: string }) {
             disabled={busy}
             onClick={() => void create()}
           >
-            <Plus size={16} /><span>{uiText("canvas:newCanvas")}</span></Button>
+            <Plus size={16} />
+            <span>{uiText("canvas:newCanvas")}</span>
+          </Button>
         </div>
       </header>
       {(error || list.error) && (
@@ -217,8 +331,12 @@ function CanvasList({ projectId }: { projectId: string }) {
           {error || list.error?.message}
         </p>
       )}
+    </>
+  );
+  return (
+    <div className="canvas-page frame-room">
       <ReactFlowProvider key={selected}>
-        <Editor projectId={projectId} canvasId={selected} />
+        <Editor projectId={projectId} canvasId={selected} renderHeader={renderHeader} />
       </ReactFlowProvider>
     </div>
   );
@@ -261,9 +379,11 @@ function CanvasMenu({ label, trigger, open, onOpenChange, className, children }:
 function Editor({
   projectId,
   canvasId,
+  renderHeader,
 }: {
   projectId: string;
   canvasId: string;
+  renderHeader: (name: string, rename?: ReactNode) => ReactNode;
 }) {
   const { t: uiText } = useI18n();
   const { theme } = useTheme();
@@ -305,6 +425,7 @@ function Editor({
       revision: number;
       document: Graph;
     } | null>(null);
+  const [workspace, setWorkspace] = useState<HTMLDivElement | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   function showRecords(tab: "runs" | "history") {
     setPanel(tab);
@@ -365,11 +486,17 @@ function Editor({
       null,
     );
   const draftKey = `canvas-draft:${me?.user.id}:${projectId}:${canvasId}`;
+  const documentKey = ["canvas", projectId, canvasId];
   const doc = useQuery({
-    queryKey: ["canvas", canvasId],
-    staleTime: 30_000,
-    queryFn: () => api.get<CanvasDoc>(path),
+    queryKey: documentKey,
+    // The editor hydrates only once. Always reopen from the latest server revision.
+    gcTime: 0,
+    staleTime: Infinity,
+    queryFn: ({ signal }) => api.get<CanvasDoc>(path, { signal }),
   });
+  useRememberCreativeLocation(projectId, doc.isSuccess && doc.data.id === canvasId
+    ? { kind: "canvas", id: canvasId, title: doc.data.name }
+    : null);
   const runs = useQuery({
     queryKey: ["canvas-runs", canvasId, runOffset],
     queryFn: async ({ queryKey }) => {
@@ -418,17 +545,49 @@ function Editor({
   });
   const serial = JSON.stringify({ name, document: cleanGraph(graph) }),
     dirty = !readOnly && loaded && serial !== saved;
+  function publishDocument(c: CanvasDoc) {
+    qc.setQueryData<CanvasDoc>(documentKey, (previous) => ({ ...c, pins: c.pins ?? previous?.pins }));
+    void qc.invalidateQueries({ queryKey: ["canvases", projectId] });
+    void qc.invalidateQueries({ queryKey: ["canvas-history", canvasId] });
+  }
   function accept(c: CanvasDoc) {
-    setGraph(c.document);
+    if (loaded) {
+      publishDocument(c);
+      // History restore returns the graph only. Resolve offscreen media for this revision.
+      if (!c.pins && c.document.nodes.some((n) => n.data.generation_id)) void doc.refetch();
+    }
+    const focusId = !loaded && viewParams.get("node");
+    setGraph(
+      focusId
+        ? {
+            ...c.document,
+            nodes: c.document.nodes.map((n) => ({ ...n, selected: n.id === focusId && !readOnly })),
+          }
+        : c.document,
+    );
     setName(c.name);
     setRevision(c.revision);
-    setSaved(
-      JSON.stringify({ name: c.name, document: cleanGraph(c.document) }),
-    );
+    setSaved(JSON.stringify({ name: c.name, document: cleanGraph(c.document) }));
     setPast([]);
     setFuture([]);
     setLoaded(true);
-    void flow.setViewport(c.document.viewport);
+    const v = c.document.viewport;
+    void flow.setViewport(v);
+    if (!loaded && c.document.nodes.length) {
+      requestAnimationFrame(() => {
+        const focus = c.document.nodes.find((n) => n.id === focusId);
+        if (focus) {
+          const pos = absolutePosition(focus, c.document.nodes);
+          void flow.setCenter(pos.x + (focus.width ?? 260) / 2, pos.y + (focus.height ?? 210) / 2, {
+            zoom: v.zoom,
+          });
+        } else if ((v.zoom === 1 && !v.x && !v.y) || window.matchMedia("(max-width: 760px)").matches) {
+          // A desktop viewport can leave the entire graph offscreen on phones.
+          // This presentation-only fit never overwrites the saved camera.
+          fitGraph(c.document);
+        }
+      });
+    }
   }
   useEffect(() => {
     if (doc.data && !loaded) {
@@ -540,8 +699,7 @@ function Editor({
         },
       })),
     }));
-    void qc.invalidateQueries({ queryKey: ["canvases", projectId] });
-    void qc.invalidateQueries({ queryKey: ["canvas-history", canvasId] });
+    publishDocument(result);
     return result;
   }
   async function startRun(target?: string) {
@@ -578,15 +736,36 @@ function Editor({
     !r.inactive && ["running", "paused"].includes(r.status),
   );
   const run = runs.data?.find((r) => r.id === viewRun) || runs.data?.[0];
+  const assetById = useMemo(() => new Map(assets.data?.map((asset) => [asset.id, asset])), [assets.data]);
+  const shotById = useMemo(() => new Map(shots.data?.map((shot) => [shot.id, shot])), [shots.data]);
+  // Visible nodes fetch versions independently. Share the results with the frame strip
+  // without loading offscreen nodes or creating an observer per item.
+  const [versionChange, setVersionChange] = useState(0);
+  useEffect(() => {
+    let frame = 0;
+    const unsubscribe = qc.getQueryCache().subscribe((event) => {
+      if (
+        event.type !== "updated" ||
+        event.action.type !== "success" ||
+        event.query.queryKey[0] !== "gens" ||
+        frame
+      )
+        return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        setVersionChange((value) => value + 1);
+      });
+    });
+    return () => {
+      unsubscribe();
+      cancelAnimationFrame(frame);
+    };
+  }, [qc]);
   const decorated = useMemo(
     () =>
       graph.nodes.map((n) => {
-        const asset =
-          n.data.kind === "asset"
-            ? assets.data?.find((a) => a.id === n.data.target_id)
-            : null;
-        const output =
-          run?.revision === revision ? run.steps[n.id]?.output : undefined;
+        const asset = n.data.kind === "asset" && n.data.target_id ? assetById.get(n.data.target_id) : null;
+        const output = run?.revision === revision ? run.steps[n.id]?.output : undefined;
         const hash = output?.blob_hash || asset?.representative_blob_hash;
         return {
           ...n,
@@ -596,15 +775,54 @@ function Editor({
             ...n.data,
             preview: hash ? blobUrl(projectId, hash) : undefined,
             outputId: output?.generation_id,
-            reused:
-              run?.revision === revision ? run.steps[n.id]?.reused : false,
-            status:
-              run?.revision === revision ? run.steps[n.id]?.status : undefined,
+            reused: run?.revision === revision ? run.steps[n.id]?.reused : false,
+            status: run?.revision === revision ? run.steps[n.id]?.status : undefined,
           },
         };
       }),
-    [graph.nodes, assets.data, run, revision, projectId],
+    [graph.nodes, assetById, run, revision, projectId],
   );
+  const frames = useMemo(() => {
+    const frames = new Map<string, Frame>();
+    for (const { id, data } of decorated) {
+      if (data.kind === "text" || data.kind === "group") continue;
+      const generation = data.generation_id || data.outputId;
+      const cached = qc.getQueryData<Generation[]>(["gens", data.target_type, data.target_id]);
+      const source = cached?.find((g) =>
+        generation ? g.id === generation : data.kind !== "generate" && g.is_selected,
+      );
+      const pin = generation && doc.data?.pins?.[generation];
+      const output = run?.revision === revision && run.steps[id]?.output;
+      const shot = data.kind === "shot" && !!data.target_id && shotById.get(data.target_id)?.selected_preview;
+      const asset =
+        data.kind === "asset" && !!data.target_id && assetById.get(data.target_id)?.representative_blob_hash;
+      if (source?.output_blob_hash)
+        frames.set(id, { hash: source.output_blob_hash, type: source.output_type });
+      else if (pin) frames.set(id, pin);
+      else if (output && output.blob_hash && !data.generation_id)
+        frames.set(id, { hash: output.blob_hash, type: data.generate.request_type });
+      else if (shot && shot.blob_hash && (!generation || generation === shot.generation_id))
+        frames.set(id, { hash: shot.blob_hash, type: shot.type || "image" });
+      else if (!generation && asset) frames.set(id, { hash: asset, type: "image" });
+    }
+    return frames;
+  }, [decorated, doc.data?.pins, qc, run, revision, shotById, assetById, versionChange]);
+  function chooseFrame(id?: string) {
+    setGraph((g) => ({
+      ...g,
+      nodes: g.nodes.map((n) => ({ ...n, selected: id === n.id })),
+      edges: g.edges.map((e) => ({ ...e, selected: false })),
+    }));
+    setInspectorOpen(false);
+    setPanel("edit");
+  }
+  function locateFrame(node: CanvasNode) {
+    const p = absolutePosition(node, graph.nodes);
+    chooseFrame(readOnly ? undefined : node.id);
+    void flow.setCenter(p.x + (node.width ?? 260) / 2, p.y + (node.height ?? 210) / 2, {
+      zoom: Math.max(0.6, Math.min(flow.getZoom(), 1.2)),
+    });
+  }
   function updateNode(id: string, data: Partial<NodeData>) {
     if (busy) return;
     commit({
@@ -686,7 +904,7 @@ function Editor({
       viewport,
       nodes: [...graph.nodes.map((n) => ({ ...n, selected: false })), ...nodes],
     });
-    void flow.setViewport(viewport, { duration: 250 });
+    void flow.setViewport(viewport, { duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 240 });
     setInspectorOpen(false);
   }
   function addMedia(g: Generation, label: string): boolean {
@@ -699,7 +917,7 @@ function Editor({
       return false;
     }
   }
-  function branch(id: string, image: boolean, g?: Generation) {
+  function branch(id: string, image: boolean, g?: Generation, motion=false) {
     const origin = graph.nodes.find((n) => n.id === id);
     if (!origin || busy) return;
     if (graph.nodes.length >= 500 || graph.edges.length >= 1500) {
@@ -726,6 +944,10 @@ function Editor({
     };
     if (origin.data.kind === "generate")
       node.data.generate = { ...origin.data.generate, prompt_override: null };
+    if (motion) {
+      node.data.label=(origin.data.label+uiText("canvas:motionSuffix")).slice(0,120);
+      node.data.generate={...node.data.generate,request_type:"video",provider:"",count:1,params:{},provider_params:{},use_references:true};
+    }
     // Fixed media references never follow a later adopted version by accident.
     const nodes = graph.nodes.map((n) => ({
       ...n,
@@ -778,7 +1000,7 @@ function Editor({
         1,
         0.12,
       ),
-      { duration: 250 },
+      { duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 240 },
     );
   }
   function alignSelected() {
@@ -908,9 +1130,7 @@ function Editor({
     });
   }
   function fitGraph(next: Graph) {
-    const rect = document
-      .querySelector(".canvas-surface")
-      ?.getBoundingClientRect();
+    const rect = document.querySelector(".canvas-surface")?.getBoundingClientRect();
     if (!rect || !next.nodes.length) return next;
     const bounds = next.nodes.map((n) => ({
       ...absolutePosition(n, next.nodes),
@@ -919,6 +1139,8 @@ function Editor({
     }));
     const x = Math.min(...bounds.map((n) => n.x)),
       y = Math.min(...bounds.map((n) => n.y));
+    const top = rect.width < 760 ? 72 : 56;
+    const bottom = 64;
     const viewport = getViewportForBounds(
       {
         x,
@@ -927,13 +1149,21 @@ function Editor({
         height: Math.max(...bounds.map((n) => n.y + n.height)) - y,
       },
       rect.width,
-      rect.height,
+      Math.max(1, rect.height - top - bottom),
       0.05,
       1.2,
       0.15,
     );
+    viewport.y += top;
     void flow.setViewport(viewport);
     return { ...next, viewport };
+  }
+  function rememberZoom() {
+    if (busy) return;
+    requestAnimationFrame(() => {
+      const viewport = flow.getViewport();
+      setGraph((current) => ({ ...current, viewport }));
+    });
   }
   function layout() {
     const columns = new Map<string, number>();
@@ -1230,22 +1460,31 @@ function Editor({
     });
     setError("");
   }
-  if (doc.error)
+  if (doc.error && !loaded)
     return (
-      <div role="alert">
-        {doc.error.message}
-        <Button onClick={() => void doc.refetch()}>{uiText("common:retryClipdetails")}</Button>
-      </div>
+      <>
+        {renderHeader(name)}
+        <div role="alert">
+          {doc.error.message}
+          <Button onClick={() => void doc.refetch()}>{uiText("common:retryClipdetails")}</Button>
+        </div>
+      </>
     );
   if (!loaded)
     return (
-      <div className="py-20 text-center text-muted-foreground">{uiText("canvas:loadingTheCanvas")}</div>
+      <>
+        {renderHeader(name)}
+        <div className="py-20 text-center text-muted-foreground">{uiText("canvas:loadingTheCanvas")}</div>
+      </>
     );
   return (
     <>
+      {renderHeader(name, !readOnly && <CanvasTitle disabled={busy} value={name} change={setName} />)}
       {localDraft && !readOnly && (
         <div className="rounded-lg bg-primary/10 p-3 text-sm flex flex-wrap items-center gap-3">
-          <span>{uiText("canvas:foundADraftThatWasnTSavedLastTime")}{localDraft.revision !== revision
+          <span>
+            {uiText("canvas:foundADraftThatWasnTSavedLastTime")}
+            {localDraft.revision !== revision
               ? uiText("canvas:theServerVersionHasChangedPleaseVerifyTheContent")
               : ""}
             。
@@ -1257,84 +1496,66 @@ function Editor({
               setName(localDraft.name);
               setLocalDraft(null);
             }}
-          >{uiText("canvas:restoreDraft")}</Button>
-          <Button variant="ghost" size="sm" onClick={() => setLocalDraft(null)}>{uiText("canvas:serverVersion")}</Button>
+          >
+            {uiText("canvas:restoreDraft")}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => setLocalDraft(null)}>
+            {uiText("canvas:serverVersion")}
+          </Button>
         </div>
       )}
       <div className="canvas-document-bar">
         <div className="canvas-document-heading">
-          <input
-            className={`${field} !w-52`}
-            aria-label={uiText("canvas:canvasName")}
-            maxLength={120}
-            value={name}
-            disabled={busy}
-            onChange={(e) => setName(e.target.value)}
-          />
           <span className="canvas-save-status text-xs text-muted-foreground mr-auto">
-            {dirty ? uiText("canvas:unsavedChangesBrowserDraft") : uiText("toast.saved")}{uiText("canvas:versionRevisionCanvas", { revision })}<span className="ml-3 text-faint">{uiText("canvas:lengthNodesLength2Connections", { length: graph.nodes.length, length2: graph.edges.length })}</span>
+            {dirty ? uiText("canvas:unsavedChangesBrowserDraft") : uiText("toast.saved")}
+            {uiText("canvas:versionRevisionCanvas", { revision })}
+            <span className="ml-3 text-faint">
+              {uiText("canvas:lengthNodesLength2Connections", {
+                length: graph.nodes.length,
+                length2: graph.edges.length,
+              })}
+            </span>
           </span>
           <div className="canvas-document-menu">
             <ActionMenu label={uiText("canvas:documentActions")}>
-              {!readOnly && <DropdownMenu.CheckboxItem
-                className="studio-menu-item flex cursor-pointer items-center gap-2.5 text-sm"
-                checked={reuse} disabled={busy} onCheckedChange={changeReuse}
-              >
-                <span className="w-4"><DropdownMenu.ItemIndicator><Check size={16} /></DropdownMenu.ItemIndicator></span>
-                {uiText("canvas:reusedUnchangedResults")}
-              </DropdownMenu.CheckboxItem>}
-              <ActionMenuItem onSelect={() => showRecords("runs")}><Play />{uiText("canvas:viewRunningRecords")}</ActionMenuItem>
-              <ActionMenuItem onSelect={() => showRecords("history")}><History />{uiText("canvas:viewSavedHistory")}</ActionMenuItem>
+              {!readOnly && (
+                <DropdownMenu.CheckboxItem
+                  className="studio-menu-item flex cursor-pointer items-center gap-2.5 text-sm"
+                  checked={reuse}
+                  disabled={busy}
+                  onCheckedChange={changeReuse}
+                >
+                  <span className="w-4">
+                    <DropdownMenu.ItemIndicator>
+                      <Check size={16} />
+                    </DropdownMenu.ItemIndicator>
+                  </span>
+                  {uiText("canvas:reusedUnchangedResults")}
+                </DropdownMenu.CheckboxItem>
+              )}
+              <ActionMenuItem onSelect={() => showRecords("runs")}>
+                <Play />
+                {uiText("canvas:viewRunningRecords")}
+              </ActionMenuItem>
+              <ActionMenuItem onSelect={() => showRecords("history")}>
+                <History />
+                {uiText("canvas:viewSavedHistory")}
+              </ActionMenuItem>
             </ActionMenu>
           </div>
         </div>
-        {readOnly ? (
-          <span className="canvas-readonly-badge">{uiText("canvas:readOnlyBrowsing")}</span>
-        ) : (
-          <>
-            <label className="canvas-reuse-toggle">
-              <input
-                type="checkbox"
-                checked={reuse}
-                disabled={busy}
-                onChange={(e) => {
-                  changeReuse(e.target.checked);
-                }}
-              />{uiText("canvas:reusedUnchangedResults")}</label>
-          </>
-        )}
-        <Button
-          className="canvas-record-shortcut"
-          variant="ghost"
-          size="icon"
-          aria-label={uiText("canvas:viewRunningRecords")}
-          title={uiText("canvas:runRecord")}
-          onClick={() => showRecords("runs")}
-        >
-          <Play size={16} />
-        </Button>
-        <Button
-          className="canvas-record-shortcut"
-          variant="ghost"
-          size="icon"
-          aria-label={uiText("canvas:viewSavedHistory")}
-          title={uiText("canvas:savedHistory")}
-          onClick={() => showRecords("history")}
-        >
-          <History size={16} />
-        </Button>
+        <FrameReel nodes={decorated} frames={frames} projectId={projectId} name={name} pick={locateFrame} />
+        {readOnly && <span className="canvas-readonly-badge">{uiText("canvas:readOnlyBrowsing")}</span>}
         <Button
           size="icon"
           variant="ghost"
-          aria-label={inspectorOpen ? uiText("canvas:hidePropertyPanel") : uiText("canvas:expandPropertyPanel")}
+          aria-label={
+            inspectorOpen ? uiText("canvas:hidePropertyPanel") : uiText("canvas:expandPropertyPanel")
+          }
           aria-expanded={inspectorOpen}
           onClick={() => setInspectorOpen((v) => !v)}
         >
-          {inspectorOpen ? (
-            <PanelRightClose size={17} />
-          ) : (
-            <PanelRightOpen size={17} />
-          )}
+          {inspectorOpen ? <PanelRightClose size={17} /> : <PanelRightOpen size={17} />}
         </Button>
         {!readOnly && (
           <>
@@ -1368,52 +1589,43 @@ function Editor({
                 })
               }
             >
-              <Save size={15} /><span>{uiText("detail.save")}</span></Button>
+              <Save size={15} />
+              <span>{uiText("detail.save")}</span>
+            </Button>
             <Button
               className="canvas-run-action"
-              disabled={
-                busy ||
-                !!active ||
-                !graph.nodes.some((n) => n.data.kind === "generate")
-              }
+              disabled={busy || !!active || !graph.nodes.some((n) => n.data.kind === "generate")}
               onClick={() => void perform(() => startRun())}
             >
-              <Play size={15} />{uiText("canvas:runningTheCanvas")}</Button>
+              <Play size={15} />
+              {uiText("canvas:runningTheCanvas")}
+            </Button>
           </>
         )}
       </div>
       {error && (
-        <p
-          role="alert"
-          className="rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger"
-        >
+        <p role="alert" className="rounded-lg border border-danger/30 bg-danger/10 p-3 text-sm text-danger">
           {error}
         </p>
       )}
       <CanvasActions.Provider
         value={{
           providers: providers.data,
+          workspace,
           projectId,
           reuse,
           editImage: (source) => setImageStudio({ source }),
           mentionOptions: (id) => {
-            const bindings =
-              graph.nodes.find((n) => n.id === id)?.data.mentions ?? [];
+            const bindings = graph.nodes.find((n) => n.id === id)?.data.mentions ?? [];
             return decorated
               .filter((n) => n.id !== id && n.data.kind !== "group")
               .map((n) => {
                 const fixed = qc
-                  .getQueryData<Generation[]>([
-                    "gens",
-                    n.data.target_type,
-                    n.data.target_id,
-                  ])
+                  .getQueryData<Generation[]>(["gens", n.data.target_type, n.data.target_id])
                   ?.find(
                     (g) =>
                       g.id === (n.data.generation_id || n.data.outputId) ||
-                      (!n.data.generation_id &&
-                        !n.data.outputId &&
-                        g.is_selected),
+                      (!n.data.generation_id && !n.data.outputId && g.is_selected),
                   );
                 let alias =
                   bindings.find((m) => m.node_id === n.id)?.alias ||
@@ -1421,9 +1633,7 @@ function Editor({
                   uiText("canvas:reference");
                 let suffix = 2;
                 const baseAlias = alias;
-                while (
-                  bindings.some((m) => m.alias === alias && m.node_id !== n.id)
-                )
+                while (bindings.some((m) => m.alias === alias && m.node_id !== n.id))
                   alias = baseAlias + suffix++;
                 return {
                   id: n.id,
@@ -1444,23 +1654,14 @@ function Editor({
             const from = option.image ? "image" : "text",
               to = option.image ? "reference" : "prompt";
             const exists = graph.edges.some(
-              (e) =>
-                e.source === source.id &&
-                e.target === id &&
-                e.targetHandle === to,
+              (e) => e.source === source.id && e.target === id && e.targetHandle === to,
             );
-            if (
-              !exists &&
-              (!validConnection(graph, source.id, id, from, to) ||
-                graph.edges.length >= 1500)
-            ) {
+            if (!exists && (!validConnection(graph, source.id, id, from, to) || graph.edges.length >= 1500)) {
               setError(uiText("canvas:thisReferenceMayCreateALoopOrExceedThe"));
               return;
             }
             const mentions = [
-              ...(target.data.mentions ?? []).filter(
-                (m) => m.node_id !== source.id,
-              ),
+              ...(target.data.mentions ?? []).filter((m) => m.node_id !== source.id),
               { node_id: source.id, alias: option.alias },
             ];
             if (mentions.length > 50) {
@@ -1468,11 +1669,7 @@ function Editor({
               return;
             }
             const adopted = qc
-              .getQueryData<Generation[]>([
-                "gens",
-                source.data.target_type,
-                source.data.target_id,
-              ])
+              .getQueryData<Generation[]>(["gens", source.data.target_type, source.data.target_id])
               ?.find((g) => g.is_selected);
             commit({
               ...graph,
@@ -1487,10 +1684,7 @@ function Editor({
                         generate: { ...n.data.generate, prompt_override: null },
                       },
                     }
-                  : n.id === source.id &&
-                      adopted &&
-                      n.data.kind !== "generate" &&
-                      !n.data.generation_id
+                  : n.id === source.id && adopted && n.data.kind !== "generate" && !n.data.generation_id
                     ? { ...n, data: { ...n.data, generation_id: adopted.id } }
                     : n,
               ),
@@ -1516,15 +1710,22 @@ function Editor({
               .filter((e) => e.target === id)
               .map((e) => ({
                 id: e.id,
-                label:
-                  graph.nodes.find((n) => n.id === e.source)?.data.label ||
-                  uiText("canvas:reference"),
+                label: graph.nodes.find((n) => n.id === e.source)?.data.label || uiText("canvas:reference"),
                 image: e.targetHandle === "reference",
+                hash: e.targetHandle === "reference" ? frames.get(e.source)?.hash : undefined,
               })),
-          disconnect: (id) =>
-            commit({ ...graph, edges: graph.edges.filter((e) => e.id !== id) }),
+          disconnect: (id) => commit({ ...graph, edges: graph.edges.filter((e) => e.id !== id) }),
           single: graph.nodes.filter((n) => n.selected).length === 1,
           update: updateNode,
+          clearFrame: () => chooseFrame(),
+          compose: (id) => {
+            chooseFrame(id);
+            requestAnimationFrame(() =>
+              workspace
+                ?.querySelector<HTMLTextAreaElement>(".frame-dock textarea")
+                ?.focus({ preventScroll: true }),
+            );
+          },
           settings,
           versions: (id) => {
             if (!readOnly) setVersionNode(id);
@@ -1538,9 +1739,7 @@ function Editor({
             }),
         }}
       >
-        <div
-          className={`canvas-workspace ${inspectorOpen ? "" : "is-focused"}`}
-        >
+        <div ref={setWorkspace} className={`canvas-workspace ${inspectorOpen ? "" : "is-focused"}`}>
           <div
             className="canvas-surface"
             tabIndex={0}
@@ -1560,13 +1759,7 @@ function Editor({
               }
             }}
             onPaste={(e) => {
-              if (
-                (e.target as HTMLElement).closest(
-                  "input,textarea,[contenteditable=true]",
-                ) ||
-                busy
-              )
-                return;
+              if ((e.target as HTMLElement).closest("input,textarea,[contenteditable=true]") || busy) return;
               const files = Array.from(e.clipboardData.files);
               if (files.length) {
                 e.preventDefault();
@@ -1580,17 +1773,8 @@ function Editor({
               }
             }}
             onKeyDown={(e) => {
-              if (
-                (e.target as HTMLElement).closest(
-                  "input,textarea,select,[contenteditable=true]",
-                )
-              )
-                return;
-              if (
-                (e.ctrlKey || e.metaKey) &&
-                e.key.toLowerCase() === "a" &&
-                !busy
-              ) {
+              if ((e.target as HTMLElement).closest("input,textarea,select,[contenteditable=true]")) return;
+              if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && !busy) {
                 e.preventDefault();
                 setGraph((g) => ({
                   ...g,
@@ -1598,11 +1782,7 @@ function Editor({
                   edges: g.edges.map((edge) => ({ ...edge, selected: true })),
                 }));
               }
-              if (
-                (e.ctrlKey || e.metaKey) &&
-                e.key.toLowerCase() === "c" &&
-                !busy
-              ) {
+              if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && !busy) {
                 e.preventDefault();
                 void copyNodes();
               }
@@ -1625,7 +1805,12 @@ function Editor({
             <div className="canvas-addbar">
               <CanvasMenu
                 label={uiText("canvas:addContent")}
-                trigger={<><Plus size={19} /><span>{uiText("common:add")}</span></>}
+                trigger={
+                  <>
+                    <Plus size={19} />
+                    <span>{uiText("common:add")}</span>
+                  </>
+                }
                 className="canvas-add-menu"
                 open={addOpen}
                 onOpenChange={(next) => {
@@ -1635,7 +1820,9 @@ function Editor({
               >
                 <ActionMenuItem disabled={busy} onSelect={() => add("text")}>
                   <FileText size={18} />
-                  <span>{uiText("canvas:creativeText")}<small>{uiText("canvas:storyCueWordsAndShotNotes")}</small>
+                  <span>
+                    {uiText("canvas:creativeText")}
+                    <small>{uiText("canvas:storyCueWordsAndShotNotes")}</small>
                   </span>
                 </ActionMenuItem>
                 <ActionMenuItem
@@ -1646,25 +1833,27 @@ function Editor({
                   }}
                 >
                   <Images size={18} />
-                  <span>{uiText("canvas:quotedMaterials")}<small>{uiText("canvas:imageVideoAndAudioVersions")}</small>
+                  <span>
+                    {uiText("canvas:quotedMaterials")}
+                    <small>{uiText("canvas:imageVideoAndAudioVersions")}</small>
                   </span>
                 </ActionMenuItem>
                 <ActionMenuItem disabled={busy} onSelect={() => add("asset")}>
                   <Boxes size={18} />
-                  <span>{uiText("canvas:assets")}<small>{uiText("canvas:referenceSettingsAndRepresentativeVersion")}</small>
+                  <span>
+                    {uiText("canvas:assets")}
+                    <small>{uiText("canvas:referenceSettingsAndRepresentativeVersion")}</small>
                   </span>
                 </ActionMenuItem>
                 <ActionMenuItem disabled={busy} onSelect={() => add("shot")}>
                   <Film size={18} />
-                  <span>{uiText("canvas:shotReferences")}<small>{uiText("canvas:relatedShotDescriptionAndExistingWorks")}</small>
+                  <span>
+                    {uiText("canvas:shotReferences")}
+                    <small>{uiText("canvas:relatedShotDescriptionAndExistingWorks")}</small>
                   </span>
                 </ActionMenuItem>
                 {(["image", "video", "audio"] as const).map((type) => (
-                  <ActionMenuItem
-                    key={type}
-                    disabled={busy}
-                    onSelect={() => add("generate", type)}
-                  >
+                  <ActionMenuItem key={type} disabled={busy} onSelect={() => add("generate", type)}>
                     {type === "image" ? (
                       <ImagePlus size={18} />
                     ) : type === "video" ? (
@@ -1685,12 +1874,10 @@ function Editor({
                   </ActionMenuItem>
                 ))}
               </CanvasMenu>
-              <Button
-                variant="ghost"
-                disabled={busy}
-                onClick={() => setMaterialOpen(true)}
-              >
-                <Images size={17} />{uiText("canvas:projectMaterials")}</Button>
+              <Button variant="ghost" disabled={busy} onClick={() => setMaterialOpen(true)}>
+                <Images size={17} />
+                {uiText("canvas:projectMaterials")}
+              </Button>
               <CanvasMenu
                 label={uiText("canvas:canvasTools")}
                 trigger={uiText("canvas:canvasTools")}
@@ -1703,33 +1890,44 @@ function Editor({
               >
                 <ActionMenuItem
                   disabled={busy}
-                  onSelect={() =>
-                    document.getElementById("canvas-direct-file")?.click()
-                  }
-                >{uiText("canvas:importLocalFiles")}</ActionMenuItem>
+                  onSelect={() => document.getElementById("canvas-direct-file")?.click()}
+                >
+                  {uiText("canvas:importLocalFiles")}
+                </ActionMenuItem>
                 <ActionMenuItem
                   disabled={busy}
                   onSelect={() => {
                     setLibraryOpen(true);
                     setToolsOpen(false);
                   }}
-                >{uiText("canvas:selectFromTheProjectMaterialLibrary")}</ActionMenuItem>
+                >
+                  {uiText("canvas:selectFromTheProjectMaterialLibrary")}
+                </ActionMenuItem>
                 <ActionMenuItem
                   disabled={busy}
                   onSelect={() => {
                     setImageStudio({});
                     setToolsOpen(false);
                   }}
-                >{uiText("canvas:freeDrawing")}</ActionMenuItem>
-                <ActionMenuItem disabled={busy} onSelect={() => void copyNodes()}>{uiText("canvas:copySelectedNode")}</ActionMenuItem>
-                <ActionMenuItem disabled={busy} onSelect={() => void pasteNodes()}>{uiText("canvas:pasteNode")}</ActionMenuItem>
+                >
+                  {uiText("canvas:freeDrawing")}
+                </ActionMenuItem>
+                <ActionMenuItem disabled={busy} onSelect={() => void copyNodes()}>
+                  {uiText("canvas:copySelectedNode")}
+                </ActionMenuItem>
+                <ActionMenuItem disabled={busy} onSelect={() => void pasteNodes()}>
+                  {uiText("canvas:pasteNode")}
+                </ActionMenuItem>
                 <ActionMenuItem disabled={busy} onSelect={() => setSnap(!snap)}>
-                  {snap ? uiText("shots.close") : uiText("canvas:enable")}{uiText("canvas:gridSnapping")}</ActionMenuItem>
-                <ActionMenuItem
-                  disabled={working}
-                  onSelect={() => void exportBundle()}
-                >{uiText("canvas:exportOfflineWorkPackage")}</ActionMenuItem>
-                <ActionMenuItem onSelect={() => void shareLink()}>{uiText("canvas:copyProjectReadOnlyLink")}</ActionMenuItem>
+                  {snap ? uiText("shots.close") : uiText("canvas:enable")}
+                  {uiText("canvas:gridSnapping")}
+                </ActionMenuItem>
+                <ActionMenuItem disabled={working} onSelect={() => void exportBundle()}>
+                  {uiText("canvas:exportOfflineWorkPackage")}
+                </ActionMenuItem>
+                <ActionMenuItem onSelect={() => void shareLink()}>
+                  {uiText("canvas:copyProjectReadOnlyLink")}
+                </ActionMenuItem>
               </CanvasMenu>
               <input
                 id="canvas-direct-file"
@@ -1745,21 +1943,22 @@ function Editor({
             </div>
             {graph.nodes.filter((n) => n.selected).length > 1 && (
               <div className="canvas-selection-actions">
-                <span>{uiText("canvas:selectedLengthItems", { length: graph.nodes.filter((n) => n.selected).length })}</span>
+                <span>
+                  {uiText("canvas:selectedLengthItems", {
+                    length: graph.nodes.filter((n) => n.selected).length,
+                  })}
+                </span>
                 <StudioSelect
                   aria-label={uiText("canvas:alignmentAndDistribution")}
                   value=""
                   disabled={busy}
                   onValueChange={(selectedValue) =>
-                    commit(
-                      arrangeSelection(
-                        graph,
-                        selectedValue as Parameters<typeof arrangeSelection>[1],
-                      ),
-                    )
+                    commit(arrangeSelection(graph, selectedValue as Parameters<typeof arrangeSelection>[1]))
                   }
                 >
-                  <option value="" disabled>{uiText("canvas:alignmentAndDistribution")}</option>
+                  <option value="" disabled>
+                    {uiText("canvas:alignmentAndDistribution")}
+                  </option>
                   {Object.entries({
                     left: uiText("canvas:leftAligned"),
                     right: uiText("canvas:rightAligned"),
@@ -1775,25 +1974,16 @@ function Editor({
                     </option>
                   ))}
                 </StudioSelect>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={alignSelected}
-                  disabled={busy}
-                >
-                  <AlignLeft size={14} />{uiText("canvas:leftAligned")}</Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={groupSelected}
-                  disabled={busy}
-                >{uiText("canvas:createGroups")}</Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={duplicate}
-                  disabled={busy}
-                >{uiText("common:duplicate")}</Button>
+                <Button size="sm" variant="ghost" onClick={alignSelected} disabled={busy}>
+                  <AlignLeft size={14} />
+                  {uiText("canvas:leftAligned")}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={groupSelected} disabled={busy}>
+                  {uiText("canvas:createGroups")}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={duplicate} disabled={busy}>
+                  {uiText("common:duplicate")}
+                </Button>
               </div>
             )}
             {edgeDrop && (
@@ -1804,28 +1994,18 @@ function Editor({
                 aria-label={uiText("canvas:newNodesAddedByDragLine")}
                 style={{ left: edgeDrop.left, top: edgeDrop.top }}
                 onKeyDown={(event) => {
-                  if (
-                    !["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)
-                  )
-                    return;
+                  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
                   event.preventDefault();
                   const buttons = Array.from(
-                    event.currentTarget.querySelectorAll<HTMLButtonElement>(
-                      "button",
-                    ),
+                    event.currentTarget.querySelectorAll<HTMLButtonElement>("button"),
                   );
-                  const i = buttons.indexOf(
-                    document.activeElement as HTMLButtonElement,
-                  );
+                  const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
                   buttons[
                     event.key === "Home"
                       ? 0
                       : event.key === "End"
                         ? buttons.length - 1
-                        : (i +
-                            (event.key === "ArrowDown" ? 1 : -1) +
-                            buttons.length) %
-                          buttons.length
+                        : (i + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length
                   ]?.focus();
                 }}
               >
@@ -1847,11 +2027,7 @@ function Editor({
                     ? (["image", "video"] as const)
                     : (["image", "video", "audio"] as const)
                 ).map((kind) => (
-                  <button
-                    key={kind}
-                    onClick={() => createConnected(kind)}
-                    disabled={busy}
-                  >
+                  <button key={kind} onClick={() => createConnected(kind)} disabled={busy}>
                     {kind === "text" ? (
                       <FileText size={17} />
                     ) : kind === "image" ? (
@@ -1882,8 +2058,13 @@ function Editor({
                 ...e,
                 style: {
                   stroke:
-                    e.targetHandle === "reference" ? "#a78bfa" : "#38bdf8",
-                  strokeWidth: 2,
+                    e.selected || selected?.id === e.source || selected?.id === e.target
+                      ? "hsl(var(--accent))"
+                      : e.targetHandle === "reference"
+                        ? "var(--wire)"
+                        : "var(--thread)",
+                  strokeDasharray: e.targetHandle === "reference" ? undefined : "5 6",
+                  strokeWidth: e.selected ? 3 : 1.75,
                 },
               }))}
               nodeTypes={nodeTypes}
@@ -1924,9 +2105,7 @@ function Editor({
                 }
                 commit({
                   ...graph,
-                  edges: graph.edges.map((e) =>
-                    e.id === old.id ? { ...e, ...c } : e,
-                  ),
+                  edges: graph.edges.map((e) => (e.id === old.id ? { ...e, ...c } : e)),
                 });
                 setError("");
               }}
@@ -1964,7 +2143,9 @@ function Editor({
                 setEdgeDrop(null);
               }}
               onNodeClick={() => setPanel("edit")}
-              onNodeDoubleClick={(_, node) => settings(node.id)}
+              onNodeDoubleClick={(e, node) => {
+                if (!(e.target as HTMLElement).closest(".canvas-node-media")) settings(node.id);
+              }}
               onNodeDragStart={() => {
                 beforeDrag.current = cleanGraph(graph);
               }}
@@ -1976,8 +2157,8 @@ function Editor({
                   beforeDrag.current = null;
                 }
               }}
-              onMoveEnd={(_, viewport) => {
-                if (!busy) setGraph((g) => ({ ...g, viewport }));
+              onMoveEnd={(event, viewport) => {
+                if (event && !busy) setGraph((g) => ({ ...g, viewport }));
               }}
               defaultViewport={graph.viewport}
               minZoom={0.05}
@@ -1994,16 +2175,18 @@ function Editor({
               onlyRenderVisibleElements
               proOptions={{ hideAttribution: true }}
             >
-              <Background gap={24} size={1} />
+              <Background gap={24} size={1} color="var(--peg)" />
               <Controls
                 showInteractive={false}
+                onZoomIn={rememberZoom}
+                onZoomOut={rememberZoom}
                 onFitView={() => setGraph(fitGraph(graph))}
               />
               <MiniMap
                 pannable
                 zoomable
                 nodeColor={(n) =>
-                  n.data.kind === "group" ? "#475569" : "#38bdf8"
+                  n.selected ? "hsl(var(--accent))" : n.data.kind === "text" ? "var(--thread)" : "var(--wire)"
                 }
               />
             </ReactFlow>
@@ -2014,12 +2197,13 @@ function Editor({
                 </div>
                 <div className="flex flex-wrap justify-center gap-2">
                   <Button variant="outline" onClick={() => add("text")}>
-                    <FileText size={15} />{uiText("canvas:writeDownYourIdeas")}</Button>
-                  <Button
-                    variant="outline"
-                    onClick={() => setMaterialOpen(true)}
-                  >
-                    <Images size={15} />{uiText("canvas:addMaterials")}</Button>
+                    <FileText size={15} />
+                    {uiText("canvas:writeDownYourIdeas")}
+                  </Button>
+                  <Button variant="outline" onClick={() => setMaterialOpen(true)}>
+                    <Images size={15} />
+                    {uiText("canvas:addMaterials")}
+                  </Button>
                 </div>
               </div>
             )}
@@ -2068,9 +2252,7 @@ function Editor({
                 variant="ghost"
                 disabled={
                   busy ||
-                  graph.nodes.filter(
-                    (n) => n.selected && !n.parentId && n.data.kind !== "group",
-                  ).length < 2
+                  graph.nodes.filter((n) => n.selected && !n.parentId && n.data.kind !== "group").length < 2
                 }
                 title={uiText("canvas:selectedNodeGroup")}
                 aria-label={uiText("canvas:selectedNodeGroup")}
@@ -2082,9 +2264,7 @@ function Editor({
                 size="icon"
                 variant="ghost"
                 disabled={
-                  busy ||
-                  (!graph.nodes.some((n) => n.selected) &&
-                    !graph.edges.some((e) => e.selected))
+                  busy || (!graph.nodes.some((n) => n.selected) && !graph.edges.some((e) => e.selected))
                 }
                 aria-label={uiText("canvas:deleteSelectedItems")}
                 onClick={removeSelected}
@@ -2150,7 +2330,9 @@ function Editor({
         </div>
       )}
       {readOnly && (
-        <div className="canvas-notice" role="status">{uiText("canvas:readOnlyBrowsingForModificationPleaseOpenTheOriginal")}</div>
+        <div className="canvas-notice" role="status">
+          {uiText("canvas:readOnlyBrowsingForModificationPleaseOpenTheOriginal")}
+        </div>
       )}
       {libraryOpen && (
         <CanvasLibraryPanel
@@ -2181,12 +2363,7 @@ function Editor({
           files={incomingFiles.files}
           onClose={() => setIncomingFiles(null)}
           onDone={(items) => {
-            placeMedia(
-              items,
-              Math.min(items.length, 3),
-              undefined,
-              incomingFiles.position,
-            );
+            placeMedia(items, Math.min(items.length, 3), undefined, incomingFiles.position);
             void assets.refetch();
           }}
         />
@@ -2202,7 +2379,10 @@ function Editor({
             placeMedia(
               items.map((generation, i) => ({
                 generation,
-                label: uiText("canvas:valueDividedIntoValue2Sections", { value: splitSource.label.slice(0, 100), value2: String((generation.input_refs?.cell_index ?? i) + 1).padStart(2, "0") }),
+                label: uiText("canvas:valueDividedIntoValue2Sections", {
+                  value: splitSource.label.slice(0, 100),
+                  value2: String((generation.input_refs?.cell_index ?? i) + 1).padStart(2, "0"),
+                }),
               })),
               columns,
               splitSource.nodeId,
@@ -2229,9 +2409,7 @@ function Editor({
         <CanvasVersionDialog
           projectId={projectId}
           node={graph.nodes.find((n) => n.id === versionNode)!}
-          requiresImage={graph.edges.some(
-            (e) => e.source === versionNode && e.sourceHandle === "image",
-          )}
+          requiresImage={graph.edges.some((e) => e.source === versionNode && e.sourceHandle === "image")}
           onClose={() => setVersionNode(null)}
           onPin={(g) => {
             updateNode(versionNode, { generation_id: g.id });
@@ -2240,8 +2418,12 @@ function Editor({
         />
       )}
       <p className="canvas-keyboard-hint">
-        <span className="canvas-desktop-hint">{uiText("canvas:dragToBlankToAddNodesShiftMultiSelection")}</span>
-        <span className="canvas-touch-hint">{uiText("canvas:singleFingerForPanningDoubleFingerForZoomingDouble")}</span>
+        <span className="canvas-desktop-hint">
+          {uiText("canvas:dragToBlankToAddNodesShiftMultiSelection")}
+        </span>
+        <span className="canvas-touch-hint">
+          {uiText("canvas:singleFingerForPanningDoubleFingerForZoomingDouble")}
+        </span>
       </p>
     </>
   );

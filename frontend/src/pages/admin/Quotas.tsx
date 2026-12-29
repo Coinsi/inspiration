@@ -1,3 +1,4 @@
+import { LimitMeter } from "./DeskUI";
 import { useI18n } from "@/lib/i18n";
 
 import { useState } from "react";
@@ -110,8 +111,8 @@ function QuotasPanel({ isSuper }: { isSuper: boolean }) {
                       <td title={v.project_id}>{v.project_name}</td>
                       <td><span className="admin-resource-label">{uiText("administration:range")}</span>{v.user_id ? v.user_name : uiText("administration:entireProject")}</td>
                       <td><span className="admin-resource-label">{uiText("administration:maximumUsage")}</span>{v.blocked ? uiText("administration:paused") : Number(v.limit) ? amount(v.limit) : uiText("administration:unlimited")}</td>
-                      <td><span className="admin-resource-label">{uiText("administration:used")}</span>{amount(v.used)}</td>
-                      <td><span className="admin-resource-label">{uiText("administration:cycle")}</span>{v.period === "total" ? uiText("administration:cumulative") : v.period}</td>
+                      <td><span className="admin-resource-label">{uiText("administration:used")}</span><LimitMeter used={v.used} limit={v.limit} /></td>
+                      <td><span className="admin-resource-label">{uiText("administration:cycle")}</span>{v.period === "total" ? uiText("administration:cumulative") : v.period === "monthly" ? uiText("administration:deskMonthly") : v.period}</td>
                       {isSuper && (
                         <td className="admin-resource-actions">
                           <Button variant="outline" onClick={() => select(v)}>{uiText("administration:adjustTheUpperLimit")}</Button>

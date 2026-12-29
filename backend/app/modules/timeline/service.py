@@ -5,6 +5,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from sqlalchemy import and_, case, func, select
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.orm import Session
 
 from app.core import audit
@@ -28,24 +29,50 @@ def create_timeline(db: Session, ctx: ProjectContext, data: schemas.TimelineIn) 
     return t
 
 
-def list_timelines(db: Session, project_id: uuid.UUID):
-    return db.execute(timeline_cards(project_id)).mappings().all()
+def list_timelines(db: Session, project_id: uuid.UUID, *, frames: bool = False):
+    query = timeline_cards(project_id)
+    if frames:
+        # Only the edit shelf asks for a contact sheet. Bound the join before aggregation
+        # and keep the clip identity even when two clips reuse the same shot.
+        clips = (
+            _pictures(project_id)
+            .add_columns(
+                TimelineItem.id,
+                TimelineItem.ordinal,
+                TimelineItem.duration_ms,
+                func.coalesce(Shot.title, TimelineItem.note).label("title"),
+            )
+            .limit(8)
+            .correlate(Timeline)
+            .subquery()
+        )
+        frame = func.jsonb_build_object(
+            "id",
+            clips.c.id,
+            "title",
+            clips.c.title,
+            "duration_ms",
+            clips.c.duration_ms,
+            "poster_hash",
+            clips.c.poster_hash,
+        )
+        frames_query = select(
+            func.jsonb_agg(aggregate_order_by(frame, clips.c.ordinal, clips.c.id))
+        ).scalar_subquery()
+        query = query.add_columns(
+            func.coalesce(frames_query, func.jsonb_build_array()).label("frames")
+        )
+    return db.execute(query).mappings().all()
 
 
-def timeline_cards(project_id: uuid.UUID):
-    """Narrow timeline summaries, also usable for a filtered set of works."""
-    clip_count = (
-        select(func.count(TimelineItem.id))
-        .where(TimelineItem.timeline_id == Timeline.id)
-        .scalar_subquery()
-    )
-    # Use the first picture clip's pinned take, or its shot's selected take.
-    poster = (
+def _pictures(project_id: uuid.UUID):
+    """Use each clip's pinned take, otherwise the selected take for that shot."""
+    return (
         select(
             func.coalesce(
                 Generation.thumbnail_hash,
                 case((Generation.output_type == "image", Generation.output_blob_hash)),
-            )
+            ).label("poster_hash")
         )
         .select_from(TimelineItem)
         .outerjoin(Shot, and_(Shot.id == TimelineItem.shot_id, Shot.project_id == project_id))
@@ -59,9 +86,17 @@ def timeline_cards(project_id: uuid.UUID):
         )
         .where(TimelineItem.timeline_id == Timeline.id)
         .order_by(TimelineItem.ordinal, TimelineItem.id)
-        .limit(1)
+    )
+
+
+def timeline_cards(project_id: uuid.UUID):
+    """Narrow timeline summaries, also usable for a filtered set of works."""
+    clip_count = (
+        select(func.count(TimelineItem.id))
+        .where(TimelineItem.timeline_id == Timeline.id)
         .scalar_subquery()
     )
+    poster = _pictures(project_id).limit(1).scalar_subquery()
     query = (
         select(
             Timeline.id,

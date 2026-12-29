@@ -1,7 +1,8 @@
+import { FrameDock, InputStills, FrameLink, type FrameRef } from "./FrameRoom";
 import { useI18n } from "@/lib/i18n";
 import { formatLocale, currentLanguage } from "@/lib/localization";
 import { CanvasModelSelect } from "./CanvasModelSelect";
-import { defaultCreationProvider, creationProviderLabel } from "@/lib/model-selection";
+import { defaultCreationProvider } from "@/lib/model-selection";
 import { SearchField } from "@/components/ui/search-field";
 import SkillPicker from "@/components/SkillPicker";
 import { createContext, useContext, useState, useEffect } from "react";
@@ -10,12 +11,14 @@ import {
   Handle,
   Position,
   NodeResizer,
-  NodeToolbar,
   useUpdateNodeInternals,
   type NodeProps,
 } from "@xyflow/react";
 import {
   FileText,
+  Crop,
+  Video,
+  Expand,
   ImagePlus,
   SlidersHorizontal,
   Sparkles,
@@ -50,6 +53,9 @@ import { shotChoices } from "@/lib/shotLabels";
 export const CanvasActions = createContext<{
   providers?: ProviderConfig[];
   projectId: string;
+  workspace: HTMLDivElement|null;
+  compose:(id:string)=>void;
+  clearFrame:()=>void;
   editImage: (g: Generation) => void;
   reuse: boolean;
   mentionOptions: (id: string) => MentionOption[];
@@ -58,15 +64,18 @@ export const CanvasActions = createContext<{
   single: boolean;
   running: boolean;
   run: (id: string) => void;
-  references: (id: string) => { id: string; label: string; image: boolean }[];
+  references: (id: string) => FrameRef[];
   disconnect: (id: string) => void;
   update: (id: string, patch: Partial<NodeData>) => void;
   settings: (id: string) => void;
   versions: (id: string) => void;
-  branch: (id: string, image: boolean, generation?: Generation) => void;
+  branch: (id: string, image: boolean, generation?: Generation, motion?:boolean) => void;
   split: (id: string, generation: Generation) => void;
 }>({
   projectId: "",
+  workspace:null,
+  clearFrame:()=>{},
+  compose:()=>{},
   editImage: () => {},
   reuse: false,
   mentionOptions: () => [],
@@ -192,12 +201,9 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
     );
   return (
     <div className={`canvas-node-wrap ${editing ? "is-editing" : ""}`}>
-      <NodeToolbar
-        isVisible={editing}
-        position={Position.Top}
-        offset={14}
-        className="canvas-node-actions nodrag nopan"
-      >
+      {editing && <FrameDock id={id} parent={actions.workspace} clear={actions.clearFrame}>
+        <div className="canvas-node-actions nodrag nopan">
+        {!actions.busy && <FrameLink id={id} data={data} projectId={actions.projectId}/>}
         <Button
           size="sm"
           variant="ghost"
@@ -211,7 +217,7 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
             variant="ghost"
             onClick={() => actions.versions(id)}
           >
-            <Images size={14} />{uiText("canvas:versionAndEditing")}</Button>
+            <Images size={14} />{uiText("canvas:versionsShort")}</Button>
         )}
         {(data.kind === "text" || (kind === "image" && src)) && (
           <Button
@@ -233,7 +239,7 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
             disabled={actions.busy}
             onClick={() => actions.split(id, version)}
           >
-            <Grid2X2 size={14} />{uiText("canvas:splitTheImage")}</Button>
+            <Grid2X2 size={14} />{uiText("canvas:splitShort")}</Button>
         )}
         {["grid_split", "canvas_edit"].includes(
           version?.input_refs?.operation ?? "",
@@ -251,115 +257,11 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
             variant="ghost"
             disabled={actions.busy}
             onClick={() => actions.editImage(version)}
-          >{uiText("canvas:drawingAndCutting")}</Button>
+          ><Crop size={14}/>{uiText("canvas:drawingAndCutting")}</Button>
         )}
-      </NodeToolbar>
-      <div
-        className={`canvas-card ${selected ? "is-selected" : ""} ${src ? "has-media" : ""} ${data.kind === "text" ? "is-note" : ""}`}
-      >
-        <div className="canvas-card-head">
-          <span className="canvas-kind">
-            {data.kind === "text" ? (
-              <FileText size={13} />
-            ) : kind === "video" ? (
-              <Film size={13} />
-            ) : kind === "audio" ? (
-              <Music size={13} />
-            ) : (
-              <ImagePlus size={13} />
-            )}{" "}
-            {data.kind === "generate"
-              ? uiText("canvas:generate") +
-                ({ image: uiText("common:image"), video: uiText("gen.video"), audio: uiText("canvas:sound") }[kind] || kind)
-              : labels[data.kind]}
-          </span>
-          {data.status && (
-            <span className={`canvas-status status-${data.status}`}>
-              {data.reused ? uiText("canvas:reused") : (statuses[data.status] ?? data.status)}
-            </span>
-          )}
+      {kind==="image"&&version?.output_blob_hash&&<Button size="sm" variant="ghost" disabled={actions.busy} onClick={()=>actions.branch(id,true,version,true)}><Video size={14}/>{uiText("canvas:animateFrame")}</Button>}
         </div>
-        <div className="canvas-node-title" title={data.label}>
-          {data.label}
-        </div>
-        {src ? (
-          <div className="canvas-node-media nodrag nopan nowheel">
-            {kind === "image" ? (
-              <button
-                className="canvas-image-open"
-                aria-label={uiText("canvas:zoomInOnLabel", { label: data.label })}
-                onClick={() => setLarge(true)}
-              >
-                <CanvasMedia {...cardMedia} />
-              </button>
-            ) : (
-              <CanvasMedia {...cardMedia} />
-            )}
-          </div>
-        ) : data.kind === "text" ? (
-          <div className="canvas-note-body">
-            {editing ? (
-              <textarea
-                className="nodrag nopan nowheel"
-                aria-label={uiText("canvas:nodeText")}
-                placeholder={uiText("canvas:writeStoriesShotsOrInspirations")}
-                maxLength={10000}
-                value={data.text}
-                disabled={actions.busy}
-                onChange={(e) => actions.update(id, { text: e.target.value })}
-              />
-            ) : (
-              <p>{data.text || uiText("canvas:selectThisOptionAndWriteDownYourFirstIdea")}</p>
-            )}
-          </div>
-        ) : (
-          <button
-            className="canvas-node-placeholder nodrag nopan"
-            onClick={() =>
-              data.target_id ? actions.versions(id) : actions.settings(id)
-            }
-          >
-            {versions.isFetching ? (
-              <Loader2 className="animate-spin" size={25} />
-            ) : (
-              <ImagePlus size={28} strokeWidth={1.2} />
-            )}
-            <span>
-              {versions.isFetching
-                ? uiText("canvas:loadingMediaVersions")
-                : versions.error
-                  ? uiText("canvas:materialReadingFailedClickToRetryOrSelectA")
-                  : versionId
-                    ? uiText("canvas:theFixedVersionIsCurrentlyUnavailableClickToCheck")
-                    : data.kind === "generate"
-                      ? uiText("canvas:nextFrame")
-                      : uiText("canvas:selectACreativeMaterial")}
-            </span>
-            <small>
-              {data.kind === "generate"
-                ? uiText("canvas:selectAndFillInThePromptWordsToSetThe")
-                : uiText("canvas:referenceImagesVideosOrSoundsFromTheProject")}
-            </small>
-          </button>
-        )}
-        <div className="canvas-ports">
-          <span>
-            {version?.input_refs?.operation === "grid_split"
-              ? uiText("canvas:originalImageGridValue", { value: (version.input_refs.cell_index ?? 0) + 1 })
-              : versionId
-                ? uiText("canvas:pinnedVersion")
-                : src
-                  ? uiText("canvas:followingTheAdoptedVersion")
-                  : data.kind === "text"
-                    ? uiText("canvas:creativeText")
-                    : data.target_id
-                      ? uiText("canvas:projectReference")
-                      : uiText("canvas:notSet")}
-          </span>
-          <span>{kind === "image" && src ? uiText("canvas:imageReference") : uiText("canvas:text")}</span>
-        </div>
-      </div>
-      {editing && data.kind === "generate" && (
+        {data.kind === "generate" && (
         <div className="canvas-node-composer nodrag nopan nowheel">
           {!!references.length && (
             <div className="canvas-reference-chips">
@@ -371,13 +273,13 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
                   aria-label={uiText("canvas:removeReferenceLabel", { label: ref.label })}
                   onClick={() => actions.disconnect(ref.id)}
                 >
-                  {ref.image ? <ImagePlus size={12} /> : <FileText size={12} />}
+                  {ref.hash?<img alt="" src={blobUrl(actions.projectId,ref.hash,"thumbnail")}/>:ref.image ? <ImagePlus size={12} /> : <FileText size={12} />}
                   <span>{ref.label}</span> ×
                 </button>
               ))}
             </div>
           )}
-          <label>{uiText("canvas:thisShotWhatDoYouWantToCapture")}<CanvasMentionInput
+          <label><span className="sr-only">{uiText("canvas:thisShotWhatDoYouWantToCapture")}</span><CanvasMentionInput
               value={data.text}
               disabled={actions.busy}
               options={actions.mentionOptions(id)}
@@ -398,15 +300,6 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
               actions.update(id, { generate: { ...data.generate, skills } })
             }
           />
-          <div>
-            <span>
-              {provider ? creationProviderLabel(actions.providers, provider) : uiText("canvas:theModelHasNotBeenSelectedYet")}{uiText("canvas:countCandidate", { count: data.generate.count })}</span>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => actions.settings(id)}
-            >{uiText("canvas:parametersAndOwnership")}</Button>
-          </div>
           <CanvasModelSelect providers={actions.providers} generate={data.generate} update={patch => actions.update(id, patch)} disabled={actions.busy || actions.running}>
             <Button
               disabled={
@@ -435,15 +328,118 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
               onClick={() => void capabilities.refetch()}
             >{uiText("canvas:serviceCapabilityReadingFailedClickToTryAgain")}</button>
           )}
-          <small>
-            {!data.target_id
-              ? uiText("canvas:firstSelectTheShotOrAssetToWhichTheResult")
-              : actions.reuse
-                ? uiText("canvas:theUnchangedUpstreamResultsWillBeReusedThisNode")
-                : uiText("canvas:thisNodeHasUpstreamDependenciesTheUpstreamGenerationNodes")}
-          </small>
+          {!data.target_id && <button className="frame-associate" disabled={actions.busy} onClick={()=>actions.settings(id)}>{uiText("canvas:firstSelectTheShotOrAssetToWhichTheResult")}</button>}
+          {data.target_id && references.length>0 && <small>{actions.reuse?uiText("canvas:theUnchangedUpstreamResultsWillBeReusedThisNode"):uiText("canvas:thisNodeHasUpstreamDependenciesTheUpstreamGenerationNodes")}</small>}
         </div>
       )}
+      </FrameDock>}
+      <div
+        data-type={data.kind} data-motion={kind} className={`canvas-card ${selected ? "is-selected" : ""} ${src ? "has-media" : ""} ${data.kind === "text" ? "is-note" : ""}`}
+      >
+        <div className="canvas-card-head">
+          <span className="canvas-kind">
+            {data.kind === "text" ? (
+              <FileText size={13} />
+            ) : kind === "video" ? (
+              <Film size={13} />
+            ) : kind === "audio" ? (
+              <Music size={13} />
+            ) : (
+              <ImagePlus size={13} />
+            )}{" "}
+            {data.kind === "generate"
+              ? uiText("canvas:generate") +
+                ({ image: uiText("common:image"), video: uiText("gen.video"), audio: uiText("canvas:sound") }[kind] || kind)
+              : labels[data.kind]}
+          </span>
+          {data.status && (
+            <span className={`canvas-status status-${data.status}`}>
+              {data.reused ? uiText("canvas:reused") : (statuses[data.status] ?? data.status)}
+            </span>
+          )}
+        </div>
+        <div className="canvas-node-title" title={data.label}>
+          {data.label}
+        </div>
+        {src ? (
+          <div className={kind==="image"?"canvas-node-media":"canvas-node-media nodrag nopan nowheel"}
+            onDoubleClick={e=>{if(kind==="image"){e.stopPropagation();setLarge(true)}}}>
+            {kind==="image" && <CanvasMedia {...cardMedia} />}
+            {kind === "image" ? (
+              <button
+                className="canvas-image-open nodrag nopan"
+                aria-label={uiText("canvas:zoomInOnLabel", { label: data.label })}
+                onClick={() => setLarge(true)}
+              >
+                <Expand size={16}/>
+              </button>
+            ) : (
+              <CanvasMedia {...cardMedia} />
+            )}
+          </div>
+        ) : data.kind === "text" ? (
+          <div className="canvas-note-body">
+            {editing ? (
+              <textarea
+                className="nodrag nopan nowheel"
+                aria-label={uiText("canvas:nodeText")}
+                placeholder={uiText("canvas:writeStoriesShotsOrInspirations")}
+                maxLength={10000}
+                value={data.text}
+                disabled={actions.busy}
+                onChange={(e) => actions.update(id, { text: e.target.value })}
+              />
+            ) : (
+              <p>{data.text || uiText("canvas:selectThisOptionAndWriteDownYourFirstIdea")}</p>
+            )}
+          </div>
+        ) : (
+          <button
+            className="canvas-node-placeholder nodrag nopan"
+            onClick={() =>
+              data.kind==="generate" && !versionId && data.target_id && !versions.error ? actions.compose(id):data.target_id?actions.versions(id):actions.settings(id)
+            }
+          >
+            {versions.isFetching ? (
+              <Loader2 className="animate-spin" size={25} />
+            ) : (
+              <InputStills items={references} projectId={actions.projectId}/>
+            )}
+            <span>
+              {versions.isFetching
+                ? uiText("canvas:loadingMediaVersions")
+                : versions.error
+                  ? uiText("canvas:materialReadingFailedClickToRetryOrSelectA")
+                  : versionId
+                    ? uiText("canvas:theFixedVersionIsCurrentlyUnavailableClickToCheck")
+                    : data.kind === "generate"
+                      ? data.target_id ? uiText("canvas:startNext") : uiText("canvas:pickTarget")
+                      : uiText("canvas:selectACreativeMaterial")}
+            </span>
+            <small>
+              {data.kind === "generate"
+                ? data.text || uiText("canvas:composeNext")
+                : uiText("canvas:referenceImagesVideosOrSoundsFromTheProject")}
+            </small>
+          </button>
+        )}
+        <div className="canvas-ports">
+          <span>
+            {version?.input_refs?.operation === "grid_split"
+              ? uiText("canvas:originalImageGridValue", { value: (version.input_refs.cell_index ?? 0) + 1 })
+              : versionId
+                ? uiText("canvas:pinnedVersion")
+                : src
+                  ? uiText("canvas:followingTheAdoptedVersion")
+                  : data.kind === "text"
+                    ? uiText("canvas:creativeText")
+                    : data.target_id
+                      ? uiText("canvas:projectReference")
+                      : uiText("canvas:notSet")}
+          </span>
+          <span>{kind === "image" && src ? uiText("canvas:imageReference") : uiText("canvas:text")}</span>
+        </div>
+      </div>
       {data.kind === "generate" && (
         <>
           <Handle
@@ -472,11 +468,12 @@ export function CanvasCard({ id, data, selected }: NodeProps<CanvasNode>) {
       />
       {data.kind !== "text" &&
         kind === "image" &&
-        (src || data.kind === "generate") && (
+        (src || data.kind === "generate" || versions.isPending) && (
           <Handle
             type="source"
             position={Position.Right}
             id="image"
+            isConnectableStart={Boolean(src) || data.kind === "generate"}
             className="image-port"
             style={{ top: "68%" }}
             title={uiText("canvas:imageOutput")}

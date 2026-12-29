@@ -1,14 +1,14 @@
 import { useI18n } from "@/lib/i18n";
-import { useRef, type RefObject, type ReactNode } from "react";
+import { forwardRef, useRef, type RefObject, type ReactNode } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { MoreHorizontal } from "lucide-react";
 import { Button } from "./button";
 import { cn } from "@/lib/utils";
 
-function MenuSurface({ opener, ...props }: DropdownMenu.DropdownMenuContentProps & {
+const MenuSurface = forwardRef<HTMLDivElement, DropdownMenu.DropdownMenuContentProps & {
   opener: RefObject<HTMLButtonElement>;
-}) {
-  return <DropdownMenu.Content collisionPadding={8} loop data-action-menu
+}>(function MenuSurface({ opener, ...props }, ref) {
+  return <DropdownMenu.Content ref={ref} collisionPadding={8} loop data-action-menu
     onEscapeKeyDown={event => {
       // Radix listens during capture. Leave the first Escape to the search field.
       const field = event.target;
@@ -23,7 +23,7 @@ function MenuSurface({ opener, ...props }: DropdownMenu.DropdownMenuContentProps
     }}
     {...props}
   />;
-}
+});
 
 /** Header and object menus share Radix placement, roving focus and dismissal. */
 export function HeaderMenu({

@@ -1,3 +1,4 @@
+import { Stamp } from "./DeskUI";
 import { useI18n } from "@/lib/i18n";
 import { message as uiText } from "@/lib/localization";
 import { useQuery } from "@tanstack/react-query";
@@ -7,7 +8,6 @@ import { StudioSelect } from "@/components/ui/studio-select";
 import { api } from "@/lib/api";
 import { money, points } from "@/lib/billing";
 import {
-  date,
   Empty,
   ErrorNotice,
   Heading,
@@ -212,7 +212,7 @@ export default function AdminAudit() {
                       </td>
                       <td>
                         <span className="admin-resource-label" aria-hidden="true">{uiText("administration:time")}</span>
-                        {date(r.created_at)}
+                        <Stamp value={r.created_at} />
                       </td>
                       <td>
                         <span className="admin-resource-label" aria-hidden="true">{uiText("administration:reason")}</span>

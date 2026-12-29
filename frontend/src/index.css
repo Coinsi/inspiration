@@ -157,58 +157,25 @@
   .glass {
     background: hsl(var(--card));
   }
-  .workbench-focus {
-    @apply grid overflow-hidden rounded-2xl border bg-card md:grid-cols-[minmax(0,1fr)_34%];
-    background-image: radial-gradient(
-      ellipse at top left,
-      hsl(var(--primary) / 0.075),
-      transparent 65%
-    );
+  .studio-button {
+    --primary: 161 47% 77%;
+    --primary-fg: 165 50% 10%;
+    --primary-strong: 161 50% 84%;
+    font-variant-numeric: tabular-nums;
+    transition-property: color, background-color, border-color, box-shadow, scale;
+    transition-duration: 160ms;
   }
-  .workbench-overview-heading h2 {
-    font: 500 clamp(1.75rem, 3vw, 2.75rem)/1.2 var(--font-editorial);
-    overflow-wrap: anywhere;
+  .light .studio-button {
+    --primary: 165 57% 27%;
+    --primary-fg: 157 26% 99%;
+    --primary-strong: 165 60% 22%;
   }
-  .workbench-cover {
-    position: relative;
-    min-height: clamp(140px, 20vh, 240px);
-    overflow: hidden;
-  }
-  .workbench-cover > :first-child { position: absolute; inset: 0; }
-  .workbench-cover-caption {
-    display: flex; align-items: center; gap: 8px;
-    position: absolute;
-    inset: auto 0 0;
-    padding: 32px 18px 12px;
-    background: linear-gradient(transparent, rgb(0 0 0 / .82));
-    color: white;
-    font-size: 12px;
-    overflow-wrap: anywhere;
-  }
-  .workbench-cover-link { position: absolute; inset: 0; }
-  .workbench-cover-link:focus-visible { outline: 2px solid white; outline-offset: -4px; }
-  .workbench-cover-link:hover .workbench-cover-caption { text-decoration: underline; }
-  .workbench-cover-caption svg { flex-shrink: 0; }
-  @media (max-width: 639px) {
-    .workbench-stages { gap: 0; border-block: 1px solid hsl(var(--border)); }
-    .workbench-stages .workbench-stage {
-      display: grid;
-      grid-template-columns: 20px minmax(0, 1fr) auto;
-      gap: 2px 12px;
-      align-items: center;
-      padding: 12px 2px;
-      border: 0;
-      border-radius: 0;
+  .studio-button > svg.lucide { flex-shrink: 0; stroke-width: 1.75; }
+  @media (prefers-reduced-motion: no-preference) {
+    .studio-button:active:not(:disabled, [aria-disabled="true"]) {
+      scale: .975;
+      transition-duration: 65ms;
     }
-    .workbench-stages .workbench-stage + .workbench-stage { border-top: 1px solid hsl(var(--border)); }
-    .workbench-stage > div:first-child { grid-row: span 2; margin: 0; }
-    .workbench-stage > div:first-child span { display: none; }
-    .workbench-stage > h3 { grid-area: 1 / 2; }
-    .workbench-stage > p { grid-area: 2 / 2; min-height: 0; margin: 0; }
-    .workbench-stage > div:last-child { grid-area: 1 / 3 / span 2; gap: 6px; margin: 0; padding: 0; border: 0; }
-  }
-  .workbench-stage {
-    @apply min-w-0 rounded-xl border bg-card p-4 transition-colors hover:border-border-strong hover:bg-surface;
   }
   .font-code,
   .font-mono-tnum {

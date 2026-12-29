@@ -7,6 +7,7 @@ from app.core.localization import display
 from app.models.agent import AgentRun
 from app.models.canvas import Canvas, CanvasRun
 from app.models.conversation import ConversationMessage
+from app.models.generation import Generation
 from app.models.generation import GenerationJob as Job
 from app.models.library import LibraryMedia, MediaVersion
 from app.models.media_index import MediaIndex
@@ -45,7 +46,9 @@ def projection(model, kind, title, target_type, target_id, available, provider, 
         model.id.label("id"),
         literal(kind).label("kind"),
         title.label("target_name"),
-        (literal(target_type) if isinstance(target_type, str) else target_type).label("target_type"),
+        (literal(target_type) if isinstance(target_type, str) else target_type).label(
+            "target_type"
+        ),
         target_id.label("target_id"),
         available.label("target_available"),
         (normalized(model.status) if status is None else status).label("status"),
@@ -59,7 +62,9 @@ def projection(model, kind, title, target_type, target_id, available, provider, 
         literal(None, String).label("model_name"),
         literal(0).label("result_count"),
         literal(False).label("has_warnings"),
-        (literal(None, JSONB) if scene_progress is None else scene_progress).label("scene_progress"),
+        (literal(None, JSONB) if scene_progress is None else scene_progress).label(
+            "scene_progress"
+        ),
     )
 
 
@@ -202,8 +207,32 @@ def catalog(db, ctx, status="", operation="", search="", offset=0, limit=24, cat
         .mappings()
         .all()
     )
+    # Fetch one visual output per visible job, never the full library or a
+    # thumbnail from the target's current (potentially unrelated) selection.
+    items = [dict(row) for row in rows[:limit]]
+    job_ids = [
+        item["id"] for item in items if item["kind"] == "generation" and item["result_count"]
+    ]
+    if job_ids:
+        previews = db.execute(
+            select(Generation.job_id, Generation.output_blob_hash)
+            .where(
+                Generation.project_id == ctx.project.id,
+                Generation.job_id.in_(job_ids),
+                Generation.is_job_output(),
+                Generation.output_blob_hash.is_not(None),
+                Generation.output_type.in_(("image", "video")),
+                Generation.provider != "mock",
+            )
+            .distinct(Generation.job_id)
+            .order_by(Generation.job_id, Generation.created_at, Generation.id)
+        )
+        hashes = dict(previews.all())
+        for item in items:
+            if item["kind"] == "generation" and item["id"] in hashes:
+                item["preview_hash"] = hashes[item["id"]]
     return {
-        "items": [dict(r) for r in rows[:limit]],
+        "items": items,
         "counts": counts,
         "total": sum(counts.get(s, 0) for s in selected),
         "has_more": len(rows) > limit,

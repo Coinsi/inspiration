@@ -1,3 +1,4 @@
+import { Stamp } from "./DeskUI";
 import { useI18n } from "@/lib/i18n";
 import { message as uiText, localizedData, currentLanguage } from "@/lib/localization";
 import { useEffect, useRef, useState } from "react";
@@ -9,7 +10,6 @@ import { useAuth } from "@/lib/auth";
 import { financePath, isOrderQueue, issueLabel, queueLabel, type Operations } from "@/lib/billingFinance";
 import {
   billingCurrencies,
-  billingDate,
   currencyDecimals,
   decimalAmount,
   money,
@@ -340,6 +340,7 @@ function BillingManager({ viewerId }: { viewerId: string }) {
               ))}
             </StudioSelect>
           </div>
+          {!!filtered.length && <OrderSummary rows={filtered} />}
           {filtered.length ? (
             <div className="admin-table-scroll">
               <table className="admin-resource-table" role="table" aria-label={uiText("administration:paymentOrders")}>
@@ -359,9 +360,7 @@ function BillingManager({ viewerId }: { viewerId: string }) {
                   {filtered.map((item) => (
                     <tr key={item.id}>
                       <td>
-                        <span className="billing-table-id" title={item.id}>
-                          {item.id}
-                        </span>
+                        <span className="ops-order-id" title={item.id}>#{item.id.slice(-8)}</span>
                         <small className="billing-table-note">
                           {item.user_email || item.user_id}
                         </small>
@@ -377,7 +376,7 @@ function BillingManager({ viewerId }: { viewerId: string }) {
                       </td>
                       <td>
                         <span className="admin-resource-label" aria-hidden="true">{uiText("administration:payment")}</span>
-                        {money(item.amount_minor, item.currency)}
+                        <strong className="ops-price">{money(item.amount_minor, item.currency)}</strong>
                         <small className="billing-table-note">
                           {item.provider_name}
                         </small>
@@ -396,7 +395,7 @@ function BillingManager({ viewerId }: { viewerId: string }) {
                       </td>
                       <td>
                         <span className="admin-resource-label" aria-hidden="true">{uiText("administration:created")}</span>
-                        {billingDate(item.created_at)}
+                        <Stamp value={item.created_at} />
                       </td>
                       <td className="admin-resource-actions">
                         <Button
@@ -1437,5 +1436,27 @@ function AdminRefundForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+function OrderSummary({ rows }: { rows: PaymentOrder[] }) {
+  const { t } = useI18n();
+  const paid = rows.filter(row => row.status === "paid" || row.status === "completed");
+  const net = new Map<string, number>();
+  for (const row of paid) {
+    net.set(row.currency, (net.get(row.currency) ?? 0) + row.amount_minor - row.refunded_minor);
+  }
+  return (
+    <div className="ops-ledger">
+      <div>
+        <span>{t("administration:deskNet")}</span>
+        {net.size ? Array.from(net, ([currency, total]) => (
+          <strong key={currency}>{money(total, currency)}</strong>
+        )) : <strong>—</strong>}
+      </div>
+      <div><span>{t("administration:deskPaid")}</span><strong>{paid.length}</strong></div>
+      <div><span>{t("administration:deskPending")}</span><strong>{rows.filter(row => row.status === "pending").length}</strong></div>
+      <div><span>{t("administration:deskPageCount")}</span><strong>{rows.length}</strong></div>
+    </div>
   );
 }

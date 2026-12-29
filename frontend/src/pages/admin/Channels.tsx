@@ -8,41 +8,7 @@ import { useI18n } from "@/lib/i18n";
 import { amount, date, Empty, ErrorNotice, Heading, Loading, useFilters } from "./shared";
 import { duration, MorePager, ratio } from "./OperationalUI";
 
-type Route = {
-  model?: string;
-  channel?: string;
-  unassigned: boolean;
-  request_type: string;
-  total: number;
-  success: number;
-  failed: number;
-  canceled: number;
-  uncertain: number;
-  switched: number;
-  switched_success: number;
-  timeouts: number;
-  limited: number;
-  actual?: number;
-  unknown: number;
-  avg_seconds?: number;
-  p95_seconds?: number;
-  queue_seconds?: number;
-};
-type Report = { items: Route[]; since: string; until: string; more: boolean };
-
-function drill(row: Route, report: Report, state = "") {
-  const filters = new URLSearchParams({
-    kind: "generation",
-    request_type: row.request_type,
-    since: report.since,
-    until: report.until,
-    order: "updated",
-  });
-  if (row.model) filters.set("model", row.model);
-  if (row.channel || row.unassigned) filters.set("channel", row.channel || "@unassigned");
-  if (state) filters.set("state", state);
-  return "/admin/tasks?" + filters;
-}
+import {channelTasks as drill, type ChannelReport as Report} from "./reports";
 
 export default function Channels() {
   const { t } = useI18n();

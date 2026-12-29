@@ -4,7 +4,9 @@ import { DocumentToolbar, ProjectDocumentCards, type DocumentLayout, type Docume
 import { StudioSelect } from "@/components/ui/studio-select";
 import "./cuts.css";
 import "./editing-workspace.css";
+import "./cut-room.css";
 import { Film, Plus, X } from "lucide-react";
+import { CutShelf } from "@/components/CutShelf";
 import { TimelineStudio } from "@/components/TimelineStudio";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -32,9 +34,12 @@ export default function Cuts() {
   const toast = useToast();
   const confirm = useConfirm();
 
-  const timelineQuery = useQuery({
-    queryKey: ["timelines", projectId],
-    queryFn: () => api.get<Timeline[]>(`${base}/timelines`),
+  const showFrames = !selected && layout === "grid";
+  const timelineQuery = useQuery<Timeline[]>({
+    queryKey: showFrames ? ["timelines", projectId, "shelf"] : ["timelines", projectId],
+    queryFn: ({ signal }) => api.get<Timeline[]>(base + "/timelines" + (showFrames ? "?frames=true" : ""), { signal }),
+    placeholderData: () => qc.getQueryData<Timeline[]>(showFrames
+      ? ["timelines", projectId] : ["timelines", projectId, "shelf"]),
   });
   const timelines = timelineQuery.data;
   const { data: baselines } = useQuery({
@@ -109,7 +114,7 @@ export default function Cuts() {
     sort === "name" ? a.name.localeCompare(b.name, lang)
       : (b.updated_at || b.created_at || "").localeCompare(a.updated_at || a.created_at || ""));
   return (
-    <div className={selected ? "cuts-page" : "writing-library"}>
+    <div className={selected ? "cuts-page" : "writing-library cut-library"}>
       {selected ? <h1 className="sr-only">{tr("cuts.title")}</h1> : (
         <>
           <header className="writing-library-header">
@@ -169,6 +174,7 @@ export default function Cuts() {
       )}
 
       {!selected && timelineQuery.isSuccess && (matches?.length ? (
+        showFrames ? <CutShelf project={projectId!} cuts={matches} work={search.get("work")} /> :
         <ProjectDocumentCards layout={layout} icon={Film} action={uiText("editing:openEditor")} items={matches.map(t => ({
           id: t.id, name: t.name, to: `?timeline=${encodeURIComponent(t.id)}`,
           updated: t.updated_at,
@@ -193,7 +199,7 @@ export default function Cuts() {
           timelines={timelines || []}
           shots={shots || []}
           headerAction={
-            <Button variant="outline" size="sm" onClick={() => setCreateOpen(!createOpen)}>
+            <Button variant="outline" size="sm" aria-label={uiText("editing:newTimeline")} aria-expanded={createOpen} title={uiText("editing:newTimeline")} onClick={() => setCreateOpen(!createOpen)}>
               {createOpen ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
               {uiText("editing:newTimeline")}
             </Button>

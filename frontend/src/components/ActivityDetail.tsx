@@ -1,3 +1,4 @@
+import { TaskFace } from "@/components/TaskPresentation";
 import { message as uiText, formatLocale, currentLanguage } from "@/lib/localization";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -5,7 +6,6 @@ import { ArrowUpRight, RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
 import {
   JOB_LABEL,
-  taskLabel,
   taskError,
   type TaskSummary,
 } from "@/lib/task-center";
@@ -145,14 +145,7 @@ export function ActivityDetail({
   const story = kind === "creative" || kind === "adaptation";
   return (
     <div className="task-detail-body">
-      <div className="task-detail-title">
-        <span className={`task-status status-${s.status}`}>
-          {JOB_LABEL[s.status] || s.status}
-        </span>
-        <h3>{taskLabel(s.operation, s.request_type, currentLanguage())}</h3>
-        <p>{s.target_name}</p>
-      </div>
-      {data.source && <DestinationLink item={data.source} />}
+      <TaskFace row={s}>{data.source && <DestinationLink item={data.source} />}</TaskFace>
       {story && (data.scenes || s.scene_progress) && (
         <section className="activity-section">
           <SceneTaskProgress status={s.status} progress={s.scene_progress} />

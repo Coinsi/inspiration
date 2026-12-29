@@ -1,3 +1,4 @@
+import {CueProof} from "./CaptionProof";
 import { downloadSrt } from "@/lib/shot-captions";
 import { formatLocale } from "@/lib/localization";
 import { Input } from "@/components/ui/input";
@@ -238,7 +239,7 @@ export function TimelineTracks({
   const focused = focusIndex >= 0;
   return (
     <section
-      className="overflow-hidden rounded-xl border bg-panel"
+      data-track={tab} data-focused={focused} className="overflow-hidden rounded-xl border bg-panel cut-track-form"
       aria-label={uiText("editing:audioAndCaptions")}
     >
       {!focused && <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3">
@@ -667,7 +668,7 @@ export function TimelineTracks({
                 const i = focused ? focusIndex : page * 50 + offset;
                 return (
                   <article
-                    key={i}
+                    key={c.id??i} data-focus-cue={focused}
                     className="grid gap-3 rounded-lg border p-3 sm:grid-cols-[9rem_minmax(0,1fr)_2rem]"
                     aria-label={`${uiText("editing:captions")} ${i + 1}`}
                     onFocus={event => {
@@ -717,6 +718,7 @@ export function TimelineTracks({
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>
+                    {focused&&<CueProof cue={c} inspect={onInspect}/>}
                   </article>
                 );
               })}

@@ -682,7 +682,14 @@ export interface Review {
   round_no: number;
   decision: string | null;
 }
+export interface TimelineFrame {
+  id: string;
+  title: string | null;
+  duration_ms: number;
+  poster_hash: string | null;
+}
 export interface Timeline {
+  frames?: TimelineFrame[];
   created_at?: string;
   updated_at?: string;
   clip_count?: number;

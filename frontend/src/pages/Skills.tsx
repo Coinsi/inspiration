@@ -1,7 +1,9 @@
+import { EditorSpace, PageCover } from "@/components/EditorSpace";
+import { ResourceHeading } from "@/components/ResourceHeading";
 import { useI18n } from "@/lib/i18n";
 import { SaveCreative } from "@/components/CreativeEditor";
 import { message as uiText, currentLanguage } from "@/lib/localization";
-import { EffectCover, EffectCoverEditor } from "@/components/EffectCover";
+import { EffectCover } from "@/components/EffectCover";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { SearchField } from "@/components/ui/search-field";
 import { useEffect, useRef, useState } from "react";
@@ -26,7 +28,6 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import "./skills-workspace.css";
-import { SkillOverlay } from "@/components/SkillOverlay";
 import { SkillInstall } from "@/components/SkillInstall";
 import { api } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -146,15 +147,6 @@ function SkillWorkspace({
       setStorageError(true);
     }
   }, [draftKey, draft, baseline, dirty]);
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
   function acceptDraft(value: Skill) {
     setCheckRequired(false);
     setDraft(value);
@@ -387,13 +379,8 @@ function SkillWorkspace({
     </>
   );
   return (
-    <div className="knowledge-page">
-      <header className="knowledge-hero">
-        <div>
-          <h1 id="knowledge-title">{uiText("nav.skills")}</h1>
-        </div>
-        <div className="knowledge-create-actions">
-          <Link to={"/creative?shelf=library&project="+projectId} className="text-sm hover:underline">{uiText("workbench:creative.library")}</Link>
+    <div className="knowledge-page pr-page pr-skills">
+      <ResourceHeading>
           <Button variant="ghost" size="sm" className="knowledge-install-action"
             title={uiText("tasks:installationSkills")} aria-label={uiText("tasks:installationSkills")}
             disabled={busy || !canEdit} onClick={() => setInstallOpen(true)}>
@@ -404,8 +391,7 @@ function SkillWorkspace({
             <Plus size={16} /><span className="knowledge-action-full">{uiText("tasks:createSkill")}</span>
             <span className="knowledge-action-short">{uiText("common.new")}</span>
           </Button>
-        </div>
-      </header>
+      </ResourceHeading>
       <div className="knowledge-toolbar">
         <div className="knowledge-tabs" role="tablist" aria-label={uiText("tasks:skillLibraryRange")}>
           {scopes.map((s, i) => {
@@ -584,7 +570,7 @@ function SkillWorkspace({
                       </button>
                       <div className="knowledge-card-top">
                         <span className={`knowledge-tile tone-${g.key}`}>
-                          <Icon size={23} />
+                          <Icon size={15} /><span>{g.label}</span>
                         </span>
                         <div className="knowledge-card-meta">
                           {!s.cover_image && !s.method_example && <span className="knowledge-cover-note">{uiText("interface:noRenderingsAddedYet")}</span>}
@@ -625,7 +611,7 @@ function SkillWorkspace({
                                 : s.source_metadata?.kind === "file"
                                   ? uiText("tasks:fileImport")
                                   : uiText("tasks:projectMethods")}
-                          <i />{uiText("tasks:skillFileCount", { count: s.file_count })}</span>
+                          {s.file_count ? <><i />{uiText("tasks:skillFileCount", { count: s.file_count })}</> : null}</span>
                         {!s.id ? <>
                           {s.method_id && <Link className="knowledge-reader-action" to={projectMethod(projectId, s.method_id)}>{uiText("tasks:useInProject")}<ArrowUpRight size={13} /></Link>}
                           <button
@@ -756,10 +742,11 @@ function SkillWorkspace({
           }}
         />
       )}
-      <SkillOverlay
+      <EditorSpace
         open={!!draft}
-        className="knowledge-editor"
-        dismissDisabled={busy || coverBusy}
+        dirty={dirty}
+        className="skill-resource knowledge-editor"
+        busy={busy || coverBusy}
         title={draft?.id ? uiText("tasks:editingSkillVersionRevision", { revision: draft.revision }) : uiText("tasks:createSkills")}
         onClose={() => void closeEditor()}
       >
@@ -883,7 +870,7 @@ function SkillWorkspace({
                   />
                   {checkRequired && !draft.name.trim() && <span className="block text-danger">{uiText("tasks:requiredField")}</span>}
                 </label>
-                <EffectCoverEditor value={draft.cover_image ?? ""} onChange={(cover_image) => edit({ cover_image })} onBusyChange={setCoverBusy} />
+                <PageCover value={draft.cover_image ?? ""} title={draft.name} kind={uiText("workbench:creative.skill")} content={draft.description} onChange={(cover_image)=>edit({cover_image})} onBusyChange={setCoverBusy}/>
                 <label className="block text-xs space-y-2">
                   <span>{uiText("tasks:applicableTasks")} <span aria-hidden="true">*</span></span>
                   <textarea required
@@ -929,6 +916,45 @@ function SkillWorkspace({
                   />
                 </label>
               </details>
+              {draft.id && <div className="skill-more-actions">
+                  <Button
+                    variant="outline"
+                    disabled={busy || dirty}
+                    onClick={() =>
+                      void perform(async () => {
+                        const result = await api.post<Skill>(
+                          `${base}/skills/${draft.id}/archive`,
+                          {
+                            revision: draft.revision,
+                            archived: !draft.archived,
+                          },
+                        );
+                        acceptDraft(result);
+                        setArchived(!!result.archived);
+                      })
+                    }
+                  >
+                    {draft.archived ? uiText("tasks:reEnabling") : uiText("tasks:archiveSkills")}
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() =>
+                      void perform(async () => {
+                        if (
+                          dirty &&
+                          !(await confirm({
+                            message: uiText("tasks:loadingTheServerVersionWillReplaceTheCurrentDraft"),
+                          }))
+                        )
+                          return;
+                        acceptDraft(
+                          await api.get<Skill>(`${base}/skills/${draft.id}`),
+                        );
+                      })
+                    }
+                  >{uiText("tasks:loadServerVersion")}</Button>
+              </div>}
             </div>
             <div
               hidden={editorTab !== "files"}
@@ -1117,52 +1143,12 @@ function SkillWorkspace({
                   onClick={() => void perform(save)}
                 >
                   <Save size={15} />{uiText("tasks:saveSkill")}</Button>
-                {draft.id && (
-                  <Button
-                    variant="outline"
-                    disabled={busy || dirty}
-                    onClick={() =>
-                      void perform(async () => {
-                        const result = await api.post<Skill>(
-                          `${base}/skills/${draft.id}/archive`,
-                          {
-                            revision: draft.revision,
-                            archived: !draft.archived,
-                          },
-                        );
-                        acceptDraft(result);
-                        setArchived(!!result.archived);
-                      })
-                    }
-                  >
-                    {draft.archived ? uiText("tasks:reEnabling") : uiText("tasks:archiveSkills")}
-                  </Button>
-                )}
-                {draft.id && (
-                  <Button
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() =>
-                      void perform(async () => {
-                        if (
-                          dirty &&
-                          !(await confirm({
-                            message: uiText("tasks:loadingTheServerVersionWillReplaceTheCurrentDraft"),
-                          }))
-                        )
-                          return;
-                        acceptDraft(
-                          await api.get<Skill>(`${base}/skills/${draft.id}`),
-                        );
-                      })
-                    }
-                  >{uiText("tasks:loadServerVersion")}</Button>
-                )}
+
               </div>
             </div>
           </fieldset>
         )}
-      </SkillOverlay>
+      </EditorSpace>
       <SkillReader
         key={`${reading?.id ?? reading?.name ?? "closed"}:${reading?.revision}`}
         skill={reading}

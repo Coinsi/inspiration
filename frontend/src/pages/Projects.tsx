@@ -24,7 +24,7 @@ import { ActionMenu, ActionMenuItem, ActionMenuSeparator } from "@/components/ui
 import { Button } from "@/components/ui/button";
 import { api, blobUrl, type Project } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { creativeLocationPath, rememberOpenedProject, useRecentCreativeLocation, useRecentProjectIds } from "@/lib/creative-navigation";
+import { creativeLocationPath, rememberOpenedProject, useRecentCreativeLocations, useRecentProjectIds, type CreativeLocation } from "@/lib/creative-navigation";
 import { useI18n } from "@/lib/i18n";
 import { AccountHeaderActions } from "@/components/AccountMenu";
 import { AppearanceControls } from "@/components/AppearanceControls";
@@ -42,13 +42,12 @@ import "./projects.css";
 
 const landscapes = ["harbor", "moonrise", "sunset", "mist", "indigo", "autumn"];
 
-function ResumeProject({ project }: { project: string }) {
-  const recent = useRecentCreativeLocation(project);
+function ResumeProject({ project, recent }: { project: string; recent?: CreativeLocation }) {
   const { t } = useI18n();
   if (!recent) return null;
   const label = {
     chapter: t("account:resumeReading"), script: t("account:resumeWriting"), scene: t("account:resumeBoard"),
-    shot: t("account:resumeShot"), asset: t("account:resumeAsset"), timeline: t("account:resumeCut"),
+    shot: t("account:resumeShot"), asset: t("account:resumeAsset"), timeline: t("account:resumeCut"), canvas: t("account:resumeCanvas"),
   }[recent.kind];
   return <Link className="project-continue" to={creativeLocationPath(project, recent)}
     state={{ resumeCreative: true }} title={label + " · " + recent.title} aria-label={label + " · " + recent.title}>
@@ -138,6 +137,7 @@ export default function Projects() {
   const [search, setSearch] = useState("");
   const home = !intent && !searchParams.has("launch");
   const recentIds = useRecentProjectIds();
+  const resumes = useRecentCreativeLocations(home ? projects : undefined);
   const sortKey = `home.sort.${me?.user.id}`;
   const [preferred, setPreferred] = useState<string>(() => {
     try {
@@ -472,7 +472,7 @@ export default function Projects() {
                         {tr("account:projectCreatedOn", { date: new Date(p.created_at).toLocaleDateString(formatLocale()) })}
                       </time>
                       {p.description && <span title={p.description}>{p.description}</span>}
-                      {home && <ResumeProject project={p.id} />}
+                      {home && <ResumeProject project={p.id} recent={resumes.get(p.id)} />}
                     </p>
                   </article>
                 ))}

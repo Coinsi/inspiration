@@ -6,12 +6,11 @@ import { api, apiUpload } from "@/lib/api";
 import { asDraft, kinds, topics, label, type Draft, type Edition, type Kind } from "@/lib/creative";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Modal } from "@/components/ui/modal";
+import { EditorSpace, ExtraWriting, OriginalCopy, PageCover } from "./EditorSpace";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { Textarea } from "@/components/ui/textarea";
 import { useConfirm } from "@/components/ui/confirm";
 import { useToast } from "@/components/ui/toast";
-import { EffectCoverEditor } from "./EffectCover";
 import { LocalVideo } from "./CreativeVideo";
 
 import { SkillContents, SkillFilesEditor } from "./SkillPackage";
@@ -49,7 +48,7 @@ export function CreativeEditor({ initial, edit, close, done, official = false }:
   official?: boolean;
   initial?: Partial<Draft> & { has_video?: boolean; revision?: number }; edit?: Edition; close: () => void; done?: (item: Edition) => void;
 }) {
-  useI18n();
+  const { t } = useI18n();
   const toast = useToast(), confirm = useConfirm(), qc = useQueryClient();
   const [draft, setDraft] = useState(() => asDraft(initial));
   const [tags, setTags] = useState(draft.tags.join(", ")), [tools, setTools] = useState(draft.required_tools.join(", "));
@@ -118,118 +117,328 @@ export function CreativeEditor({ initial, edit, close, done, official = false }:
       setError(e instanceof Error ? e.message : label("wrong"));
     } finally { setBusy(false); }
   }
-  return <Modal open onClose={() => void attemptClose()} title={label(official ? (edit ? "editOfficial" : "createOfficial") : edit ? "editTitle" : "newTitle")}
-    width={preview ? 1040 : 750} closeDisabled={blocked} bodyClassName="min-h-0 flex flex-col">
-    <div className="min-h-0 flex flex-col">
-      {preview && <div className="h-[min(660px,64dvh)] min-h-0 flex flex-col">
-        <div className="px-5 pt-4 pb-3 space-y-2 break-words">
-          <h2 className="font-semibold text-xl">{draft.title}</h2>
-          <p className="text-muted-foreground text-sm">{draft.description}</p>
+  return (
+    <EditorSpace
+      open
+      busy={blocked}
+      dirty={dirty.current}
+      onClose={() => void attemptClose()}
+      title={label(official ? (edit ? "editOfficial" : "createOfficial") : edit ? "editTitle" : "newTitle")}
+      actions={
+        <div className="editor-actions">
+          <span className="editor-visibility">{label(official ? "draftOnly" : "private")}</span>
+          {draft.kind === "skill" && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={blocked || !draft.body.trim()}
+              onClick={() => setPreview((v) => !v)}
+            >
+              <BookOpen size={15} />
+              {label(preview ? "edit" : "preview")}
+            </Button>
+          )}
+          <Button type="button" onClick={() => void save()} disabled={blocked || draft.body.length > 20000}>
+            {busy && clip ? (
+              <span role="status">
+                {progress < 1
+                  ? label("videoProgress", { n: Math.floor(progress * 100) })
+                  : label("transcoding")}
+              </span>
+            ) : (
+              <>
+                {edit ? <BookmarkPlus size={15} /> : <Plus size={15} />}
+                {label(official ? "saveDraft" : "save")}
+              </>
+            )}
+          </Button>
         </div>
-        <SkillContents skill={skill}/>
-      </div>}
-      <div className="min-h-0 overflow-y-auto overscroll-contain" hidden={preview}>
-      <fieldset className="min-w-0 space-y-4 p-5 text-sm" disabled={blocked}>
-        <div className="flex flex-wrap gap-2">
-          {!edit && kinds.map(kind => <Button key={kind} type="button" size="sm" disabled={!!edit && kind !== draft.kind}
-            aria-pressed={kind === draft.kind} variant={kind === draft.kind ? "default" : "outline"}
-            onClick={() => update({kind})}>{label(kind)}</Button>)}
-          {draft.kind==="skill" && <>
-            <ImportSkill disabled={blocked} onBusy={setImporting} replace={!!(draft.body || draft.title || draft.files.length)}
-              onImport={d=>{update(d); setTools(d.required_tools?.join(", ") || ""); setPreview(true);}}/>
-            <span className="text-xs self-center text-muted-foreground">{label("formats")}</span>
-          </>}
-        </div>
-        <div className="grid gap-3 sm:grid-cols-[1fr_160px]">
-          <label className="grid gap-1.5">{label("title")}
-            <Input id="creative-field-title" maxLength={120} autoFocus={!preview} required value={draft.title} onChange={e => update({title:e.target.value})}/>
-          </label>
-          <div className="grid gap-1.5"><span>{label("category")}</span>
-            <StudioSelect value={draft.category} aria-label={label("category")} onValueChange={category => update({category})}>
-              {topics.map(topic => <option key={topic} value={topic}>{label("topic." + topic)}</option>)}
-            </StudioSelect>
-          </div>
-        </div>
-        <label className="grid gap-1.5">{label("description")}
-          <Input id="creative-field-description" required={official} maxLength={1000} value={draft.description} placeholder={label("descriptionHint")} onChange={e => update({description:e.target.value})}/>
-        </label>
-        <label className="grid gap-1.5">{label(draft.kind === "skill" ? "instructions" : "body")}
-          <Textarea id="creative-field-body" className="min-h-40 resize-y leading-relaxed" rows={7} required maxLength={20000} value={draft.body}
-            onChange={e => update({body:e.target.value})}/>
-          <span className="text-xs text-faint justify-self-end">{draft.body.length} / 20000</span>
-        </label>
-        {draft.kind === "prompt" && <>
-          <label className="grid gap-1.5">{label("negative")}<Textarea rows={2} maxLength={6000} value={draft.negative}
-            onChange={e => update({negative:e.target.value})}/></label>
-          <label className="grid gap-1.5">{label("tags")}<Input value={tags} onChange={e => {setTags(e.target.value);update({});}}/></label>
-        </>}
-        {draft.kind === "skill" && <>
-          <label className="grid gap-1.5">{label("tools")}<Input value={tools} onChange={e => {setTools(e.target.value);update({});}}/>
-            <span className="text-xs text-muted-foreground">{label("toolsHint")}</span></label>
-          <details className="rounded-xl border border-border p-3">
-            <summary className="cursor-pointer">{label("files")} · {draft.files.length}</summary>
-            <div className="mt-3">
-              {official && <p className="text-xs text-muted-foreground mb-3">{label("textFiles")}</p>}
-              <SkillFilesEditor showCategory={false} skill={skill} disabled={blocked}
-                onChange={data=>update({files:data.files ?? []})}
-                run={async fn=>{setImporting(true);try { await fn(); } finally {setImporting(false);}}}/>
+      }
+    >
+      <div className="prompt-desk">
+        {error && (
+          <p role="alert" className="text-sm text-danger">
+            {error}
+          </p>
+        )}
+        {preview && (
+          <div className="h-[min(660px,64dvh)] min-h-0 flex flex-col">
+            <div className="px-5 pt-4 pb-3 space-y-2 break-words">
+              <h2 className="font-semibold text-xl">{draft.title}</h2>
+              <p className="text-muted-foreground text-sm">{draft.description}</p>
             </div>
-          </details>
-        </>}
-        <label className="grid gap-1.5">{label("example")}<Textarea rows={3} maxLength={3000} placeholder={label("exampleHint")}
-          value={draft.example} onChange={e => update({example:e.target.value})}/></label>
-        <details className="rounded-xl border border-border p-3">
-          <summary className="cursor-pointer">{label("cover")}</summary>
-          <div className="mt-3 space-y-3">
-            <EffectCoverEditor value={draft.cover_image} onChange={cover_image => update({cover_image})} onBusyChange={setCoverBusy}/>
-            {official && <div className="creative-upload-video">
-              {clip && <LocalVideo file={clip}/>}
-              <div className="flex flex-wrap items-center gap-2">
-                <input hidden type="file" ref={fileInput} aria-label={label("uploadVideo")}
-                  accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm" onChange={e=>{
-                    const file = e.target.files?.[0];
-                    e.target.value = "";
-                    if (!file) return;
-                    if (!file.size || file.size > 80 * 1024 * 1024) {
-                      toast.push(label("videoLimit"), "error"); return;
-                    }
-                    setError(""); setClip(file); setKeepVideo(false); update({sample_video:""});
-                  }}/>
-                <Button type="button" size="sm" variant="outline" onClick={()=>fileInput.current?.click()}>
-                  <Upload size={15}/>{label(clip || keepVideo ? "replaceVideo" : "uploadVideo")}
-                </Button>
-                {(clip || keepVideo) && <>
-                  <span className="min-w-0 flex-1 truncate text-sm" title={clip?.name}>
-                    {clip?.name ?? label("videoAttached")}
-                  </span>
-                  <Button type="button" size="sm" variant="ghost" onClick={()=>{
-                    setClip(undefined); setKeepVideo(false); update({});
-                  }}>{label("removeVideo")}</Button>
-                </>}
-              </div>
-              {!clip && !keepVideo && <p className="mt-2 text-xs text-muted-foreground">{label("videoLimit")}</p>}
-            </div>}
-            {!clip && !keepVideo && <label className="grid gap-1.5">{label("videoLink")}
-              <Input type="url" value={draft.sample_video} onChange={e => update({sample_video:e.target.value})}/></label>}
+            <SkillContents skill={skill} />
           </div>
-        </details>
-      </fieldset>
-      </div>
-      <div className="shrink-0 border-t border-border bg-card px-4 py-3 sm:px-5 sm:py-4">
-        {error && <p role="alert" className="text-sm text-danger mb-3">{error}</p>}
-        <div className="flex flex-wrap items-center gap-2">
-          {draft.kind==="skill" && <Button type="button" size="sm" variant="outline" disabled={blocked || !draft.body.trim()}
-            onClick={()=>setPreview(v=>!v)}><BookOpen size={15}/>{label(preview?"edit":"preview")}</Button>}
-          <span className="flex-1 text-xs text-muted-foreground"><span className="hidden sm:block">{label(official?"draftOnly":"private")}</span></span>
-          <Button type="button" variant="ghost" disabled={blocked} onClick={() => void attemptClose()}>{label("cancel")}</Button>
-          <Button type="button" onClick={()=>void save()} disabled={blocked || draft.body.length > 20000}>
-            {busy && clip
-              ? <span role="status">{progress < 1 ? label("videoProgress",{n:Math.floor(progress*100)}) : label("transcoding")}</span>
-              : <>{edit ? <BookmarkPlus size={15}/> : <Plus size={15}/>}{label(official?"saveDraft":"save")}</>}</Button>
+        )}
+        <div className="desk-content" hidden={preview}>
+          <aside className="writing-stage">
+            <PageCover
+              value={draft.cover_image}
+              title={draft.title}
+              content={draft.body}
+              kind={label(draft.kind)}
+              onChange={(cover_image) => update({ cover_image })}
+              onBusyChange={setCoverBusy}
+              disabled={blocked}
+            />
+            {initial && <OriginalCopy original={initial} current={draft} />}
+          </aside>
+          <fieldset className="desk-page" disabled={blocked}>
+            <div className="flex flex-wrap gap-2">
+              {!edit &&
+                kinds.map((kind) => (
+                  <Button
+                    key={kind}
+                    type="button"
+                    size="sm"
+                    disabled={!!edit && kind !== draft.kind}
+                    aria-pressed={kind === draft.kind}
+                    variant={kind === draft.kind ? "default" : "outline"}
+                    onClick={() => update({ kind })}
+                  >
+                    {label(kind)}
+                  </Button>
+                ))}
+              {draft.kind === "skill" && (
+                <>
+                  <ImportSkill
+                    disabled={blocked}
+                    onBusy={setImporting}
+                    replace={!!(draft.body || draft.title || draft.files.length)}
+                    onImport={(d) => {
+                      update(d);
+                      setTools(d.required_tools?.join(", ") || "");
+                      setPreview(true);
+                    }}
+                  />
+                  <span className="text-xs self-center text-muted-foreground">{label("formats")}</span>
+                </>
+              )}
+            </div>
+            <div className="desk-title">
+              <label className="grid gap-1.5">
+                {label("title")}
+                <Input
+                  id="creative-field-title"
+                  maxLength={120}
+                  placeholder={t("interface:draftTitle")}
+                  autoFocus={!preview && !edit && window.innerWidth > 800}
+                  required
+                  value={draft.title}
+                  onChange={(e) => update({ title: e.target.value })}
+                />
+              </label>
+              <div className="grid gap-1.5">
+                <span>{label("category")}</span>
+                <StudioSelect
+                  value={draft.category}
+                  aria-label={label("category")}
+                  onValueChange={(category) => update({ category })}
+                >
+                  {topics.map((topic) => (
+                    <option key={topic} value={topic}>
+                      {label("topic." + topic)}
+                    </option>
+                  ))}
+                </StudioSelect>
+              </div>
+            </div>
+            <label className="grid gap-1.5">
+              {label("description")}
+              <Input
+                id="creative-field-description"
+                required={official}
+                maxLength={1000}
+                value={draft.description}
+                placeholder={label("descriptionHint")}
+                onChange={(e) => update({ description: e.target.value })}
+              />
+            </label>
+            <label className="desk-body">
+              {label(draft.kind === "skill" ? "instructions" : draft.kind)}
+              <Textarea
+                id="creative-field-body"
+                placeholder={t(
+                  draft.kind === "skill"
+                    ? "interface:skillExample"
+                    : draft.kind === "fragment"
+                      ? "interface:fragmentExample"
+                      : "interface:pictureExample",
+                )}
+                className="min-h-40 resize-y leading-relaxed"
+                rows={7}
+                required
+                maxLength={20000}
+                value={draft.body}
+                onChange={(e) => update({ body: e.target.value })}
+              />
+              <span className="text-xs text-faint justify-self-end">{draft.body.length} / 20000</span>
+            </label>
+            <ExtraWriting
+              heading={
+                draft.kind === "skill"
+                  ? t("interface:moreSkillFields")
+                  : draft.kind === "prompt"
+                    ? t("interface:morePromptFields")
+                    : label("example")
+              }
+              summary={
+                draft.kind === "skill" ? t("tasks:skillFileCount", { count: draft.files.length }) : undefined
+              }
+            >
+              {draft.kind === "prompt" && (
+                <>
+                  <label className="grid gap-1.5">
+                    {label("negative")}
+                    <Textarea
+                      rows={2}
+                      maxLength={6000}
+                      value={draft.negative}
+                      onChange={(e) => update({ negative: e.target.value })}
+                    />
+                  </label>
+                  <label className="grid gap-1.5">
+                    {label("tags")}
+                    <Input
+                      value={tags}
+                      onChange={(e) => {
+                        setTags(e.target.value);
+                        update({});
+                      }}
+                    />
+                  </label>
+                </>
+              )}
+              {draft.kind === "skill" && (
+                <>
+                  <label className="grid gap-1.5">
+                    {label("tools")}
+                    <Input
+                      value={tools}
+                      onChange={(e) => {
+                        setTools(e.target.value);
+                        update({});
+                      }}
+                    />
+                    <span className="text-xs text-muted-foreground">{label("toolsHint")}</span>
+                  </label>
+                  <details className="rounded-xl border border-border p-3">
+                    <summary className="cursor-pointer">
+                      {label("files")} · {draft.files.length}
+                    </summary>
+                    <div className="mt-3">
+                      {official && <p className="text-xs text-muted-foreground mb-3">{label("textFiles")}</p>}
+                      <SkillFilesEditor
+                        showCategory={false}
+                        skill={skill}
+                        disabled={blocked}
+                        onChange={(data) => update({ files: data.files ?? [] })}
+                        run={async (fn) => {
+                          setImporting(true);
+                          try {
+                            await fn();
+                          } finally {
+                            setImporting(false);
+                          }
+                        }}
+                      />
+                    </div>
+                  </details>
+                </>
+              )}
+              <label className="grid gap-1.5">
+                {label("example")}
+                <Textarea
+                  rows={3}
+                  maxLength={3000}
+                  placeholder={label("exampleHint")}
+                  value={draft.example}
+                  onChange={(e) => update({ example: e.target.value })}
+                />
+              </label>
+            </ExtraWriting>
+            <ExtraWriting
+              heading={t("interface:demoClip")}
+              summary={
+                clip?.name ||
+                t(keepVideo || draft.sample_video ? "interface:provided" : "interface:optionalFields")
+              }
+            >
+              {official && (
+                <div className="creative-upload-video">
+                  {clip && <LocalVideo file={clip} />}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      hidden
+                      type="file"
+                      ref={fileInput}
+                      aria-label={label("uploadVideo")}
+                      accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.webm"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file) return;
+                        if (!file.size || file.size > 80 * 1024 * 1024) {
+                          toast.push(label("videoLimit"), "error");
+                          return;
+                        }
+                        setError("");
+                        setClip(file);
+                        setKeepVideo(false);
+                        update({ sample_video: "" });
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => fileInput.current?.click()}
+                    >
+                      <Upload size={15} />
+                      {label(clip || keepVideo ? "replaceVideo" : "uploadVideo")}
+                    </Button>
+                    {(clip || keepVideo) && (
+                      <>
+                        <span className="min-w-0 flex-1 truncate text-sm" title={clip?.name}>
+                          {clip?.name ?? label("videoAttached")}
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setClip(undefined);
+                            setKeepVideo(false);
+                            update({});
+                          }}
+                        >
+                          {label("removeVideo")}
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                  {!clip && !keepVideo && (
+                    <p className="mt-2 text-xs text-muted-foreground">{label("videoLimit")}</p>
+                  )}
+                </div>
+              )}
+              {!clip && !keepVideo && (
+                <label className="grid gap-1.5">
+                  {label("videoLink")}
+                  <Input
+                    type="url"
+                    value={draft.sample_video}
+                    onChange={(e) => update({ sample_video: e.target.value })}
+                  />
+                </label>
+              )}
+            </ExtraWriting>
+          </fieldset>
         </div>
       </div>
-    </div>
-  </Modal>;
+    </EditorSpace>
+  );
 }
 
 export function SaveCreative({ value, compact = false, title, kind = "prompt" }: {

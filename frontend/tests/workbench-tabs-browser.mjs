@@ -23,12 +23,7 @@ async function checkTabs(width, height) {
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
-    const tabs = page.getByRole("tablist", { name: "工作台视图" });
-    const chat = tabs.getByRole("tab", { name: "创作对话" });
-    const overview = tabs.getByRole("tab", { name: "项目概览" });
-    const panel = page.getByRole("tabpanel", { name: "项目概览" });
     const log = page.getByRole("log", { name: "对话内容" });
-    const bounds = () => Promise.all([chat.boundingBox(), overview.boundingBox()]);
     const checkShell = async () => {
       assert.deepEqual(await page.locator(".app-main").evaluate(el => [window.scrollY, el.scrollTop, el.scrollHeight - el.clientHeight]), [0, 0, 0]);
     };
@@ -41,45 +36,26 @@ async function checkTabs(width, height) {
     await page.goto(url + "&message=msg-8&ordinal=8");
     await waitForOffset(8, 16);
     await page.evaluate(() => document.fonts.ready);
-    const initial = await bounds();
-    const depth = await page.evaluate(() => history.length);
-    await chat.click();
-    assert.equal(await page.evaluate(() => history.length), depth);
+    assert.equal(await page.getByRole("tablist", { name: "工作台视图" }).count(), 0);
+    await checkShell();
     await log.evaluate(el => {
       el.scrollTop += el.querySelector('[data-ordinal="20"]').getBoundingClientRect().top - el.getBoundingClientRect().top + 18;
     });
     await waitForOffset(20, -18);
-    await overview.click();
-    await page.getByRole("heading", { name: "制作流程" }).waitFor();
-    await panel.evaluate(el => { el.scrollTop = 160; });
-    await page.waitForFunction(el => el.scrollTop === 160, await panel.elementHandle());
-    assert.deepEqual(await bounds(), initial);
     await checkShell();
-
-    await overview.press("ArrowLeft");
-    await waitForOffset(20, -18);
-    assert.deepEqual(await bounds(), initial);
-    await page.goBack();
-    await panel.waitFor();
-    assert.equal(await panel.evaluate(el => el.scrollTop), 160);
-    await page.goForward();
-    await waitForOffset(20, -18);
     await page.getByRole("button", { name: "回到最新消息" }).click();
     const atEnd = () => page.waitForFunction(() => {
       const el = document.querySelector('[role="log"]');
       return el && el.scrollHeight - el.clientHeight - el.scrollTop < 2;
     }, undefined, { timeout: 5000 });
     await atEnd();
-    await overview.click();
-    messages.push({ ...messages.at(-1), id: "msg-51", ordinal: 51 });
-    await chat.click();
-    await log.locator('[data-ordinal="51"]').waitFor();
-    await atEnd();
-    assert.deepEqual(await bounds(), initial);
+    await page.goto(url + "&view=overview&message=msg-8&ordinal=8");
+    await waitForOffset(8, 16);
+    assert.equal(await page.getByText("项目概览", { exact: true }).count(), 0);
     await checkShell();
     assert.deepEqual(fixture.blockedWrites, []);
     assert.deepEqual(errors, []);
-    console.log(`PASS ${width}×${height} tabs, reading positions, history and following latest`);
+    console.log(`PASS ${width}×${height} direct chat entry, message links and following latest`);
   } finally {
     await context.close();
   }

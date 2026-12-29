@@ -72,6 +72,14 @@ def test_direct_import_retry_derivation_and_bundle(studio):
         },
     )
     assert saved.status_code == 200, saved.text
+    board = client.get(path).json()
+    assert board["pins"] == {g["id"]: {"hash": g["output_blob_hash"], "type": "image"}}
+    listing = path.rsplit("/", 1)[0]
+    cards = client.get(listing + "?summary=true&covers=true").json()
+    card = next(row for row in cards if row["id"] == board["id"])
+    assert card["covers"] == [g["output_blob_hash"]]
+    assert "pins" not in card and "document" not in card
+    assert "covers" not in client.get(listing + "?summary=true").json()[0]
     exported = client.get(path + "/export")
     assert exported.status_code == 200, exported.text[:100] if exported.status_code != 200 else ""
     with zipfile.ZipFile(io.BytesIO(exported.content)) as archive:

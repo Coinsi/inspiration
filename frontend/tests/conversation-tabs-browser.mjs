@@ -239,10 +239,8 @@ async function run(width, height) {
     await expectInput(retry);
     await send();
     await list.getByRole("tab", { name: first, exact: true }).click();
-    const views = page.getByRole("tablist", { name: "工作台视图" });
-    await views.getByRole("tab", { name: "项目概览" }).click();
+    assert.equal(await page.getByRole("tablist", { name: "工作台视图" }).count(), 0);
     await reply(b, 503);
-    await views.getByRole("tab", { name: "创作对话" }).click();
     await expectActive(first);
     await list.getByRole("tab", { name: new RegExp(second) }).getByRole("img", { name: "操作失败" }).waitFor();
     await list.getByRole("tab", { name: new RegExp(second) }).click();

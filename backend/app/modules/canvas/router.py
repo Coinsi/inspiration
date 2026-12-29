@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 from sqlalchemy.orm import Session
 from starlette.background import BackgroundTask
 
@@ -31,6 +32,7 @@ def listing(
     q: str = Query("", max_length=255),
     sort: Literal["created", "updated", "name"] = "created",
     summary: bool = False,
+    covers: bool = False,
 ):
     query = select(Canvas.id, Canvas.name, Canvas.revision, Canvas.updated_at).where(
         Canvas.project_id == ctx.project.id
@@ -44,6 +46,16 @@ def listing(
                 func.coalesce(func.nullif(first["text"].astext, ""), first["label"].astext), 100
             ).label("excerpt"),
         )
+    if summary and covers:
+        # Project only the pinned ids for this page. No full graph or version
+        # history is needed to draw the three stills in each cover.
+        query = query.add_columns(
+            func.jsonb_path_query_array(
+                Canvas.document,
+                func.cast("$.nodes[*].data.generation_id ? (@ != null)", JSONPATH),
+                type_=JSONB,
+            ).label("pins")
+        )
     if q.strip():
         query = query.where(Canvas.name.icontains(q.strip(), autoescape=True))
     order = {
@@ -52,7 +64,18 @@ def listing(
         "name": Canvas.name,
     }
     rows = db.execute(query.order_by(order[sort], Canvas.id).offset(offset).limit(limit))
-    return [dict(row) for row in rows.mappings()]
+    items = [dict(row) for row in rows.mappings()]
+    if summary and covers:
+        pins = [[uuid.UUID(key) for key in item.pop("pins")[:12]] for item in items]
+        sources = service.load_sources(db, ctx.project.id, {key for keys in pins for key in keys})
+        for item, keys in zip(items, pins, strict=True):
+            hashes = dict.fromkeys(
+                sources[key].output_blob_hash
+                for key in keys
+                if key in sources and sources[key].output_type in ("image", "video")
+            )
+            item["covers"] = list(hashes)[:3]
+    return items
 
 
 @router.post("")
@@ -62,7 +85,20 @@ def create(data: schemas.Create, ctx: ProjectContext = EDIT, db: Session = DB):
 
 @router.get("/{canvas_id}")
 def read(canvas_id: uuid.UUID, ctx: ProjectContext = READ, db: Session = DB):
-    return service.out(service.get_canvas(db, ctx.project.id, canvas_id))
+    result = service.out(service.get_canvas(db, ctx.project.id, canvas_id))
+    # Include off-screen pins in the reel even when the flow virtualizes cards.
+    pinned = {
+        uuid.UUID(key)
+        for node in result["document"].get("nodes", [])
+        if (key := node["data"].get("generation_id"))
+    }
+    if pinned:
+        sources = service.load_sources(db, ctx.project.id, pinned)
+        result["pins"] = {
+            str(key): {"hash": row.output_blob_hash, "type": row.output_type}
+            for key, row in sources.items()
+        }
+    return result
 
 
 @router.put("/{canvas_id}")

@@ -105,7 +105,7 @@ export function PromptLibrary({
   const DetailHeading = listHeader ? "h1" : "h3";
   if (selected)
     return (
-      <div className="prompt-library space-y-5">
+      <div className={listHeader?"prompt-library resource-reader":"prompt-library space-y-5"}>
         <Button ref={backButton} variant="ghost" onClick={() => setSelectedId(null)}>
           <ArrowLeft size={15} />{uiText("library:returnToPromptList")}</Button>
         <header className="flex flex-wrap items-end justify-between gap-4">

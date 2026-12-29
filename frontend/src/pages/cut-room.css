@@ -1,0 +1,672 @@
+.is-cuts-workspace {
+ --cut-chrome:60px;
+ --cut-side:var(--surface);
+}
+/* Editing. Keep the timeline list and the per-cut actions distinct, with a
+   single work surface, a large monitor, and handles selected in the accent. */
+@media(min-width:1051px){
+ .studio-shell.is-cuts-workspace .cuts-page:has(.timeline-studio){padding:0;max-width:none;--track-label-width:80px}
+ .studio-shell.is-cuts-workspace .timeline-studio{position:relative}
+ .studio-shell.is-cuts-workspace .editing-project-bar{gap:10px;justify-content:flex-start;background:hsl(var(--surface));padding:0 16px;border-bottom:1px solid hsl(var(--border));min-height:46px;margin:0}
+ .studio-shell.is-cuts-workspace .editing-project-tools{margin-left:auto;gap:12px}
+ .studio-shell.is-cuts-workspace .editing-project-bar .timeline-document-bar label{gap:0}
+ .studio-shell.is-cuts-workspace .timeline-picker-label{display:none}
+ .studio-shell.is-cuts-workspace .editing-project-bar .studio-select-trigger{height:32px;max-width:230px;font-size:13px;border:0;background:none}
+ .studio-shell.is-cuts-workspace .editing-project-bar button{font-size:12px}
+ .studio-shell.is-cuts-workspace .editing-project-bar .timeline-document-bar:first-child button,.studio-shell.is-cuts-workspace .editing-project-bar .timeline-work-links{color:hsl(var(--muted))}
+ .studio-shell.is-cuts-workspace .timeline-draft.editing-workspace{
+   height:calc(100dvh - 102px);min-height:calc(var(--track-height) + 337px);
+   --media-width:clamp(184px,15vw,246px);--track-height:clamp(216px,25.5dvh,310px);
+   gap:0;grid-template-rows:44px minmax(234px,1fr) auto var(--track-height);background:hsl(var(--bg));
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace.has-properties{--inspector-width:clamp(264px,20.4vw,330px)}
+ .studio-shell.is-cuts-workspace .editing-workspace>.timeline-edit-bar{padding:0 15px;border-bottom:1px solid hsl(var(--border));background:hsl(var(--surface));align-items:center;gap:8px}
+ .studio-shell.is-cuts-workspace .timeline-edit-bar button{font-size:12.5px}
+ .studio-shell.is-cuts-workspace .timeline-edit-bar .editing-history-action{min-width:28px;padding:5px}
+ .studio-shell.is-cuts-workspace .editing-workspace>.editing-media,.studio-shell.is-cuts-workspace .editing-workspace>.editing-properties{
+   border-radius:0;border:none;background:hsl(var(--surface));padding:0;scrollbar-width:thin
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace>.editing-media{border-right:1px solid hsl(var(--border));padding:14px;gap:13px}
+ .studio-shell.is-cuts-workspace .editing-workspace>.editing-properties{border-left:1px solid hsl(var(--border))}
+ .studio-shell.is-cuts-workspace .editing-media header strong{font-size:14px;font-weight:550}
+ .studio-shell.is-cuts-workspace .editing-media-actions{display:flex;flex-wrap:wrap;gap:5px}
+ .studio-shell.is-cuts-workspace .editing-media-actions>button{flex:1;white-space:nowrap;font-size:12px;padding:0 6px;min-height:31px}
+ .studio-shell.is-cuts-workspace .editing-media-list{gap:14px}
+ .studio-shell.is-cuts-workspace .editing-media-list .timeline-thumbnail{display:block;padding:0;border:0;background:none;outline:none;box-shadow:none;border-radius:7px}
+ .studio-shell.is-cuts-workspace .editing-media-list .timeline-thumbnail>div:first-child{border-radius:7px;overflow:hidden;aspect-ratio:2.05;height:auto;inset:0;position:relative}
+ .studio-shell.is-cuts-workspace .editing-media-list .timeline-thumbnail>div:last-child{padding:7px 0 1px;display:flex;align-items:center;justify-content:space-between;gap:5px}
+ .studio-shell.is-cuts-workspace .editing-media-list .timeline-thumbnail>div:last-child p{font-size:12px}
+ .studio-shell.is-cuts-workspace .editing-media-list .timeline-thumbnail:is(:focus-visible,:hover,[aria-pressed=true],[aria-current=true],.border-primary,.ring-1)>div:first-child{box-shadow:0 0 0 1px hsl(var(--accent));outline:1px solid hsl(var(--accent));outline-offset:-2px}
+ .studio-shell.is-cuts-workspace .editing-media-list .timeline-thumbnail:is([aria-pressed=true],.border-primary,.ring-1) p{color:hsl(var(--accent))}
+ .studio-shell.is-cuts-workspace .editing-workspace>.timeline-preview-grid{background:#0c1012;padding:0;position:relative}
+ .studio-shell.is-cuts-workspace .timeline-monitor .timeline-monitor-screen{border-radius:0;background:#0c1012}
+ .studio-shell.is-cuts-workspace .editing-preview-caption{padding:6px 17px;color:#aab7bb;margin:0;font-size:11px;min-height:29px}
+ .studio-shell.is-cuts-workspace .editing-preview-caption button,.studio-shell.is-cuts-workspace .editing-preview-caption a{color:#c9d5d7}
+ .studio-shell.is-cuts-workspace .editing-properties .timeline-editor-tabs{border-radius:0;padding:0;margin:0 14px 8px;background:none;border-block-end:1px solid hsl(var(--border))}
+ .studio-shell.is-cuts-workspace .editing-properties .timeline-editor-tabs button{border-radius:0;padding:10px 4px;font-size:12px;white-space:nowrap}
+ .studio-shell.is-cuts-workspace .editing-properties .timeline-editor-tabs button[aria-selected=true]{color:hsl(var(--accent));background:none;box-shadow:inset 0 -2px 0 hsl(var(--accent))}
+ .studio-shell.is-cuts-workspace .editing-properties .timeline-clip-inspector,.studio-shell.is-cuts-workspace .editing-properties .timeline-editor-panel>div.border{background:none;border:0;padding:0}
+ .studio-shell.is-cuts-workspace .editing-properties .timeline-editor-panel{padding:10px 16px}
+ .studio-shell.is-cuts-workspace .editing-workspace>.timeline-selection-tools{min-height:44px;padding:6px 14px;border-top:1px solid hsl(var(--border));background:hsl(var(--surface))}
+ .studio-shell.is-cuts-workspace .timeline-selection-tools button{font-size:12px}
+ .studio-shell.is-cuts-workspace .editing-workspace>.timeline-overview{border-radius:0;border:0;border-top:1px solid hsl(var(--border));background:hsl(var(--surface))}
+ .studio-shell.is-cuts-workspace .timeline-overview header{background:hsl(var(--surface));padding:8px 15px}
+ .studio-shell.is-cuts-workspace .editing-workspace .cut-trim-modes button[aria-pressed=true]{background:hsl(var(--accent)/.12);color:hsl(var(--accent));box-shadow:none}
+}
+@media(min-width:1051px) and (max-height:938px){
+ .studio-shell.is-cuts-workspace .editing-workspace>.editing-media{gap:9px;padding:12px}
+ .studio-shell.is-cuts-workspace .editing-media-list{gap:11px}
+ .studio-shell.is-cuts-workspace .editing-media-list .timeline-thumbnail>div:first-child{aspect-ratio:2.32}
+}
+@media(min-width:1051px) and (max-height:806px){
+ .studio-shell.is-cuts-workspace .editing-media-list .timeline-thumbnail{display:grid;grid-template-columns:42% 1fr;align-items:center}
+ .studio-shell.is-cuts-workspace .editing-media-list .timeline-thumbnail>div:last-child{display:block;padding:0 4px 0 0}
+}
+@media(min-width:1051px){
+ @container (max-width:1010px){
+  .studio-shell.is-cuts-workspace .timeline-draft.editing-workspace{height:calc(100dvh - 137px)}
+ }
+}
+@media(max-width:1050px){
+ .studio-shell.is-cuts-workspace .timeline-draft.editing-workspace{height:auto;max-height:none}
+ .studio-shell.is-cuts-workspace .editing-workspace>.timeline-edit-bar,
+ .studio-shell.is-cuts-workspace .editing-workspace>.timeline-selection-tools{height:auto;max-height:none}
+ .studio-shell.is-cuts-workspace .editing-workspace>.timeline-preview-grid{min-width:0}
+}
+@media(max-width:700px){
+ .studio-shell.is-cuts-workspace .cuts-page:has(.timeline-studio){padding:8px 10px 28px}
+ .studio-shell.is-cuts-workspace .editing-project-bar{margin-bottom:0;gap:1px 6px}
+ .studio-shell.is-cuts-workspace .editing-project-bar button{padding-inline:6px;font-size:12px}
+ .studio-shell.is-cuts-workspace .editing-project-tools{gap:3px;justify-content:space-between}
+ .studio-shell.is-cuts-workspace .editing-project-tools .timeline-work-links{min-width:0;flex:1;flex-wrap:nowrap;gap:4px;font-size:12px}
+ .studio-shell.is-cuts-workspace .editing-project-tools .timeline-work-links>a{flex:0 1 auto;max-width:165px}
+ .studio-shell.is-cuts-workspace .editing-workspace>.timeline-edit-bar{padding:4px 0 6px;gap:4px;row-gap:0;align-items:center;border-bottom:0;border-top:1px solid hsl(var(--border))}
+ .studio-shell.is-cuts-workspace .editing-main-actions{justify-content:space-between;flex:1 1 310px;gap:4px}
+ .studio-shell.is-cuts-workspace .editing-workspace>.timeline-selection-tools{display:flex;flex-flow:row nowrap;overflow:auto;gap:5px;min-height:50px;scrollbar-width:thin;padding-right:20px;mask-image:linear-gradient(90deg,#000 calc(100% - 20px),transparent)}
+ .studio-shell.is-cuts-workspace .timeline-selection-tools>*{flex-shrink:0;white-space:nowrap}
+ .studio-shell.is-cuts-workspace .editing-workspace .timeline-overview header{padding:3px 6px}
+ .studio-shell.is-cuts-workspace .editing-workspace .timeline-overview header>div{gap:1px}
+ .studio-shell.is-cuts-workspace .editing-workspace .timeline-overview header>div:first-child{font-size:12px}
+ .studio-shell.is-cuts-workspace .editing-workspace .timeline-overview header>div:first-child span{font-size:11px}
+ .studio-shell.is-cuts-workspace .timeline-draft.editing-workspace{--track-height:265px}
+ .studio-shell.is-cuts-workspace .editing-workspace .timeline-monitor{overflow:hidden}
+}
+@media(min-width:372px) and (max-width:700px){
+ .studio-shell.is-cuts-workspace .editing-workspace>.timeline-edit-bar{column-gap:2px}
+ .studio-shell.is-cuts-workspace .editing-main-actions{width:auto;min-width:0;flex:1 1 175px;flex-wrap:nowrap;gap:2px;justify-content:flex-end}
+ .studio-shell.is-cuts-workspace .editing-main-actions>button{font-size:12px;padding-inline:5px;gap:4px}
+ .studio-shell.is-cuts-workspace .editing-main-actions>button.cut-inspector-action span{display:none}
+ .studio-shell.is-cuts-workspace .editing-main-actions>button.cut-add-inline svg{display:none}
+ .studio-shell.is-cuts-workspace .timeline-edit-bar>div:first-child{gap:0}
+ .studio-shell.is-cuts-workspace .editing-workspace .editing-history-action{width:30px;min-width:30px}
+ .studio-shell.is-cuts-workspace .timeline-edit-bar h3 span{font-size:11px}
+}
+@media(min-width:500px) and (max-width:700px){
+ .studio-shell.is-cuts-workspace .editing-main-actions>button.cut-inspector-action span{display:inline}
+ .studio-shell.is-cuts-workspace .editing-main-actions>button.cut-add-inline svg{display:inline}
+}
+/* Two work areas and one transport. All editing controls keep their original
+   handlers, including the three independent selection and trimming modes. */
+.cut-link-project{position:relative;flex:none;z-index:7}
+.cut-link-project summary{
+ display:flex;align-items:center;justify-content:center;gap:6px;padding:0 8px;min-height:32px;border-radius:7px;
+ list-style:none;color:hsl(var(--muted));cursor:pointer;font-size:12px;font-weight:490;white-space:nowrap
+}
+.cut-link-project summary::-webkit-details-marker{display:none}
+.cut-link-project[open] summary,.cut-link-project summary:hover{background:hsl(var(--fg)/.055);color:hsl(var(--fg))}
+.cut-link-project[open] summary>svg:last-child{transform:rotate(180deg)}
+.studio-shell.is-cuts-workspace .editing-project-tools .cut-link-project .timeline-work-links{
+ position:absolute;inset:calc(100% + 7px) 0 auto auto;z-index:12;display:flex;align-items:stretch;flex-direction:column;
+ flex-wrap:nowrap;background:hsl(var(--card));max-height:55dvh;overflow:auto;
+ border:1px solid var(--stroke);border-radius:11px;padding:13px;gap:9px;width:252px;min-width:0;
+ box-shadow:0 12px 39px #080e131f,0 2px 6px #090e140b
+}
+.studio-shell.is-cuts-workspace .editing-project-tools .cut-link-project .timeline-work-links>a{
+ display:block;max-width:none;font-size:13px;color:hsl(var(--accent));padding:7px 6px
+}
+.studio-shell.is-cuts-workspace .editing-project-tools .cut-link-project .timeline-work-links>button{justify-content:flex-start}
+.editing-main-actions .cut-bin,.editing-main-actions .cut-focus-cut{
+ display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:32px;height:32px;white-space:nowrap;
+ font-size:12px;font-weight:510;padding:0 8px;border-radius:7px;color:hsl(var(--muted));transition:background .18s,color .18s
+}
+.editing-main-actions .cut-focus-cut:hover,.editing-main-actions .cut-bin:hover{color:hsl(var(--fg));background:hsl(var(--elevated))}
+.studio-shell.is-cuts-workspace .editing-main-actions>button[aria-expanded=true]{background:hsl(var(--primary)/.11);color:hsl(var(--accent))}
+.is-cuts-workspace .timeline-edit-bar .editing-main-actions{gap:4px}
+.is-cuts-workspace .editing-main-actions>button:last-child{padding-inline:14px;margin-left:5px;border-radius:7px}
+.is-cuts-workspace .editing-workspace .timeline-live-controls{
+ width:min(94%,760px);max-width:none;min-height:44px;border:none;box-shadow:none;background:none;
+ padding:3px 4px;gap:6px;color:#eef1f0
+}
+.is-cuts-workspace .editing-workspace .timeline-live-controls>button{height:30px;width:30px;border-radius:7px}
+.is-cuts-workspace .editing-workspace .timeline-live-controls>button:first-child{border-radius:50%;background:#edfaf6;color:#152423;margin-right:5px}
+.is-cuts-workspace .editing-workspace .timeline-live-controls>button:first-child:hover{background:#afebd7}
+.is-cuts-workspace .editing-workspace .timeline-composition-scrub{font:11px var(--font-mono,ui-monospace,monospace);color:#d1d7d7;font-variant-numeric:tabular-nums}
+.is-cuts-workspace .editing-workspace .timeline-composition-scrub input{cursor:pointer;accent-color:#a2dbc8}
+.studio-shell.is-cuts-workspace .editing-workspace.has-clips .timeline-monitor-screen{border-radius:0;background:#090c0e}
+.studio-shell.is-cuts-workspace .timeline-monitor .editing-preview-caption{background:#090c0e;padding:0 18px 6px;min-height:29px;border:none;margin:0;color:#a7aaaf}
+.is-cuts-workspace .timeline-monitor .editing-preview-caption button{font-size:12px;height:26px;color:#b7c0c2}
+.is-cuts-workspace .timeline-monitor .editing-preview-caption button:hover{background:#ffffff13;color:#fff}
+.is-cuts-workspace .timeline-editor-panel input:not([type=checkbox],[type=radio],[type=range],[type=color]),.is-cuts-workspace .timeline-editor-panel textarea,
+.is-cuts-workspace .timeline-editor-panel .studio-select-trigger{border-radius:7px;background:hsl(var(--fg)/.046);border-color:transparent;color:hsl(var(--fg))}
+.is-cuts-workspace .timeline-editor-panel :is(input,textarea):focus-visible{outline:1px solid hsl(var(--accent));outline-offset:0}
+.is-cuts-workspace .timeline-editor-panel .border.rounded-lg{border-radius:8px;border-color:var(--stroke)}
+.is-cuts-workspace .editing-properties .timeline-editor-panel>div:not([hidden])>.space-y-2{line-height:1.7}
+.is-cuts-workspace .editing-workspace .timeline-overview header button{border-color:transparent;box-shadow:none}
+.is-cuts-workspace .editing-workspace .timeline-overview header button:is(:hover,[aria-pressed=true],[aria-expanded=true]){
+ color:hsl(var(--accent));background:hsl(var(--primary)/.12);box-shadow:none;border-color:transparent
+}
+.is-cuts-workspace .editing-workspace .timeline-overview header button{transition:color .16s,background .16s}
+.is-cuts-workspace .editing-workspace .timeline-overview-lane{background-color:hsl(var(--bg));background-image:linear-gradient(90deg,hsl(var(--fg)/.065) 1px,transparent 1px)}
+.is-cuts-workspace .editing-workspace .timeline-track-label{font-size:12px;font-weight:500;letter-spacing:.025em}
+.is-cuts-workspace .editing-workspace .timeline-overview-row,.is-cuts-workspace .editing-workspace .timeline-ruler{border-color:var(--stroke)}
+.is-cuts-workspace .editing-workspace .timeline-ruler>div>span{font:11px var(--font-mono,ui-monospace,monospace);font-variant-numeric:tabular-nums}
+
+@media(min-width:1051px){
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut]{
+  --media-width:clamp(190px,16vw,264px);--track-height:clamp(221px,26.5dvh,294px);--inspector-width:clamp(273px,21.8vw,352px)
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut].has-properties{--inspector-width:clamp(273px,21.8vw,352px)}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut][data-folded=true].has-clips{--media-width:0px}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut][data-folded=true].has-clips>.editing-media{display:none}
+ .studio-shell.is-cuts-workspace .timeline-studio:has(.editing-workspace[data-wide=true][data-room=cut].has-clips){
+  --bar-width:clamp(423px,35%,524px);display:grid;grid-template-columns:minmax(0,1fr);
+ }
+ .studio-shell.is-cuts-workspace .timeline-studio:has(.editing-workspace[data-wide=true][data-room=cut].has-clips)>.editing-project-bar{
+  grid-area:1/1;align-self:start;position:relative;z-index:4;min-height:0;height:55px;
+  width:var(--bar-width);padding:0 9px 0 12px;gap:6px;margin:0;border:0;background:none;flex-wrap:nowrap
+ }
+
+ .studio-shell.is-cuts-workspace .editing-project-bar .timeline-document-bar:first-child{flex:none;width:auto}
+ .studio-shell.is-cuts-workspace .editing-project-bar .timeline-document-bar:first-child>button{white-space:nowrap;padding-inline:6px;gap:6px}
+ .studio-shell.is-cuts-workspace .editing-project-bar .timeline-document-bar:nth-child(2){
+  flex:1 1 190px;min-width:40px;max-width:262px;margin-right:auto
+ }
+ .studio-shell.is-cuts-workspace .editing-project-bar .timeline-document-bar:nth-child(2)>label{min-width:0;display:grid;width:100%}
+ .studio-shell.is-cuts-workspace .editing-project-bar .timeline-document-bar:nth-child(2) .studio-select-trigger{
+  margin-top:0;width:100%;height:32px;min-width:0;max-width:100%;padding:0 7px;gap:5px;border:none;background:hsl(var(--fg)/.049)
+ }
+ .studio-shell.is-cuts-workspace .editing-project-bar .editing-project-tools{gap:3px;flex:none}
+ .studio-shell.is-cuts-workspace .editing-project-tools>button{padding-inline:8px;border:0;background:none;box-shadow:none;gap:5px;font-size:12px}
+ .studio-shell.is-cuts-workspace .editing-project-tools>button:hover{color:hsl(var(--accent));background:hsl(var(--elevated))}
+ .studio-shell.is-cuts-workspace .timeline-studio>.editing-workspace[data-wide=true][data-room=cut].has-clips{
+  grid-area:1/1;height:calc(100dvh - var(--cut-chrome));grid-template-rows:minmax(55px,auto) minmax(241px,1fr) auto var(--track-height);
+  min-height:calc(var(--track-height) + 321px)
+ }
+ .studio-shell.is-cuts-workspace .timeline-studio>.editing-workspace[data-wide=true][data-room=cut].has-clips>.timeline-edit-bar{
+  padding:5px 15px 5px calc(var(--bar-width) + 8px);background:hsl(var(--surface));z-index:2;gap:5px;min-width:0
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace .timeline-edit-bar>div:first-child{gap:1px}
+ .studio-shell.is-cuts-workspace .editing-workspace .timeline-edit-bar button{height:32px;padding-inline:9px;font-size:12px;font-weight:510;border-radius:7px}
+ .studio-shell.is-cuts-workspace .editing-workspace .timeline-edit-bar .editing-main-actions>button:last-child{padding-inline:14px}
+ .studio-shell.is-cuts-workspace .editing-workspace .timeline-edit-bar button.editing-history-action{padding:0 5px}
+ .studio-shell.is-cuts-workspace .editing-workspace .editing-history-action,.studio-shell.is-cuts-workspace .editing-workspace .cut-secondary-actions{color:hsl(var(--muted))}
+ .studio-shell.is-cuts-workspace .editing-workspace .cut-secondary-actions{gap:0}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut]>.editing-media{
+  background:hsl(var(--cut-side));padding:14px 15px;gap:14px;border-color:var(--stroke)
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-media-actions{gap:7px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,74px),1fr))}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-media-actions button{
+  font-size:12px;border:0;height:32px;box-shadow:none;background:hsl(var(--fg)/.049);border-radius:6px;gap:5px
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-media-actions button:hover{color:hsl(var(--accent));background:hsl(var(--primary)/.1)}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .timeline-thumbnail>div:first-child{border-radius:7px}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut]>.editing-properties{border-color:var(--stroke);background:hsl(var(--cut-side))}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-properties-header{min-height:42px;padding:11px 16px 2px}
+ .studio-shell.is-cuts-workspace .editing-properties-header strong{font-size:14px;font-weight:565}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .timeline-editor-tabs{gap:2px;margin:8px 14px 6px;padding:3px;border:0;border-radius:8px;background:hsl(var(--fg)/.05)}
+ .studio-shell.is-cuts-workspace .editing-properties .timeline-editor-tabs button[role=tab]{
+  height:32px;width:auto;min-height:0;padding:0 5px;font-size:12px;font-weight:480;border-radius:6px;box-shadow:none
+ }
+ .studio-shell.is-cuts-workspace .editing-properties .timeline-editor-tabs button[aria-selected=true][role=tab]{
+  background:hsl(var(--card));color:hsl(var(--accent));box-shadow:0 1px 3px #0001;font-weight:590
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace[data-joined=true] .timeline-overview header{
+  min-height:49px;gap:16px;padding:5px 16px;display:flex;align-items:center;flex-wrap:wrap
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace[data-joined=true] .timeline-overview header>div:first-child{
+   padding-right:16px;border-right:1px solid var(--stroke);height:24px;gap:8px;white-space:nowrap
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace[data-joined=true] .timeline-overview .timeline-selection-tools{
+   display:flex;align-items:center;gap:5px;margin-right:auto;flex-wrap:wrap;min-width:0;flex:1
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace[data-joined=true] .timeline-selection-tools button{
+  background:transparent;border:none;height:31px;box-shadow:none;color:hsl(var(--muted));font-weight:490;white-space:nowrap;padding-inline:9px;font-size:12px
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace[data-joined=true] .timeline-selection-tools button:hover{color:hsl(var(--fg));background:hsl(var(--fg)/.06)}
+ .studio-shell.is-cuts-workspace .editing-workspace .timeline-overview .cut-trim-modes{border:none;border-radius:7px;padding:2px;background:hsl(var(--fg)/.04)}
+ .studio-shell.is-cuts-workspace .editing-workspace .timeline-overview .cut-trim-modes button{height:27px}
+ .studio-shell.is-cuts-workspace .editing-workspace .timeline-overview .cut-trim-modes button[aria-pressed=true]{background:hsl(var(--primary)/.12);color:hsl(var(--accent))}
+ .studio-shell.is-cuts-workspace .editing-workspace .timeline-selection-tools .cut-discuss{margin-left:auto}
+}
+@container(max-width:1285px){
+ .editing-main-actions .cut-focus-cut span,.editing-main-actions .cut-inspector-action span{display:none}
+}
+@container(max-width:1119px){
+ .studio-shell.is-cuts-workspace .editing-project-tools{gap:4px}
+ .studio-shell.is-cuts-workspace .timeline-studio .editing-project-tools .cut-link-project .timeline-work-links{right:0}
+}
+
+/* A full route for playback, delivery, exports and version review.
+   One monitor stays mounted, keeping the current frame, scrub and mix. */
+.studio-shell.is-cuts-workspace .timeline-studio:has(.editing-workspace[data-room]:not([data-room=cut])){display:block;background:hsl(var(--bg));margin:0;max-width:none}
+.studio-shell.is-cuts-workspace .timeline-studio:has(.editing-workspace[data-room]:not([data-room=cut]))>.editing-project-bar{display:none}
+.studio-shell.is-cuts-workspace .timeline-draft.editing-workspace[data-room]:not([data-room=cut])>:is(.timeline-edit-bar,.editing-properties,.timeline-overview,.timeline-selection-tools,.timeline-render-feedback){display:none}
+
+
+.cut-room-page>header{
+ display:grid;grid-template-columns:minmax(max-content,1fr) auto 1fr;align-items:center;gap:18px;min-height:57px;padding:8px 22px;
+ background:hsl(var(--surface));border-bottom:1px solid var(--stroke)
+}
+.cut-room-page h2,.cut-room-return{display:flex;align-items:center;gap:9px}
+.cut-room-page h2{font-size:16px;font-weight:570;letter-spacing:.02em}
+.cut-room-return{justify-self:start;font-size:13px;padding:8px 10px;border-radius:7px;color:hsl(var(--muted))}
+.cut-room-return:hover{color:hsl(var(--fg));background:hsl(var(--fg)/.055)}
+.cut-room-content{max-width:1040px;width:92%;margin:0 auto;padding:36px 0 68px}
+.cut-room-page[data-page=exports] .cut-room-content{width:100%}
+.cut-room-page[data-page=exports] .cut-room-content>p:only-child{padding:17vh 0;text-align:center}
+.studio-shell.is-cuts-workspace .timeline-studio .editing-workspace[data-room]:not([data-room=cut]){
+ --cut-delivery:clamp(300px,27vw,450px);
+ display:grid;grid-template-columns:minmax(0,1fr) var(--cut-delivery);height:calc(100dvh - var(--cut-chrome));
+ min-height:530px;max-height:none;grid-template-rows:auto minmax(280px,1fr) auto;gap:0
+}
+.studio-shell.is-cuts-workspace .timeline-studio .editing-workspace[data-room=screen]:not([data-room=cut]){grid-template-columns:minmax(0,1fr)}
+.cut-room-page[data-page]{display:contents}
+.cut-room-page[data-page]>header{grid-area:1 / 1 / 2 / -1}
+.cut-room-page[data-page]>.cut-room-content{
+ grid-area:2/2/4/3;overflow-y:auto;padding:27px 23px;scrollbar-width:thin;background:hsl(var(--cut-side));
+ width:100%;max-width:none;margin:0;min-width:0;border-left:1px solid var(--stroke)
+}
+.studio-shell.is-cuts-workspace .cut-room-content .timeline-export-panel{
+ padding:0;max-height:none;height:auto;overflow:visible;width:100%;min-width:0;box-shadow:none;display:flex;flex-direction:column;
+ gap:17px;border:none;background:none;font-size:13px
+}
+.is-cuts-workspace .cut-room-content .timeline-export-panel>*{margin:0;line-height:1.65}
+.cut-room-content .timeline-export-panel h3{font-size:17px;font-weight:600}
+.cut-room-content .timeline-export-panel p{font-size:12px;line-height:1.7}
+.cut-room-content .timeline-export-panel label{font-size:13px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.cut-room-content .timeline-export-panel .studio-select-trigger{width:min(68%,213px);border:none;background:hsl(var(--fg)/.055);height:38px;border-radius:8px;padding:0 12px;font-size:13px}
+.cut-room-content .timeline-export-panel button:last-child:not(.studio-select-trigger){height:43px;font-size:14px;border-radius:8px}
+.studio-shell.is-cuts-workspace .editing-workspace[data-room]:not([data-room=cut])>.timeline-preview-grid{
+ grid-area:2/1/3/2;padding:11px 14px 0;display:flex;height:auto;max-height:none;border:0;border-radius:0;background:#090c0e
+}
+.studio-shell.is-cuts-workspace .editing-workspace[data-room]:not([data-room=cut]) .editing-preview-caption{display:none}
+.studio-shell.is-cuts-workspace .editing-workspace[data-room]:not([data-room=cut]) .timeline-monitor-screen{max-height:none}
+.studio-shell.is-cuts-workspace .editing-workspace[data-room]:not([data-room=cut]) .timeline-live-controls{min-height:56px;width:min(96%,1040px)}
+.studio-shell.is-cuts-workspace .editing-workspace[data-room]:not([data-room=cut])>.editing-media{
+ grid-area:3/1/4/2;height:auto;overflow:hidden;max-height:none;min-height:0;display:block;background:hsl(var(--surface));
+ border:0;border-radius:0;padding:0;min-width:0
+}
+.is-cuts-workspace .editing-workspace[data-room]:not([data-room=cut]) .editing-media>:is(header,.editing-media-actions){display:none}
+.studio-shell.is-cuts-workspace .editing-workspace[data-room]:not([data-room=cut]) .editing-media-list{
+ display:flex;gap:12px;padding:16px 20px;overflow:auto;scrollbar-width:thin;scroll-snap-type:x proximity
+}
+.studio-shell.is-cuts-workspace .editing-workspace[data-room]:not([data-room=cut]) .editing-media-list .timeline-thumbnail{
+ display:flex;align-items:center;min-width:0;flex:0 0 clamp(185px,21vw,322px);width:auto;gap:12px;padding:6px 11px 6px 6px;
+ background:hsl(var(--fg)/.038);border:1px solid transparent;border-radius:9px;scroll-snap-align:center;color:hsl(var(--fg))
+}
+.studio-shell.is-cuts-workspace .editing-workspace[data-room]:not([data-room=cut]) .editing-media-list .timeline-thumbnail[aria-pressed=true]{
+ border-color:hsl(var(--accent)/.54);background:hsl(var(--primary)/.086)
+}
+.studio-shell.is-cuts-workspace .editing-workspace[data-room]:not([data-room=cut]) .timeline-thumbnail>div:first-child{
+ flex:none;width:36%;height:auto;aspect-ratio:1.62;outline:none;box-shadow:none;border-radius:5px;overflow:hidden
+}
+.studio-shell.is-cuts-workspace .editing-workspace[data-room]:not([data-room=cut]) .timeline-thumbnail>div:last-child{padding:0;display:grid;gap:4px}
+.is-cuts-workspace .editing-workspace[data-room]:not([data-room=cut]) .timeline-thumbnail>div:last-child p{font-size:13px;line-height:1.5}
+@media(max-width:1050px){
+ .studio-shell.is-cuts-workspace .cuts-page:has(.timeline-studio){padding:0}
+ .studio-shell.is-cuts-workspace .editing-project-bar{background:hsl(var(--surface));margin:0;padding:7px 12px}
+ .studio-shell.is-cuts-workspace .timeline-draft.editing-workspace[data-room=cut]{gap:0}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut]>.timeline-edit-bar{margin:0;padding:6px 12px;background:hsl(var(--surface))}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut]>.timeline-preview-grid{background:#090c0e;padding:0}
+ .studio-shell.is-cuts-workspace .editing-workspace .editing-main-actions .cut-bin{display:none}
+ .studio-shell.is-cuts-workspace .editing-workspace .editing-main-actions .cut-inspector-action span{display:inline}
+ .studio-shell.is-cuts-workspace .editing-workspace>.editing-media,.studio-shell.is-cuts-workspace .editing-workspace>.editing-properties,
+ .studio-shell.is-cuts-workspace .editing-workspace>.timeline-overview{border:0;border-radius:0;background:hsl(var(--cut-side))}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut]>.timeline-selection-tools{padding:7px 15px;background:hsl(var(--surface));border-block:1px solid var(--stroke)}
+}
+@media(max-width:800px){
+ .studio-shell.is-cuts-workspace .timeline-studio .editing-workspace[data-room]:not([data-room=cut]){
+  height:auto;min-height:0;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto auto auto
+ }
+ .cut-room-page>header{display:flex;justify-content:flex-start;gap:20px;padding:6px 10px;min-height:47px}
+ .cut-room-page>header h2{font-size:15px}
+ .cut-room-return{font-size:12px;padding-inline:6px}
+ .cut-room-page[data-page]>.cut-room-content{grid-area:4/1/5/2;height:auto;overflow:visible;border-left:none;padding:24px 19px 50px}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room]:not([data-room=cut])>.timeline-preview-grid{min-height:0;padding:0}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room]:not([data-room=cut]) .timeline-monitor-screen{
+   height:clamp(230px,calc(56.25vw + 90px),57dvh);flex:none
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room]:not([data-room=cut]) .editing-media-list{padding:10px 14px;gap:9px}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room]:not([data-room=cut]) .timeline-thumbnail>div:first-child{width:42%}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room]:not([data-room=cut]) .editing-media-list .timeline-thumbnail{gap:9px;flex-basis:163px}
+}
+@media(max-width:700px){
+ .is-cuts-workspace .editing-workspace .timeline-live-controls{gap:2px;padding-block:5px;min-height:78px}
+ .is-cuts-workspace .editing-workspace .timeline-live-controls>button{width:40px;height:35px;min-height:35px}
+ .is-cuts-workspace .timeline-monitor .editing-preview-caption{gap:3px;padding:0 10px}
+ .cut-link-project summary{font-size:12px;padding-inline:4px;gap:4px}
+ .studio-shell.is-cuts-workspace .editing-project-tools .cut-link-project .timeline-work-links{
+  position:fixed;inset:auto auto auto 14px;margin-top:7px;max-width:calc(100vw - 28px)
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace .timeline-edit-bar .editing-main-actions{gap:1px;justify-content:space-between}
+ .studio-shell.is-cuts-workspace .editing-workspace .editing-main-actions>button{padding-inline:8px;margin:0}
+ .studio-shell.is-cuts-workspace .editing-workspace .editing-main-actions .cut-focus-cut{min-width:32px}
+}
+
+.is-cuts-workspace .cuts-page:has(.editing-workspace[data-room]:not([data-room=cut]))>.cuts-delivery-management{display:none}
+.studio-shell.is-cuts-workspace .timeline-studio .editing-workspace[data-room=review]:not([data-room=cut]){--cut-delivery:clamp(417px,46vw,710px)}
+.cut-room-page[data-page=review] .cut-room-content>div>.grid{grid-template-columns:minmax(0,1fr)}
+.cut-room-page[data-page=review] .cut-room-content input,.cut-room-content .studio-select-trigger{max-width:100%}
+.cut-room-page[data-page=exports] .cut-room-content{display:flex;flex-direction:column;gap:17px}
+.cut-room-page[data-page=exports] .cut-room-content>p{padding:26px 0;line-height:1.8}
+.cut-room-page[data-page=exports] .cut-room-content summary{padding:6px}
+.cut-room-page[data-page=exports] .cut-room-content details{background:hsl(var(--fg)/.035);border:0;border-radius:9px;order:3}
+.cut-room-page .cut-room-content .timeline-export-panel label:has(input[type=checkbox]){justify-content:flex-start;gap:9px}
+.cut-room-page .cut-room-content .timeline-export-panel input[type=checkbox]{accent-color:hsl(var(--accent));width:15px;height:15px}
+.studio-shell.is-cuts-workspace .editing-workspace[data-room=cut].has-clips .timeline-monitor .editing-preview-caption{display:flex;flex-direction:row;flex-wrap:nowrap;justify-content:flex-end;align-items:center}
+.studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-preview-caption span{margin-right:auto;flex:1;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+@media(min-width:1051px) and (max-height:678px){
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-media-list .timeline-thumbnail{
+  display:grid;grid-template-columns:45% minmax(0,1fr);gap:10px;align-items:center
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-media-list .timeline-thumbnail>div:first-child{aspect-ratio:1.43}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-media-list .timeline-thumbnail>div:last-child{display:grid;min-width:0;gap:5px}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .timeline-live-controls{min-height:38px;padding-block:3px}
+}
+@media(max-width:700px){
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut]>.timeline-edit-bar{
+   display:flex;align-items:center;flex-flow:row wrap;justify-content:flex-start;gap:4px;padding:6px 12px
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut]>.timeline-edit-bar>.editing-main-actions{
+   flex:1 0 100%;gap:4px;display:flex;flex-wrap:nowrap;justify-content:space-between;margin:0;min-width:0
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-main-actions .cut-focus-cut span{display:inline}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-main-actions>button{
+  min-height:34px;height:34px;min-width:0;font-size:12px;padding-inline:7px;gap:4px;flex:none
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-history-action{height:29px;min-height:29px}
+ .is-cuts-workspace .editing-project-bar .timeline-document-bar .studio-select-trigger{height:35px}
+ .is-cuts-workspace .editing-project-bar .editing-project-tools{grid-column:1/-1}
+ .is-cuts-workspace .editing-project-tools>button{height:33px;min-height:33px}
+ .studio-shell.is-cuts-workspace .editing-project-bar{padding:6px 12px;gap:4px}
+ .is-cuts-workspace .editing-workspace .timeline-live-controls{min-height:0;margin:0}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .timeline-monitor-screen{
+   height:clamp(265px,calc(56.25vw + 86px),390px);flex:none;max-height:none
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .timeline-monitor .editing-preview-caption{min-height:0;padding:0 10px}
+}
+@media(max-width:374px){
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-main-actions .cut-focus-cut span{display:none}
+}
+
+@media(max-width:700px){
+ .studio-shell.is-cuts-workspace .timeline-draft.editing-workspace[data-room=cut].has-clips{grid-template-rows:auto auto auto var(--track-height) auto auto}
+ .studio-shell.is-cuts-workspace .timeline-draft.editing-workspace[data-room=cut].has-clips.has-properties{grid-template-rows:auto auto auto auto var(--track-height) auto}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room]>.timeline-preview-grid{min-height:0;overflow:visible}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room] .timeline-monitor{height:auto;max-height:none}
+}
+
+
+/* Screening room. Give the three main tools their own evident positions. */
+.studio-shell.is-cuts-workspace .timeline-edit-bar .editing-main-actions .cut-more{display:flex;align-items:center;justify-content:center;min-width:32px;padding:0;color:hsl(var(--muted));background:none;border:none}
+.studio-shell.is-cuts-workspace .timeline-edit-bar .editing-main-actions .cut-more:hover,
+.studio-shell.is-cuts-workspace .timeline-edit-bar .editing-main-actions .cut-more[data-state=open]{background:hsl(var(--fg)/.06)}
+.cut-room-menu button{min-height:39px}
+.studio-shell.is-cuts-workspace .editing-workspace[data-room=cut]>.editing-properties,
+.studio-shell.is-cuts-workspace .editing-workspace[data-room=cut]>.editing-media{background:hsl(var(--surface))}
+.studio-shell.is-cuts-workspace .editing-workspace[data-room=cut]>.editing-properties{position:relative}
+.studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-properties-header{position:absolute;z-index:3;top:11px;right:10px;min-height:0;padding:0}
+.studio-shell.is-cuts-workspace .editing-properties-header strong{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+.studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .timeline-editor-tabs{margin:0 42px 0 13px;padding:8px 0 6px;background:none;border-radius:0;gap:5px;border-bottom:1px solid var(--stroke)}
+.studio-shell.is-cuts-workspace .editing-workspace .editing-properties .timeline-editor-tabs button[role=tab]{font-size:13px;min-height:35px;color:hsl(var(--muted));padding:0 3px}
+.studio-shell.is-cuts-workspace .editing-workspace .editing-properties .timeline-editor-tabs button[aria-selected=true][role=tab]{box-shadow:none;color:hsl(var(--primary));font-weight:560;background:hsl(var(--primary)/.065)}
+.is-cuts-workspace .editing-properties #timeline-panel-tracks{padding:12px clamp(15px,1.35vw,25px) 16px}
+.is-cuts-workspace .editing-properties #timeline-panel-tracks .cut-track-form{border-radius:0;overflow:visible}
+.is-cuts-workspace .editing-properties #timeline-panel-tracks .cut-track-form>.cut-focused-properties{padding:0}
+.cut-track-form .cut-property-context{font-size:14px;padding:0;min-height:32px;margin-bottom:10px}
+.cut-track-form .cut-property-context button{font-size:12px;text-decoration:none;min-height:30px}
+.cut-track-form .cut-property-context button:hover{color:hsl(var(--primary))}
+.is-cuts-workspace .editing-properties #timeline-panel-tracks article[data-focus-cue=true]{position:relative;gap:13px;border:0;padding:0;background:transparent}
+.is-cuts-workspace .editing-properties #timeline-panel-tracks article[data-focus-cue=true] textarea{padding:12px 14px;min-height:83px;line-height:1.75;font-size:15px}
+.is-cuts-workspace .editing-properties #timeline-panel-tracks article[data-focus-cue=true]>button{position:absolute;right:0;bottom:0;height:26px;width:26px;padding:4px;color:hsl(var(--muted));background:none}
+.is-cuts-workspace .editing-properties #timeline-panel-tracks article[data-focus-cue=true]>button:hover{color:hsl(var(--danger))}
+.is-cuts-workspace .editing-properties #timeline-panel-tracks article[data-focus-cue=true] input{font-variant-numeric:tabular-nums}
+.cut-caption-look{color:hsl(var(--muted));font-size:12px}
+.cut-caption-look header,.cut-caption-looks h3,.cut-caption-looks label,.cut-caption-position{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.cut-caption-look header{margin-bottom:16px}
+.cut-caption-look header button,.cut-caption-looks h3 button{display:inline-flex;align-items:center;gap:7px;font-weight:500;color:hsl(var(--primary));min-height:28px}
+.cut-caption-look header button:disabled{opacity:.56;cursor:default}
+.cut-caption-look header span,.cut-caption-looks output{font-variant-numeric:tabular-nums}
+.cut-caption-looks h3{font-weight:550;color:hsl(var(--fg));padding:14px 0 9px;border-top:1px solid var(--stroke)}
+.cut-caption-looks h3 button{color:hsl(var(--muted));width:26px;justify-content:center}
+.cut-caption-faces{display:grid;grid-template-columns:repeat(3,1fr);gap:11px;margin-bottom:13px}
+.cut-caption-faces button{display:grid;gap:6px;justify-items:center;color:hsl(var(--muted))}
+.cut-caption-faces button>span{display:grid;place-items:center;border:1px solid transparent;background:#272a2e;border-radius:7px;min-height:51px;width:100%}
+.cut-caption-faces b{font-size:21px;font-weight:450;color:white;line-height:1.45}
+.cut-caption-faces button[aria-pressed=true]{color:hsl(var(--primary))}
+.cut-caption-faces button[aria-pressed=true]>span{box-shadow:inset 0 0 0 .5px hsl(var(--primary));border-color:hsl(var(--primary));background:#293b3a}
+.cut-caption-faces button:hover>span{border-color:hsl(var(--muted))}
+.cut-caption-faces [data-face=song] b,.cut-live-lines [data-face=song]{font-family:"Songti SC","SimSun",serif;color:#ffe4b7}
+.cut-caption-faces [data-face=band] b,.cut-live-lines [data-face=band]{background:#080909df;padding:.04em .28em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.timeline-composition-frame .timeline-live-captions.cut-live-lines{font-size:inherit;overflow-wrap:anywhere;color:white;line-height:1.42;max-height:91%;overflow:hidden}
+.timeline-composition-frame .cut-live-lines[data-placement=middle]{top:50%;bottom:auto;transform:translateY(-50%)}
+.timeline-composition-frame .cut-live-lines[data-placement=top]{top:6%;bottom:auto}
+.cut-caption-looks label,.cut-caption-position{gap:16px;min-height:30px}
+.cut-caption-looks input[type=range]{flex:1;min-width:0;height:4px;accent-color:hsl(var(--primary));cursor:pointer}
+.cut-caption-looks output{min-width:24px;text-align:right}
+.cut-caption-position{margin-top:11px}
+.cut-caption-position>div{display:flex;gap:2px;padding:3px;background:hsl(var(--fg)/.04);border-radius:7px;flex:1}
+.cut-caption-position button{display:grid;place-items:center;min-height:29px;flex:1;border-radius:5px}
+.cut-caption-position button[aria-pressed=true]{background:hsl(var(--fg)/.08);color:hsl(var(--fg))}
+.cut-caption-looks p{margin-top:15px;padding-right:29px;font-size:11px;line-height:1.65;color:hsl(var(--muted))}
+.is-cuts-workspace .editing-workspace .timeline-overview .timeline-caption-lane{height:35px}
+.is-cuts-workspace .editing-workspace .timeline-overview .timeline-caption-block{background:#30584f;color:#edfff8;border-color:#56958366}
+.is-cuts-workspace .editing-workspace .timeline-overview .timeline-audio-lane{--timeline-lane-step:39px}
+.is-cuts-workspace .editing-workspace .timeline-overview .timeline-audio-lane .timeline-drag-shell{height:34px}
+.is-cuts-workspace .editing-workspace .timeline-overview .timeline-audio-block{background:#2d4056;color:#f0f6fc;border-color:#7494ae55}
+.is-cuts-workspace .timeline-overview .timeline-audio-block .cut-waveform{color:#accbee;opacity:.88}
+.is-cuts-workspace .timeline-overview .timeline-audio-block .cut-waveform+span{position:relative;background:#263749bb;text-shadow:0 1px 3px #0006;border-radius:3px;padding:1px 5px;font-size:11px}
+.is-cuts-workspace .timeline-overview .timeline-drag-shell:has(>[aria-pressed=true]):after{border-width:1.5px}
+@media(min-width:1051px){
+ .studio-shell.is-cuts-workspace .timeline-studio:has(.editing-workspace[data-wide=true][data-room=cut].has-clips){--bar-width:clamp(469px,38%,560px)}
+ .studio-shell.is-cuts-workspace .editing-project-bar .timeline-document-bar:first-child>button{font-size:0;gap:0;color:hsl(var(--muted));padding-inline:9px}
+ .studio-shell.is-cuts-workspace .editing-project-bar .timeline-document-bar:nth-child(2) .studio-select-trigger{font-size:15px;font-weight:540;background:transparent;box-shadow:none}
+ .studio-shell.is-cuts-workspace .editing-project-bar .timeline-document-bar:nth-child(2) .studio-select-trigger:hover{background:hsl(var(--fg)/.045)}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut].has-clips{--media-width:clamp(185px,15.8vw,254px);--track-height:clamp(212px,25dvh,262px)}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut].has-clips.has-properties{--inspector-width:clamp(285px,22.5vw,358px)}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut][data-folded=true].has-clips{--media-width:0px}
+ .studio-shell.is-cuts-workspace .editing-workspace .editing-main-actions :is(.cut-focus-cut,.cut-bin,.cut-inspector-action){background:none;color:hsl(var(--muted));border:0}
+ .studio-shell.is-cuts-workspace .editing-workspace .editing-main-actions :is(.cut-focus-cut,.cut-bin,.cut-inspector-action):hover{background:hsl(var(--fg)/.07);color:hsl(var(--fg))}
+ .studio-shell.is-cuts-workspace .editing-workspace .editing-main-actions .cut-inspector-action span{display:none}
+ .studio-shell.is-cuts-workspace .editing-workspace .editing-main-actions .cut-focus-cut{order:2;margin-left:5px;padding-inline:11px}
+ .studio-shell.is-cuts-workspace .editing-workspace .editing-main-actions>button:last-child{order:3}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-media-list{gap:13px}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-media-actions{order:2;gap:5px;flex:none}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-media-actions button{font-size:12px;padding-inline:4px;gap:5px}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-media-list .timeline-thumbnail>div:first-child{aspect-ratio:16/9}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-media-list .timeline-thumbnail>div:last-child{padding:6px 0}
+ .studio-shell.is-cuts-workspace .editing-workspace .editing-media-list .timeline-thumbnail[aria-pressed=true]>div:first-child{outline:2px solid hsl(var(--primary));outline-offset:-2px}
+ .studio-shell.is-cuts-workspace .editing-workspace .timeline-live-controls{padding-block:7px;gap:9px}
+ .studio-shell.is-cuts-workspace .editing-workspace .timeline-composition{padding:12px 14px 0}
+ .studio-shell.is-cuts-workspace .timeline-monitor .editing-preview-caption{padding-bottom:7px;font-size:11px}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-joined=true] .timeline-overview header{min-height:45px}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-joined=true] .timeline-selection-tools .cut-discuss{font-size:0;gap:0;padding-inline:10px}
+ .studio-shell.is-cuts-workspace .editing-workspace .timeline-overview .cut-trim-modes{margin-inline:7px;background:none;gap:2px}
+ .studio-shell.is-cuts-workspace .editing-workspace .timeline-overview .cut-trim-modes button{font-size:0;gap:0;padding-inline:8px}
+}
+@media(min-width:1051px) and (max-height:849px){
+ .is-cuts-workspace .editing-properties #timeline-panel-tracks{padding-block:6px}
+ .is-cuts-workspace .editing-properties #timeline-panel-tracks article[data-focus-cue=true]{gap:7px}
+ .is-cuts-workspace .editing-properties #timeline-panel-tracks article[data-focus-cue=true] textarea{min-height:60px;height:61px;padding:8px 10px;font-size:14px}
+ .cut-track-form .cut-property-context{margin:0;min-height:26px}
+ .cut-caption-look header,.cut-caption-faces{margin-bottom:7px}
+ .cut-caption-looks h3{padding:5px 0}
+ .cut-caption-faces button>span{min-height:37px}
+ .cut-caption-faces button{gap:3px}
+ .cut-caption-position,.cut-caption-looks p{margin-top:5px}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut]>.editing-media{gap:9px;padding:12px}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-media-list{gap:7px}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-media-list .timeline-thumbnail>div:first-child{aspect-ratio:2.1}
+}
+@media(max-width:1050px){
+ .studio-shell.is-cuts-workspace .editing-workspace .editing-main-actions .cut-more{display:flex;min-width:34px;min-height:34px}
+ .studio-shell.is-cuts-workspace .editing-workspace .editing-properties .timeline-editor-tabs button[role=tab]{min-height:37px}
+ .is-cuts-workspace .editing-workspace .timeline-overview .timeline-caption-lane{min-height:46px}
+ .is-cuts-workspace .editing-workspace .timeline-overview .timeline-audio-lane{--timeline-lane-step:47px;min-height:48px}
+ .is-cuts-workspace .editing-workspace .timeline-overview .timeline-audio-lane .timeline-drag-shell{height:43px}
+ .cut-caption-position button{min-height:40px}
+ .cut-caption-looks input[type=range]{min-height:24px}
+}
+
+/* The selected shot stays large enough to read in a short laptop window. */
+@media(min-width:1051px) and (min-height:679px) and (max-height:849px){
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-media-list .timeline-thumbnail{display:flex;flex-flow:column;gap:0;align-items:stretch}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-media-list .timeline-thumbnail>div:first-child{
+   width:100%;flex:none;aspect-ratio:auto;height:clamp(61px,calc((100dvh - 505px)/3),105px)
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-media-list .timeline-thumbnail>div:last-child{display:flex;justify-content:space-between;padding:3px 0;gap:4px}
+}
+@media(min-width:1051px) and (max-height:778px){
+ .is-cuts-workspace .editing-properties #timeline-panel-tracks article[data-focus-cue=true]{gap:4px}
+ .is-cuts-workspace .editing-properties #timeline-panel-tracks article[data-focus-cue=true] textarea{min-height:46px;height:46px;padding-block:5px}
+ .is-cuts-workspace .editing-properties #timeline-panel-tracks .cut-track-form .cut-property-context{min-height:20px}
+ .cut-track-form .cut-property-context button{min-height:24px}
+ .cut-caption-look header{margin-bottom:3px}
+ .cut-caption-looks h3{padding:2px 0}
+ .cut-caption-faces{margin-bottom:3px}
+ .cut-caption-faces button>span{min-height:31px}
+ .cut-caption-position,.cut-caption-looks p{margin-top:3px}
+ .cut-caption-position button{min-height:25px}
+ .is-cuts-workspace .editing-workspace .timeline-overview .timeline-audio-lane{--timeline-lane-step:36px}
+}
+@media(max-width:700px){
+ .studio-shell.is-cuts-workspace .timeline-studio>.editing-project-bar{
+   display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:4px;padding:5px 10px
+ }
+ .studio-shell.is-cuts-workspace .editing-project-bar .timeline-document-bar{min-width:0}
+ .studio-shell.is-cuts-workspace .editing-project-bar .timeline-document-bar:first-child>button,
+ .studio-shell.is-cuts-workspace .editing-project-bar .editing-project-tools>button,
+ .studio-shell.is-cuts-workspace .editing-project-tools .cut-link-project summary{
+   width:37px;min-width:37px;min-height:37px;height:37px;font-size:0;gap:0;padding:0;justify-content:center
+ }
+ .studio-shell.is-cuts-workspace .editing-project-bar .timeline-document-bar label{min-width:0;display:grid;width:100%}
+ .studio-shell.is-cuts-workspace .editing-project-bar .timeline-document-bar label .studio-select-trigger{min-height:38px;height:38px;width:100%;min-width:0;margin:0}
+ .studio-shell.is-cuts-workspace .editing-project-bar .editing-project-tools{grid-column:auto;display:flex;min-width:0;gap:2px;padding:0;flex-wrap:nowrap}
+ .studio-shell.is-cuts-workspace .editing-project-tools .cut-link-project summary>svg:last-child{display:none}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut]>.timeline-edit-bar{padding:4px 10px;gap:2px}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut]>.timeline-edit-bar[data-cut-compact=true]{flex-wrap:nowrap}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut]>.timeline-edit-bar[data-cut-compact=true]>.editing-main-actions{flex:1 1 auto;gap:2px;justify-content:flex-end}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut]>.timeline-edit-bar[data-cut-compact=true]>div:first-child{flex:none;flex-wrap:nowrap;gap:0}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut]>.timeline-edit-bar[data-cut-compact=true]>div:nth-child(2){
+   flex:none;width:34px;min-height:36px;align-items:center;justify-content:center;position:relative
+ }
+ .timeline-edit-bar[data-cut-compact=true]>div:nth-child(2):has([data-save-timeline]:not([hidden])) h3{
+   position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden
+ }
+ .studio-shell.is-cuts-workspace .timeline-edit-bar[data-cut-compact=true] button[data-save-timeline]:not([hidden]){
+   min-width:34px;min-height:34px;width:34px;height:34px;padding:0;gap:0;border:0;
+   font-size:0;color:hsl(var(--accent));background:hsl(var(--accent)/.08)
+ }
+ .timeline-edit-bar[data-cut-compact=true] button[data-save-timeline]:not([hidden]) svg{width:16px;height:16px}
+ .timeline-edit-bar[data-cut-compact=true]>div:nth-child(2) h3{display:flex;align-items:center;justify-content:center;font-size:0;line-height:1;height:30px}
+ .timeline-edit-bar[data-cut-compact=true]>div:nth-child(2) h3 .ml-2{
+   display:flex;justify-content:center;align-items:center;font-size:0;gap:0;min-width:20px;color:hsl(var(--primary));margin:0
+ }
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-main-actions .cut-focus-cut span{display:none}
+ .studio-shell.is-cuts-workspace .editing-workspace .editing-main-actions .cut-more{min-height:36px;height:36px}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-history-action{height:36px;width:32px;padding:0;min-height:36px}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .timeline-live-controls{row-gap:0;padding:3px 0}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .timeline-composition-scrub{min-height:31px;height:31px}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .timeline-monitor-screen{height:clamp(245px,calc(56.25vw + 64px),410px)}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .timeline-monitor .editing-preview-caption{padding-inline:11px;max-height:32px}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut]>.timeline-selection-tools{min-height:0;padding:5px 10px;gap:4px}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut]>.timeline-selection-tools button{height:36px;min-height:36px}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .timeline-overview>header{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:4px;padding:3px 10px;min-height:43px;flex-wrap:nowrap}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .timeline-overview>header>div{gap:3px;display:flex;align-items:center;flex-wrap:nowrap}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .timeline-overview>header>div:last-child button{min-width:36px;min-height:36px;width:36px;height:36px}
+}
+@media(max-width:480px){
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .timeline-overview>header>div:first-child span{display:none}
+}
+@media(max-width:405px){
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-main-actions>button.cut-inspector-action{font-size:0;gap:0;min-width:35px}
+}
+@media(max-width:379px){
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-main-actions>button.cut-add-inline>svg{display:none}
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-main-actions>button{padding-inline:5px}
+}
+@media(max-width:349px){
+ .studio-shell.is-cuts-workspace .editing-workspace[data-room=cut] .editing-main-actions>button:last-child{font-size:0;gap:0;min-width:37px}
+}
+
+
+.timeline-switch {width:100%;min-width:0}
+.timeline-switch nav{display:none}
+.timeline-switch label{width:100%;min-width:0}
+@media(min-width:1140px) {
+ .timeline-switch nav{display:flex; gap:4px; width:100%;align-items:center}
+ .timeline-switch label{display:none!important}
+ .editing-project-bar .timeline-switch button{display:flex;align-items:center;justify-content:center;gap:8px;color:hsl(var(--muted));padding:4px 8px;white-space:nowrap;height:34px;font-size:12px;border-radius:8px;flex:1 1 0;min-width:0}
+ .editing-project-bar .timeline-switch button[aria-pressed=true]{background:var(--tint);color:hsl(var(--accent));font-weight:600}
+ .editing-project-bar .timeline-switch button:hover{background:hsl(var(--fg)/.06)}
+ .editing-project-bar .timeline-switch span{overflow:hidden;text-overflow:ellipsis}
+ .editing-project-bar .timeline-switch img{width:32px;height:24px;object-fit:cover;border-radius:4px}
+}
+@supports(width:100cqh){
+ .timeline-monitor-screen .timeline-composition-stage{container-type:size}
+ .timeline-monitor-screen .timeline-composition-frame{--monitor-fit:min(100cqw,calc(100cqh * var(--frame-ratio)))}
+}
+.is-cuts-workspace .editing-main-actions .cut-more{display:inline-flex}
+.is-cuts-workspace .cut-room-page button.cut-room-return{display:flex}
+.is-cuts-workspace .cut-room-content input,.is-cuts-workspace .cut-room-content textarea{min-width:0}
+.is-cuts-workspace .editing-media-list .timeline-thumbnail{position:relative}
+@media(prefers-reduced-motion:no-preference){
+ .cut-room-content,.cut-room-page>header{animation:studio-reveal .18s ease-out}
+ .timeline-thumbnail img{transition:scale .26s var(--ease-out)}
+ .timeline-thumbnail:hover img{scale:1.035}
+}
+
+/* Timeline library */
+.cut-shelf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 24px;padding-bottom:8px}
+.cut-proof{min-width:0}
+.cut-window,.cut-reel a{position:relative;display:grid;place-items:center;background:#101618;color:#fff;overflow:hidden}
+.cut-window{aspect-ratio:16/9;border-radius:12px 12px 4px 4px;isolation:isolate}
+.cut-window img,.cut-reel img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover}
+.cut-window img{object-fit:cover}
+.cut-window span{display:flex;align-items:center;gap:12px;position:absolute;bottom:0;inset-inline:0;
+ background:linear-gradient(transparent,rgba(5,11,13,.74));padding:48px 20px 16px;font-size:14px}
+.cut-window i{font:500 12px/1 ui-monospace,monospace;letter-spacing:.08em;opacity:.84}
+.cut-window strong,.cut-proof h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cut-window strong{font-weight:500;letter-spacing:.04em}
+.cut-window svg{margin-inline-start:auto;flex:none;opacity:.7}
+.cut-window>svg{margin:auto}
+.cut-reel{margin-top:4px;display:flex;gap:4px;overflow:auto;scrollbar-width:thin;border-radius:4px 4px 8px 8px}
+.cut-reel a{flex:1 0 44px;min-width:0;height:clamp(48px,4.5vw,80px);border-radius:3px}
+.cut-reel img{opacity:.56}
+.cut-reel [data-current=true] img,.cut-reel a:focus-visible img{opacity:1}
+.cut-reel a:focus-visible{outline-offset:-3px;outline:2px solid white}
+.cut-reel a::after{content:"";position:absolute;inset:0;box-shadow:inset 0 -3px #89dfbe;opacity:0}
+.cut-reel [data-current=true]::after{opacity:1}
+.cut-proof footer{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px}
+.cut-proof footer div{min-width:0}
+.cut-proof h2{font:600 clamp(16px,1.2vw,20px)/1.45 "Noto Serif SC", "Songti SC", serif;letter-spacing:.03em}
+.cut-proof footer span{display:block;color:hsl(var(--muted));font-size:13px;line-height:20px;margin-top:4px;
+ font-variant-numeric:tabular-nums;white-space:pre}
+.cut-proof footer>a{display:flex;align-items:center;gap:8px;flex:none;font-size:13px;font-weight:500;padding:8px 12px;
+ border-radius:8px;background:hsl(var(--fg)/.045)}
+.cut-proof footer>a:hover{background:hsl(var(--primary)/.09)}
+@media(max-width:820px){
+  .cut-shelf{grid-template-columns:minmax(0,1fr);gap:24px}
+  .cut-window span{padding:32px 16px 12px;gap:8px}
+  .cut-proof footer{margin-top:12px}
+}
+
+.cut-shelf:has(>.cut-proof:only-child){grid-template-columns:minmax(0,720px)}
+.cut-proof .cut-window:focus-visible{outline:2px solid hsl(var(--accent));outline-offset:3px}
+.cut-proof .cut-reel a[aria-label] {text-decoration:none}
+@media(prefers-reduced-motion:no-preference){
+  .cut-window img {animation:studio-reveal .16s ease-out}
+  .cut-reel img {transition:opacity .16s}
+  .cut-window svg {transition:transform .16s}
+  .cut-window:hover span svg{transform:translate(2px,-2px)}
+}

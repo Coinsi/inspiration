@@ -1,3 +1,5 @@
+import { RefreshCw } from "lucide-react";
+import { OpsFilters, Stamp, TaskName, TaskStates } from "./DeskUI";
 import { useI18n } from "@/lib/i18n";
 
 import { useQuery } from "@tanstack/react-query";
@@ -28,6 +30,7 @@ import {
 } from "./shared";
 type Task = {
   title: string;
+  operation?: string;
   project_name: string;
   user_name: string;
   id: string;
@@ -137,24 +140,22 @@ export default function AdminTasks() {
     <>
       <Heading
         title={uiText("nav.tasks")}
-        description={uiText("administration:metadataOnly")}
+        description={uiText("administration:deskPrivacy")}
       >
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant={agents ? "default" : "outline"} aria-pressed={agents}
-            onClick={() => selectKind(agents ? "" : "production")}>
-            {uiText("administration:ops.runs")}
-          </Button>
           <Button variant="outline" disabled={q.isFetching} onClick={() => void q.refetch()}>
-            {uiText("common:refresh")}
+            <RefreshCw size={15} className={q.isFetching ? "animate-spin" : ""} />{uiText("common:refresh")}
           </Button>
         </div>
       </Heading>
+      <TaskStates value={state} select={v => set("state", v)} />
       <div className="admin-filters">
         <SearchBox
           initial={search}
-          placeholder={uiText("administration:searchForProjectNameUserNicknameOrTaskNumber")}
+          placeholder={uiText("administration:deskSearch")}
           onSearch={(v) => set("search", v)}
         />
+        <OpsFilters active={[kind,period,state,order !== "created"].filter(Boolean).length}>
         <StudioSelect
           aria-label={uiText("administration:taskType")}
           value={kind}
@@ -217,6 +218,7 @@ export default function AdminTasks() {
             {uiText("administration:ops.clear")}
           </Link>
         )}
+        </OpsFilters>
       </div>
       {state === "stale" && <Notice>{uiText("administration:ops.staleNote")}</Notice>}
       {!!applied.length && (
@@ -287,11 +289,7 @@ export default function AdminTasks() {
                   {q.data.items.map((t) => (
                     <tr key={`${t.kind}:${t.id}`}>
                       <td>
-                        <strong>{t.title}</strong>
-                        <small>{[t.model, t.channel].filter(Boolean).join(" · ")}</small>
-                        <small>
-                          {date(t.created_at)} · #{t.id.slice(0, 8)}
-                        </small>
+                        <TaskName row={t} />
                         {t.progress && <StepProgress counts={t.progress} />}
                         {t.diagnosis &&
                           (t.uncertain ||
@@ -344,7 +342,7 @@ export default function AdminTasks() {
                         <span className="admin-resource-label" aria-hidden="true">
                           {uiText("administration:latestUpdate")}
                         </span>
-                        {date(t.updated_at)}
+                        <Stamp value={t.updated_at} />
                       </td>
                       <td className="admin-resource-actions">
                         <Button variant="ghost" onClick={() => set("detail", `${t.kind}:${t.id}`)}>
@@ -437,9 +435,9 @@ function TaskDetail({ identity }: { identity: string }) {
   if (t.conversation_id) inspect.set("conversation", t.conversation_id);
   if (t.kind === "generation" && t.status === "succeeded") inspect.set("job", t.id);
   return (
-    <div className="admin-detail">
+    <div className="admin-detail ops-run" data-state={t.status}>
       <div className="admin-section-title">
-        <h2>{t.title}</h2>
+        <TaskName row={t} />
         <Badge value={t.uncertain ? "uncertain" : t.status} />
       </div>
       <div className="ops-subject">
@@ -456,24 +454,8 @@ function TaskDetail({ identity }: { identity: string }) {
           {uiText("administration:latestUpdate")} · {date(t.updated_at)}
         </small>
       </div>
-      <div className="admin-inline-actions ops-actions">
-        <CaseLinks kind={t.kind} id={t.id} />
-        {access.operate && (
-          <Link to={`/admin/audit?target_id=${t.id}`}>{uiText("administration:ops.auditTarget")}</Link>
-        )}
-        {access.superAdmin && t.reviewable && (
-          <Link className="admin-text-link" to={`/admin/projects?${inspect}`}>
-            {uiText("administration:reviewOpen")} ↗
-          </Link>
-        )}
-        {t.run_id && (
-          <Link to={"/admin/tasks?detail=production:" + t.run_id}>
-            {uiText("administration:relatedRun")} ↗
-          </Link>
-        )}
-      </div>
-      {t.summary && <p className="admin-diagnosis">{t.summary}</p>}
       <section className="admin-diagnosis">
+        {t.summary && <strong>{t.summary}</strong>}
         <h3>
           {uiText("administration:diagnosticTips")}
           {t.diagnosis.http_status && ` · HTTP ${t.diagnosis.http_status}`}
@@ -490,7 +472,7 @@ function TaskDetail({ identity }: { identity: string }) {
         )}
       </section>
       {t.kind === "production" && <RunTrace key={t.id} id={t.id} />}
-      {t.kind === "generation" && <JobEvidence task={t} />}
+      {t.kind === "generation" && <details className="ops-folded ops-cost"><summary>{uiText("administration:deskCosts")}</summary><JobEvidence task={t} /></details>}
       <dl className="admin-facts">
         {t.uncertain && (
           <>
@@ -561,6 +543,22 @@ function TaskDetail({ identity }: { identity: string }) {
           </>
         )}
       </dl>
+      <div className="admin-inline-actions ops-actions">
+        <CaseLinks kind={t.kind} id={t.id} />
+        {access.operate && (
+          <Link to={`/admin/audit?target_id=${t.id}`}>{uiText("administration:ops.auditTarget")}</Link>
+        )}
+        {access.superAdmin && t.reviewable && (
+          <Link className="admin-text-link" to={`/admin/projects?${inspect}`}>
+            {uiText("administration:reviewOpen")} ↗
+          </Link>
+        )}
+        {t.run_id && (
+          <Link to={"/admin/tasks?detail=production:" + t.run_id}>
+            {uiText("administration:relatedRun")} ↗
+          </Link>
+        )}
+      </div>
       <details className="admin-note">
         <summary>{uiText("administration:troubleshootingInformationAndNumbers")}</summary>
         <dl className="admin-facts">

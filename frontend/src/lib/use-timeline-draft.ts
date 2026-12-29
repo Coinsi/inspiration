@@ -208,6 +208,8 @@ export function useTimelineDraft(
         }
       }
       qc.setQueryData(queryKey, doc);
+      // A saved trim can change the filmstrip before the user returns to the shelf.
+      void qc.invalidateQueries({ queryKey: ["timelines", project, "shelf"] });
       void qc.invalidateQueries({
         queryKey: ["timeline-history", project, timeline],
       });

@@ -38,23 +38,30 @@ export function usePulse() {
   });
 }
 
+export function queueStatus(data: Snapshot) {
+  const late = [data.oldest_due, data.oldest_wake].some(
+    (when) => when && Date.parse(data.as_of) - Date.parse(when) > 300000,
+  );
+  const lost = data.temporal && !data.heartbeat_ok;
+  const warning = late || lost || data.expired_leases > 0 || !!data.wake_errors;
+  return { late, lost, warning };
+}
+
 export function Pulse({
   query,
   system = false,
+  compact = false,
 }: {
   query: ReturnType<typeof usePulse>;
   system?: boolean;
+  compact?: boolean;
 }) {
   const { t } = useI18n();
   const access = useAdminAccess();
   if (query.error) return <ErrorNotice error={query.error} retry={() => void query.refetch()} />;
   const data = query.data;
   if (!data) return <Loading />;
-  const late = [data.oldest_due, data.oldest_wake].some(
-    (when) => when && Date.parse(data.as_of) - Date.parse(when) > 300000,
-  );
-  const lost = data.temporal && !data.heartbeat_ok;
-  const warning = late || lost || data.expired_leases > 0 || !!data.wake_errors;
+  const { late, lost, warning } = queueStatus(data);
   const cards: [string, number, string, string?][] = [
     ["unknownJobs", data.uncertain_jobs, "/admin/tasks?kind=generation&state=uncertain", "noRetry"],
     ["staleRuns", data.stale_runs, "/admin/tasks?kind=production&state=stale&order=oldest", "noChange"],
@@ -77,11 +84,11 @@ export function Pulse({
       <header className="ops-head">
         <h2>
           <Activity size={17} />
-          {t(system ? "administration:ops.agentQueue" : "administration:ops.triage")}
+          {t(system || compact ? "administration:ops.agentQueue" : "administration:ops.triage")}
         </h2>
         <small>{t("administration:ops.lastSnapshot", { date: date(data.as_of) })}</small>
       </header>
-      {!system && (
+      {!system && !compact && (
         <div className="ops-counters">
           {cards.map(([key, value, url, hint]) => (
             <Link key={key} to={url} data-alert={!!value && key !== "openCases"}>
@@ -129,6 +136,11 @@ export function Pulse({
         )}
         {late && <small>{t("administration:ops.stalled")}</small>}
         {warning && !late && !lost && <small>{t("administration:ops.alert")}</small>}
+        {compact && (
+          <Link to="/admin/tasks?kind=generation&state=failed&period=1">
+            {t("administration:ops.failedDay")} · {amount(data.failed_day)} ↗
+          </Link>
+        )}
         {!system && access.operate && (
           <Link to="/admin/system">{t("administration:systemStatus")} ↗</Link>
         )}

@@ -114,7 +114,7 @@ export default function AppShell() {
   const directorWorkspace = location.pathname.endsWith("/director");
   const cutsWorkspace = location.pathname.endsWith("/cuts") && !!query.get("timeline");
   const writingWorkspace = /\/scripts\/[^/]+$/.test(location.pathname);
-  const editingWorkspace = writingWorkspace || cutsWorkspace || /\/(storyboard|script-overview)$/.test(location.pathname);
+  const editingWorkspace = writingWorkspace || canvasWorkspace || cutsWorkspace || /\/(storyboard|script-overview)$/.test(location.pathname);
   const [editorNavigationExpanded, setEditorNavigationExpanded] = useState(false);
   const compact = (editingWorkspace ? !editorNavigationExpanded : collapsed) && !narrow;
   const toggleCollapse = () => {
@@ -299,7 +299,7 @@ export default function AppShell() {
                     <Icon size={18} className="shrink-0" />
                     {stage.label}
                   </NavLink>
-                  {!compact && (stage.items.length > 1 || (stage.id === "home" && active)) && (
+                  {!compact && stage.id !== "tools" && (stage.items.length > 1 || (stage.id === "home" && active)) && (
                     <button
                       aria-label={`${expanded ? uiText("common:close") : uiText("common:show")}${stage.label}`}
                       aria-expanded={expanded}
@@ -316,15 +316,9 @@ export default function AppShell() {
                   )}
                 </div>
                 {stage.id === "home" && active && !compact && (
-                  <div hidden={!expanded} className="shell-conversations" ref={setHistoryHost}>
-                    {new URLSearchParams(location.search).get("view") === "overview" && (
-                      <NavLink className="block px-2 py-2 text-sm text-muted-foreground" to={`/projects/${projectId}/workbench?view=chat`}>
-                        {uiText("interface:backToConversations")}
-                      </NavLink>
-                    )}
-                  </div>
+                  <div hidden={!expanded} className="shell-conversations" ref={setHistoryHost} />
                 )}
-                {!compact && expanded && stage.items.length > 1 && (
+                {!compact && expanded && stage.id !== "tools" && stage.items.length > 1 && (
                   <div className="ml-5 mt-1 pl-3 border-l space-y-0.5">
                     {stage.items.map((it) => (
                       <NavLink
@@ -444,12 +438,12 @@ export default function AppShell() {
             </div>
           </HeaderMenu>
           <ChevronRight className="hidden sm:block h-3 w-3 shrink-0 text-faint" />
-          {!(compact && activeStage && activeStage.items.length > 1) && (
+          {!(compact && activeStage && activeStage.id !== "tools" && activeStage.items.length > 1) && (
             <span className="hidden sm:block truncate text-xs font-medium">
               {pageTitle}
             </span>
           )}
-          {compact && activeStage && activeStage.items.length > 1 && (
+          {compact && activeStage && activeStage.id !== "tools" && activeStage.items.length > 1 && (
             <StudioSelect
               aria-label={uiText("interface:relatedTools")}
               className="workspace-tool-select rounded-lg border bg-card px-2.5 py-1 text-xs"

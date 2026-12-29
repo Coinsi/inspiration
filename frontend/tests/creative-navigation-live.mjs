@@ -33,10 +33,13 @@ try {
 
   const project = await call("POST", "/projects", { data: { name: "海港来信 · 创作导航验收", code: `READ-${Date.now()}` } });
   const root = `/projects/${project.id}`;
-  const overview = `${base}${root}/workbench?view=overview`;
-  const focus = page.getByRole("region", { name: "继续创作" });
-  const resume = focus.getByRole("link", { name: "继续上次编辑" });
-  const suggestions = focus.getByText("建议下一步", { exact: true });
+  const projectList = base + "/projects";
+  const card = id => page.locator('[data-project-id="' + id + '"]');
+  const resume = card(project.id).locator(".project-continue");
+  const openProjects = async (id = project.id) => {
+    await page.goto(projectList);
+    await card(id).waitFor();
+  };
   const reader = page.locator(".story-reader-scroll");
   const checkPosition = value => page.waitForFunction(expected => document.querySelector(".story-reader-scroll")?.scrollTop === expected, value);
   async function setPosition(value) {
@@ -45,8 +48,7 @@ try {
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   }
 
-  await page.goto(overview);
-  await suggestions.waitFor();
+  await openProjects();
   assert.equal(await resume.count(), 0);
   const source = ["第一章 海港来信", "第二章 灯塔的回声"].map((heading, n) => `${heading}\n` +
     Array.from({ length: 80 }, (_, i) => `第${i + 1}段，${n ? "林舟站在灯塔的窗前，岸边的船已经启航。" : "晨雾笼罩港口，林舟展开那封带着潮气的来信。"}`).join("\n\n")).join("\n");
@@ -86,14 +88,13 @@ try {
   await page.goBack();
   await checkPosition(684);
 
-  await page.goto(overview);
+  await openProjects();
   await resume.waitFor();
-  await suggestions.waitFor();
-  await focus.getByRole("heading", { name: second.title, exact: true }).waitFor();
+  assert.ok((await resume.getAttribute("title")).includes(second.title));
   assert.equal(new URL(await resume.getAttribute("href"), base).searchParams.get("chapter"), second.id);
-  await page.screenshot({path: join(out, "overview-reader-desktop.png")});
+  await page.screenshot({path: join(out, "project-reader-desktop.png")});
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.screenshot({path: join(out, "overview-reader-mobile.png")});
+  await page.screenshot({path: join(out, "project-reader-mobile.png")});
   assert.ok(await page.locator("main").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   await resume.click();
   await checkPosition(684);
@@ -105,19 +106,21 @@ try {
   // Browsing the timeline list preserves the deliberately opened chapter.
   const timeline = await call("POST", `${root}/timelines`, { data: { name: "灯塔初剪", kind: "main" } });
   await page.goto(`${base}${root}/cuts`);
-  await page.getByRole("link", { name: /灯塔初剪/ }).waitFor();
+  await page.getByRole("link", { name: "灯塔初剪", exact: true }).waitFor();
   assert.equal(new URL(page.url()).searchParams.has("timeline"), false);
-  await page.goto(overview);
-  await focus.getByRole("heading", { name: second.title, exact: true }).waitFor();
+  await openProjects();
+  await resume.waitFor();
+  assert.ok((await resume.getAttribute("title")).includes(second.title));
   await page.goto(`${base}${root}/cuts?timeline=${timeline.id}`);
   await page.waitForFunction(id => Object.values(localStorage).some(raw => raw.includes(`"kind":"timeline"`) && raw.includes(id)), timeline.id);
-  await page.goto(overview);
-  await focus.getByRole("heading", { name: timeline.name, exact: true }).waitFor();
+  await openProjects();
+  await resume.waitFor();
+  assert.ok((await resume.getAttribute("title")).includes(timeline.name));
   assert.equal(await resume.getAttribute("href"), `${root}/cuts?timeline=${timeline.id}`);
 
   await page.goto(`${base}${scriptPath}?${new URLSearchParams({ returnTo: "/projects/another/narrative?novel=x&chapter=y" })}`);
   await page.getByRole("button", { name: "返回剧本库", exact: true }).waitFor();
-  await page.goto(overview);
+  await openProjects();
   await resume.waitFor();
   assert.equal(await resume.getAttribute("href"), scriptPath);
 
@@ -128,44 +131,56 @@ try {
   await call("POST", `${root}/members`, { data: { user_id: member.id, role: "viewer" } });
   const memberLogin = await call("POST", "/auth/login", { data: { username, password } });
   await page.evaluate(value => localStorage.setItem("inspiration_token", value), memberLogin.access_token);
-  await page.goto(overview);
-  await suggestions.waitFor();
+  await openProjects();
   assert.equal(await resume.count(), 0);
   await page.goto(`${base}${root}/narrative?novel=${novel.id}`);
   await page.getByRole("heading", { name: first.title, exact: true }).waitFor();
   await checkPosition(0);
-  await page.goto(overview);
-  await focus.getByRole("heading", { name: first.title, exact: true }).waitFor();
+  await openProjects();
+  await resume.waitFor();
+  assert.ok((await resume.getAttribute("title")).includes(first.title));
   await page.evaluate(value => localStorage.setItem("inspiration_token", value), token);
-  await page.goto(overview);
+  await openProjects();
   await resume.waitFor();
   assert.equal(await resume.getAttribute("href"), scriptPath);
 
   const other = await call("POST", "/projects", { data: { name: "另一本故事 · 导航隔离验收", code: `OTHER-${Date.now()}` } });
   const otherRoot = `/projects/${other.id}`;
   const otherAsset = await call("POST", `${otherRoot}/assets`, { data: { name: "木船", type: "prop", tags: [], metadata: {} } });
-  await page.goto(`${base}${otherRoot}/workbench?view=overview`);
-  await suggestions.waitFor();
-  assert.equal(await resume.count(), 0);
+  await openProjects(other.id);
+  const otherResume = card(other.id).locator(".project-continue");
+  assert.equal(await otherResume.count(), 0);
   await page.goto(`${base}${otherRoot}/assets/${otherAsset.id}?tab=info`);
   await page.waitForFunction(id => Object.values(localStorage).some(raw => raw.includes(`"kind":"asset"`) && raw.includes(id)), otherAsset.id);
-  await page.goto(`${base}${otherRoot}/workbench?view=overview`);
-  await resume.waitFor();
-  assert.equal(await resume.getAttribute("href"), `${otherRoot}/assets/${otherAsset.id}?tab=info`);
+  await openProjects(other.id);
+  await otherResume.waitFor();
+  assert.equal(await otherResume.getAttribute("href"), `${otherRoot}/assets/${otherAsset.id}?tab=info`);
   await page.goto(`${base}${root}/narrative?novel=${novel.id}&chapter=missing`);
   await page.getByText(/这本小说里找不到该章/).waitFor();
-  await page.goto(overview);
+  await openProjects();
   await resume.waitFor();
   assert.equal(await resume.getAttribute("href"), scriptPath);
 
   await page.goto(`${base}${root}/narrative?novel=${novel.id}&chapter=${second.id}`);
   await checkPosition(684);
   await call("DELETE", `${root}/novels/${novel.id}`);
-  await page.goto(overview);
-  await suggestions.waitFor();
+  const checked = page.waitForResponse(r => r.url().endsWith("/projects/resume-targets"));
+  await openProjects();
+  assert.ok((await checked).ok());
+  await otherResume.waitFor();
   assert.equal(await resume.count(), 0);
+
+  const board = await call("POST", root + "/canvases", { data: { name: "雾中渡口" } });
+  const canvasPath = root + "/canvas?canvas=" + board.id;
+  await page.goto(base + canvasPath);
+  await page.waitForFunction(id => Object.keys(localStorage).some(key =>
+    key.startsWith("creative.last.") && JSON.parse(localStorage[key]).id === id), board.id);
+  await openProjects();
+  await resume.waitFor();
+  assert.equal(await resume.getAttribute("href"), canvasPath);
+  assert.ok((await resume.getAttribute("title")).includes(board.name));
   assert.deepEqual(errors, []);
-  console.log(`Verified reading position, safe return, two members, separate projects, recommendations, deleted source, and desktop/mobile. Project ${project.id}`);
+  console.log(`Verified reading position, safe return, two members, separate projects, deleted source, and desktop/mobile. Project ${project.id}`);
 } finally {
   await browser.close();
 }

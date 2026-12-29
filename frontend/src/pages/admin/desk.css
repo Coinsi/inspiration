@@ -1,0 +1,498 @@
+/* The sidebar and the header share one baseline on every admin route. */
+.admin-shell.ops-shell {
+  --rail:216px; --bar:64px; --content:1504px;
+  --sheet:var(--raised); --quiet:hsl(var(--muted)); --ink:hsl(var(--fg));
+  --pill:8px; --sheet-r:12px;
+  background:var(--frost); color:var(--ink);
+  grid-template-columns:var(--rail) minmax(0,1fr);
+  font-size:14px;
+}
+.admin-shell.ops-shell :is(.admin-sidebar,.admin-topbar){background:var(--sheet);border-color:var(--stroke)}
+.admin-shell.ops-shell .admin-topbar{
+  height:var(--bar);padding-inline:max(var(--page-inset), (100% - var(--content))/2 + var(--page-inset));
+}
+.ops-shell .admin-topbar>div{gap:16px}
+.ops-shell .admin-topbar a{font-size:13px;gap:4px}
+.ops-shell .admin-topbar>.desk-console-path{gap:8px;font-size:13px}
+.ops-shell .desk-console-path strong{font-weight:600;color:var(--ink)}
+.ops-shell .desk-console-path small{font-size:11px;padding:2px 8px;border:0;border-radius:4px;line-height:18px;background:var(--frost);color:var(--quiet)}
+.admin-shell.ops-shell .admin-brand{height:var(--bar);padding:0 24px;font:650 18px/24px "Segoe UI",sans-serif;letter-spacing:-.45px;gap:8px}
+.ops-shell .admin-brand svg{width:22px;height:22px}
+.ops-shell .admin-brand small{display:none}
+.admin-shell.ops-shell .admin-sidebar{padding:0;overflow:hidden}
+.admin-shell.ops-shell .admin-sidebar-heading{border-bottom:var(--rule);padding:0;margin:0;height:var(--bar);flex:none}
+.ops-shell .admin-sidebar nav{padding:0 12px 16px;scrollbar-width:thin;scrollbar-color:var(--stroke) transparent}
+.ops-shell .admin-sidebar nav section{margin-top:16px}
+.admin-shell.ops-shell .admin-nav-group{
+  padding:0 12px;margin:0 0 4px;line-height:20px;font-size:11px;font-weight:550;
+  color:var(--quiet);letter-spacing:.03em;
+}
+.admin-shell.ops-shell .admin-sidebar nav a{
+ position:relative;height:36px;min-height:36px;padding:0 12px;margin:0;
+ font-size:13px;font-weight:460;line-height:20px;gap:12px;
+ color:color-mix(in srgb,var(--ink) 80%,var(--quiet));
+ border-radius:8px
+}
+.ops-shell .admin-sidebar nav a svg{color:var(--quiet);width:16px;height:16px}
+.ops-shell .admin-sidebar nav a:hover{background:var(--frost)}
+.admin-shell.ops-shell .admin-sidebar nav a.active{background:var(--tint);color:hsl(var(--accent));font-weight:640}
+.ops-shell .admin-sidebar nav a.active svg{color:currentColor;stroke-width:2}
+.ops-shell .admin-sidebar nav a.active:after{
+ content:"";position:absolute;right:12px;width:6px;height:6px;border-radius:100%;background:currentColor
+}
+.ops-shell .admin-sidebar-foot{display:flex;flex:none;align-items:center;gap:12px;margin-top:auto;border-top:var(--rule);height:48px;padding:0 24px;color:var(--quiet)}
+.ops-shell .admin-role{border:0;font-size:12px;padding:0}
+@media(min-width:701px){
+ .ops-shell .admin-sidebar{height:100dvh}
+ .ops-shell .admin-sidebar nav{min-height:0;overflow-y:auto;overscroll-behavior:contain;scroll-padding:12px}
+}
+@media(min-width:701px) and (max-height:939px){
+ .ops-shell .admin-sidebar nav section{margin-top:12px}
+ .admin-shell.ops-shell .admin-sidebar nav a{min-height:32px;height:32px}
+ .admin-shell.ops-shell .admin-nav-group{line-height:16px}
+}
+@media(min-width:701px) and (max-width:1060px){
+ .admin-shell.ops-shell{--rail:184px}
+ .ops-shell .admin-topbar>div{gap:8px}
+ .admin-shell.ops-shell .admin-brand{padding:0 16px}
+ .admin-shell.ops-shell .admin-sidebar nav{padding-inline:8px}
+}
+.admin-shell.ops-shell .admin-content:not(:has(>.home-editor)){
+  max-width:var(--content);margin-inline:auto;padding:24px var(--page-inset) 48px;
+  container:desk-admin / inline-size;--desk-board:var(--sheet);--desk-line:var(--rule)
+}
+.ops-shell .admin-content :is(.admin-heading,.desk-dashboard-head){margin:0 0 24px;gap:16px;min-height:40px}
+.ops-shell .admin-content :is(.admin-heading,.desk-dashboard-head) h1{font-size:24px;font-weight:640;letter-spacing:-.02em;line-height:32px}
+.ops-shell .admin-heading p{margin-top:4px;font-size:13px;line-height:20px}
+.ops-shell .admin-content :is(.admin-panel,.admin-stats>div,.desk-dashboard-card){background:var(--sheet);border:var(--rule);border-radius:var(--sheet-r);box-shadow:0 1px 2px #11251f03}
+.ops-shell .admin-filters{gap:8px;margin-bottom:16px;align-items:center}
+.ops-shell .admin-search{gap:8px;max-width:440px}
+.ops-shell .admin-search .search-field{background:var(--sheet);height:36px;border:var(--rule);border-radius:8px}
+.ops-shell .admin-filters :is(.studio-select-trigger,button:not(.admin-text-link)),
+.ops-shell .admin-heading :is(button:not(.admin-text-link),.studio-select-trigger){border-radius:8px;min-height:36px;height:auto;gap:8px;font-size:13px}
+.ops-shell .admin-filters .studio-select-trigger{background:var(--sheet)}
+.ops-shell .admin-filters .studio-select-trigger:hover,.ops-shell .admin-search .search-field:focus-within{border-color:hsl(var(--accent)/.45)}
+.ops-shell :is(.admin-filters,.admin-heading) .admin-text-link{padding:8px;font-size:13px}
+.ops-shell .admin-panel .admin-table-scroll table{font-size:13px;font-variant-numeric:tabular-nums}
+.ops-shell .admin-table-scroll :is(th,td){text-align:start;border-color:var(--stroke)}
+.ops-shell .admin-table-scroll th{
+ font-size:12px;line-height:16px;font-weight:540;height:40px;white-space:nowrap;padding:12px 16px;
+ color:var(--quiet);background:color-mix(in srgb,var(--sheet) 40%,var(--frost))
+}
+.ops-shell .admin-table-scroll td{padding:12px 16px;line-height:20px;vertical-align:middle}
+.ops-shell .admin-table-scroll td strong{font-weight:580;line-height:20px}
+.ops-shell .admin-table-scroll td small:not(.admin-task-error){margin-top:4px;color:var(--quiet);font-size:12px;line-height:16px}
+.ops-shell .admin-table-scroll tbody tr{transition:background-color .14s}
+.ops-shell .admin-table-scroll tbody tr:is(:hover,:focus-within){background:hsl(var(--accent)/.037)}
+.ops-shell .admin-table-scroll .admin-text-link{font-weight:500;color:var(--ink)}
+.ops-shell .admin-table-scroll .admin-text-link:hover{color:hsl(var(--accent));text-decoration:underline;text-underline-offset:4px}
+.ops-shell .admin-table-scroll .admin-resource-actions{white-space:nowrap;text-align:end}
+.ops-shell .admin-table-scroll .admin-resource-actions button{min-height:32px;height:auto;padding:4px 8px;font-size:13px;border-radius:8px;color:hsl(var(--accent))}
+.ops-shell .admin-table-scroll .admin-resource-actions button:hover{background:var(--tint)}
+.ops-shell .admin-pager{padding:12px 16px}
+.ops-shell .admin-content :is(.admin-badge,.billing-status),.ops-states{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;
+  border-radius:6px;min-height:24px;font-weight:520;line-height:16px;font-size:12px;padding:4px 8px;
+  color:var(--quiet);background:color-mix(in srgb,currentColor 8%,transparent);white-space:nowrap;
+}
+.ops-shell .admin-content :is(.admin-badge,.billing-status)::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.ops-shell .admin-content :is(.admin-badge.good,.billing-status.is-completed,.billing-status.is-paid){color:var(--ok)}
+.ops-shell .admin-content :is(.admin-badge.warn,.billing-status.is-pending){color:var(--studio-warning)}
+.ops-shell .admin-content :is(.admin-badge.danger,.billing-status.is-failed){color:var(--failed)}
+.ops-shell .admin-content .admin-badge:is([data-status=running],[data-status=processing],[data-status=submitted]){color:var(--running)}
+.ops-stamp{display:inline-flex;flex-wrap:wrap;column-gap:8px;font-size:13px}
+.ops-stamp span:last-child{color:var(--quiet)}
+.ops-person{display:flex;align-items:center;gap:12px;max-width:100%}
+.ops-person>i{
+ flex:none;width:32px;height:32px;display:grid;place-items:center;border-radius:50%;background:#e7f0ec;color:#16674e;
+ font-style:normal;font-weight:600;font-size:13px
+}
+.ops-person>div{min-width:0;overflow-wrap:anywhere}
+.ops-shell .ops-person button{font-weight:600}
+.ops-person:not(.ops-task-name)>div{display:grid;justify-items:start}
+.ops-task-name>i{color:var(--quiet);background:var(--frost);border-radius:8px}
+tr:nth-child(3n+2) .ops-person:not(.ops-task-name)>i{color:#456378;background:#e5edf3}
+tr:nth-child(3n+3) .ops-person:not(.ops-task-name)>i{color:#79502d;background:#f3ecdf}
+.dark .ops-person:not(.ops-task-name)>i{filter:brightness(.88)}
+.ops-task-num{font:11px/16px ui-monospace, monospace;margin-left:8px;color:var(--quiet)}
+.ops-meter{display:inline-flex;align-items:center;gap:8px}
+.ops-meter strong{min-width:36px;font-weight:550}
+.ops-meter i{width:72px;height:5px;background:var(--stroke);border-radius:4px;overflow:hidden}
+.ops-meter i span{display:block;background:hsl(var(--accent));height:100%}
+.ops-shell td .ops-meter small{margin-top:0!important}
+.ops-order-id{font:550 13px/20px ui-monospace, monospace;color:var(--ink)}
+.ops-shell .ops-price{font-size:15px;letter-spacing:-.015em}
+.ops-ledger{padding:16px;display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:16px;border-bottom:var(--rule)}
+.ops-ledger>div{display:grid;align-content:space-between;gap:4px}
+.ops-ledger>div+div{border-inline-start:var(--rule);padding-left:24px}
+.ops-ledger span{font-size:12px;color:var(--quiet)}
+.ops-ledger strong{font-weight:560;font-size:20px;line-height:32px}
+.ops-ledger>div:first-child strong{font-size:28px;letter-spacing:-.03em}
+.ops-views{display:flex;flex-wrap:wrap;gap:24px;margin-bottom:16px;border-bottom:var(--rule)}
+.ops-views button{display:flex;gap:8px;align-items:center;font-size:13px;height:40px;color:var(--quiet);border-bottom:2px solid transparent;margin-bottom:-1px}
+.ops-views button:is(:hover,[aria-pressed=true]){color:hsl(var(--accent))}
+.ops-views button[aria-pressed=true]{font-weight:600;border-bottom-color:currentColor}
+.ops-views [data-key=attention] svg{color:var(--studio-warning)}
+.ops-shell[data-section=tasks] .admin-search{flex:1 1 248px;max-width:none}
+.ops-shell[data-section=tasks] .admin-task-error{margin-left:44px}
+.ops-shell[data-section=tasks] .admin-resource-actions{width:112px}
+
+/* Overview is one instrument: metrics change the chart, the right column stays put. */
+.ops-shell .desk-summary{--gap:16px;--padding:20px;margin-bottom:24px}
+.ops-shell .desk-dashboard-head small{margin-top:4px;line-height:20px;gap:4px;font-size:12px}
+.ops-shell .desk-console-controls{gap:8px}
+.ops-shell .desk-console-controls>div{padding:4px;gap:4px;background:hsl(var(--fg)/.045)}
+.ops-shell .desk-console-controls>div button{height:28px;min-width:52px;padding:0 8px}
+.ops-shell .desk-kpis{
+ grid-template-columns:1.12fr 1fr 1fr 1fr;gap:0;background:var(--sheet);border:var(--rule);
+ border-radius:12px;overflow:hidden
+}
+.ops-shell .desk-kpis .desk-kpi{
+ position:relative;display:grid;grid-template-rows:20px 44px 16px;gap:4px;align-items:center;
+ padding:16px 24px;border:0;border-radius:0;box-shadow:none;background:transparent
+}
+.ops-shell .desk-kpi[data-card=jobs]{order:-1}
+.ops-shell .desk-kpi:not([data-card=jobs])::before{content:"";position:absolute;inset:20px auto 20px 0;border-left:var(--rule)}
+.ops-shell .desk-kpi>span{font-size:13px;gap:8px;line-height:20px}
+.ops-shell .desk-kpi strong{font-size:28px;font-family:"Segoe UI",system-ui,sans-serif;line-height:36px;letter-spacing:-.035em;font-weight:570}
+.ops-shell .desk-kpi small{font-size:12px;line-height:16px}
+.ops-shell .desk-kpis .desk-kpi[aria-pressed=true]{background:linear-gradient(105deg,hsl(var(--accent)/.072),hsl(var(--accent)/.025))}
+.ops-shell .desk-kpi[aria-pressed=true] strong{font-size:38px;line-height:44px;color:var(--ink);font-weight:620}
+.ops-shell .desk-kpi[aria-pressed=true]>span{font-weight:600;color:hsl(var(--accent))}
+.ops-shell .desk-kpi[aria-pressed=true]::after{content:"";position:absolute;bottom:0;height:3px;inset-inline:24px;background:var(--mint);border-radius:4px 4px 0 0}
+.ops-shell .desk-kpis :is(button,a).desk-kpi:hover{background-color:var(--tint)}
+.ops-shell .desk-kpis .desk-kpi:focus-visible{outline-offset:-4px}
+.ops-shell .desk-spark{display:none}
+.ops-shell .desk-kpi[aria-pressed=true] .desk-spark{display:block;bottom:24px;right:24px;width:27%;height:28px;color:var(--mint)}
+.ops-shell .desk-dashboard-grid{grid-template-columns:minmax(0,1.84fr) minmax(336px,1fr)}
+.ops-shell .desk-dashboard-card{padding:16px 24px}
+.ops-shell .desk-dashboard-card header{margin-bottom:12px;min-height:24px}
+.ops-shell .desk-dashboard-card h2{font-size:16px;line-height:24px}
+.ops-shell .desk-dashboard-card header :is(a,button){font-size:12px;gap:4px;color:var(--quiet)}
+.ops-shell .desk-dashboard-card header :is(a,button):hover{color:hsl(var(--accent))}
+.ops-shell .desk-chart-card{min-height:304px}
+.ops-shell .desk-chart-key{gap:16px;min-height:20px}
+.ops-shell .desk-plot{margin:24px 16px 28px 40px}
+.ops-shell .desk-triage>div{margin:0;grid-auto-rows:minmax(36px,1fr)}
+.ops-shell .desk-triage a:not(header a){
+ padding:4px 8px;min-height:36px;gap:12px;margin-inline:-8px;
+ grid-template-columns:24px minmax(0,1fr) auto 16px
+}
+.ops-shell .desk-triage i{width:24px;height:24px;border-radius:6px;background:transparent;color:var(--quiet)}
+.ops-shell .desk-triage [data-pending=true] i{color:var(--studio-warning);background:color-mix(in srgb,currentColor 10%,transparent)}
+.ops-shell .desk-triage [data-pending=true] strong{color:var(--studio-warning);font-size:16px}
+.ops-shell .desk-triage [data-pending=true]{font-weight:550}
+.ops-shell .desk-triage [data-pending=false]{color:var(--quiet)}
+.ops-shell .desk-triage>div>a[data-pending=true]+a[data-pending=false]{border-top:var(--rule);border-radius:0}
+.ops-shell .desk-dashboard-card>a{min-height:44px;gap:12px;padding:8px 0;font-size:13px}
+.ops-shell .desk-dashboard-card>a:hover{box-shadow:8px 0 hsl(var(--fg)/.038),-8px 0 hsl(var(--fg)/.038)}
+.ops-shell .desk-recent>a{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) 76px 56px 16px}
+.ops-shell .desk-health>a{grid-template-columns:16px minmax(0,1fr) auto 56px 48px;gap:8px}
+.ops-shell .desk-health>a strong{font-size:13px;font-weight:600}
+.ops-shell .desk-ops{margin-top:24px;scroll-margin-top:80px}
+.ops-shell .desk-ops :is(.admin-overview,.admin-stats){gap:16px}
+@container desk-admin (max-width:1000px){
+ .ops-shell .desk-dashboard-grid{grid-template-columns:minmax(0,1.55fr) minmax(264px,1fr)}
+ .ops-shell .desk-dashboard-card,.ops-shell .desk-kpis .desk-kpi{padding:16px}
+ .ops-shell .desk-kpi[aria-pressed=true] .desk-spark{display:none}
+ .ops-shell .desk-health>a{grid-template-columns:16px minmax(0,1fr) auto 44px}
+ .ops-shell .desk-recent>a{grid-template-columns:minmax(0,1fr) 72px 48px 16px;gap:8px}
+ .ops-shell .desk-recent>a small{display:none}
+}
+@container desk-admin (max-width:760px) {
+ .ops-shell .desk-dashboard-grid{grid-template-columns:minmax(0,1fr)}
+ .ops-shell .desk-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .ops-shell .desk-kpis .desk-kpi{padding:12px 16px;grid-template-rows:20px 36px 16px}
+ .ops-shell .desk-kpi strong{font-size:24px;line-height:32px}
+ .ops-shell .desk-kpi[aria-pressed=true] strong{font-size:30px;line-height:36px}
+ .ops-shell .desk-kpi[data-card=projects]::before{display:none}
+ .ops-shell .desk-kpis .desk-kpi:is([data-card=projects],[data-card=success]){border-top:var(--rule)}
+ .ops-shell .desk-kpi[aria-pressed=true]::after{inset-inline:16px}
+ .ops-shell .desk-open-projects{right:16px;top:13px}
+ .ops-shell .desk-chart-card{min-height:272px}
+ .ops-shell .desk-chart-key{gap:8px}
+ .ops-shell .desk-plot{margin:20px 16px 28px 28px}
+ .ops-shell .desk-recent>a{grid-template-columns:minmax(0,1fr) 68px 40px 12px;gap:4px}
+ .ops-shell .desk-health>a{grid-template-columns:16px minmax(0,1fr) auto 44px 44px}
+}
+@media(max-width:700px){
+ .admin-shell.ops-shell{--bar:56px}
+ .admin-shell.ops-shell .admin-topbar{height:48px;padding:0 16px}
+ .ops-shell .admin-topbar>div{gap:12px}
+ .ops-shell .admin-topbar a{font-size:12px}
+ .admin-shell.ops-shell .admin-sidebar{height:auto;background:var(--frost);border-bottom:0}
+ .admin-shell.ops-shell .admin-sidebar-heading{padding:0 16px;border-bottom:0}
+ .admin-shell.ops-shell .admin-brand{padding:0;font-size:16px}
+ .ops-shell .admin-sidebar-foot{display:none}
+ .ops-shell .admin-nav-toggle{height:36px;min-height:36px;background:var(--sheet);border:var(--rule);gap:8px}
+ .ops-shell .admin-sidebar nav[data-open=true]{display:block;max-height:70dvh;overflow:auto;margin:0;padding:0 12px 16px;background:var(--sheet);border-bottom:var(--rule)}
+ .ops-shell .admin-sidebar nav section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px}
+ .ops-shell .admin-sidebar nav .admin-nav-group{display:block;grid-column:1/-1;margin:0}
+ .admin-shell.ops-shell .admin-sidebar nav a{height:40px;gap:8px;padding-inline:8px}
+ .ops-shell .admin-sidebar nav a.active:after{display:none}
+ .admin-shell.ops-shell .admin-content:not(:has(>.home-editor)){padding-block:12px 32px}
+ .ops-shell .admin-content :is(.admin-heading,.desk-dashboard-head){gap:8px;margin-bottom:16px;flex-wrap:wrap}
+ .ops-shell .admin-content :is(.admin-heading,.desk-dashboard-head) h1{font-size:21px;line-height:28px}
+ .ops-shell .desk-console-controls{gap:4px}
+ .ops-shell .desk-console-controls>div{gap:0}
+ .ops-shell .desk-console-controls>div button{font-size:12px;min-width:40px;padding:0 4px}
+ .ops-shell .desk-dashboard-head small{font-size:11px;gap:4px}
+ .ops-shell .desk-dashboard-head small i{padding:0}
+ .ops-shell .admin-filters .admin-search{max-width:none;flex:1 1 100%;width:100%}
+ .ops-shell .admin-filters{display:flex;flex-wrap:wrap;gap:8px}
+ .ops-shell .admin-filters>button.studio-select-trigger{min-width:0;flex:1 1 40%}
+ .ops-shell[data-section=tasks] .admin-heading>div:first-child{flex:1;min-width:196px}
+ .ops-views{gap:0;justify-content:space-between}
+ .ops-views button{gap:4px;font-size:12px}
+ .ops-views button svg{display:none}
+ .ops-shell .admin-panel .admin-resource-table td{padding:0;min-width:0}
+ .ops-shell .admin-resource-table tr{gap:8px;padding:16px}
+ .ops-shell .admin-resource-table td .admin-resource-label{color:var(--quiet)}
+ .ops-shell .admin-table-scroll .admin-resource-actions{text-align:start}
+ .ops-shell[data-section=tasks] .admin-resource-actions{width:auto}
+ .ops-ledger{grid-template-columns:1fr 1fr}
+ .ops-ledger>div:nth-child(3){border:0;padding:0}
+}
+
+/* Operational detail. The dialog portal is outside .ops-shell. Keep it scoped to back-office records. */
+.studio-modal-panel:has(.admin-detail,.billing-order-user,.ops-case-form){
+ --ink:hsl(var(--fg));--quiet:hsl(var(--muted));--sheet:var(--raised);--mint:hsl(var(--accent));
+ border:var(--rule);border-radius:16px;color:var(--ink);background:var(--sheet);font-variant-numeric:tabular-nums
+}
+.studio-modal-panel:has(.admin-detail,.billing-order-user,.ops-case-form)>.studio-modal-heading{height:56px;padding:0 24px;border-color:var(--stroke)}
+.studio-modal-panel:has(.admin-detail,.billing-order-user,.ops-case-form)>.overflow-y-auto{padding:24px}
+.studio-modal-panel .admin-detail{display:flex;flex-direction:column;gap:16px;font-size:14px;line-height:1.6}
+.studio-modal-panel .admin-detail [hidden]{display:none}
+.studio-modal-panel .admin-detail .admin-section-title{padding:0;gap:12px;align-items:center}
+.studio-modal-panel .admin-section-title .ops-person>i{height:48px;width:48px;display:grid;place-items:center;font-size:20px;background:var(--tint);color:var(--mint);flex:none}
+.studio-modal-panel .admin-section-title .ops-person :is(h2,strong){font-size:20px;line-height:28px;font-weight:600}
+.studio-modal-panel .admin-section-title .ops-person :is(p,small){color:var(--quiet);display:block;margin-top:4px;line-height:20px;font-size:13px}
+.studio-modal-panel .admin-detail .admin-badge{display:inline-flex;align-items:center;gap:8px;padding:4px 8px;border-radius:8px;background:color-mix(in srgb,currentColor 8%,transparent);color:var(--quiet);font-size:12px;line-height:16px;white-space:nowrap}
+.studio-modal-panel .admin-detail .admin-badge::before{content:"";height:6px;width:6px;border-radius:100%;background:currentColor}
+.studio-modal-panel .admin-detail .admin-badge.good{color:var(--ok)}
+.studio-modal-panel .admin-detail .admin-badge.danger{color:var(--failed)}
+.studio-modal-panel .admin-detail .admin-badge.warn{color:var(--studio-warning)}
+.studio-modal-panel .admin-detail .admin-badge:is([data-status=running],[data-status=processing],[data-status=submitted]){color:var(--running)}
+.ops-person-tabs{display:flex;align-items:center;gap:24px;border-bottom:var(--rule)}
+.ops-person-tabs button{padding:8px 0 12px;border-bottom:2px solid transparent;font-size:14px;color:var(--quiet)}
+.ops-person-tabs button[aria-pressed=true]{border-color:var(--mint);color:var(--mint);font-weight:600}
+.ops-person-tabs button:hover{color:var(--ink)}
+.ops-person-view{display:flex;flex-direction:column;gap:16px;min-width:0}
+.studio-modal-panel .ops-person-view .admin-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-gap:0;background:var(--frost);border:var(--rule);border-radius:12px;padding:16px 0;order:-1}
+.ops-person-view .admin-stats>*{padding:0 16px;box-shadow:none;border:0;background:none;border-radius:0}
+.ops-person-view .admin-stats>*+*{border-left:var(--rule)}
+.ops-person-view .admin-stats strong{font-size:24px;line-height:32px;font-weight:600}
+.studio-modal-panel .admin-detail .admin-facts{display:grid;align-items:baseline;grid-template-columns:minmax(112px,20%) minmax(0,1fr);gap:8px 16px;margin:0;padding:0;border:none}
+.studio-modal-panel .admin-detail .admin-facts dt{font-size:13px;color:var(--quiet)}
+.studio-modal-panel .admin-detail .admin-facts dd{font-size:14px;overflow-wrap:anywhere}
+.ops-person-view>p:not(.admin-note){font-size:13px;line-height:20px;color:var(--quiet)}
+.studio-modal-panel .admin-detail .admin-inline-actions{justify-content:flex-start;gap:8px;flex-wrap:wrap}
+.studio-modal-panel .admin-detail .admin-inline-actions> :is(a,button){display:inline-flex;font-size:13px;font-weight:500;padding:0 12px;min-height:32px;border:var(--rule);border-radius:8px;color:var(--mint)}
+.studio-modal-panel .admin-detail .admin-inline-actions> :is(a,button):hover{background:var(--tint)}
+.studio-modal-panel .admin-detail .admin-note{margin:0;font-size:12px;line-height:20px;color:var(--quiet)}
+.studio-modal-panel .admin-detail .admin-account-actions{padding:0;border:none}
+.studio-modal-panel .admin-detail .admin-account-actions h3{font-size:15px;margin-bottom:12px}
+.studio-modal-panel .admin-detail :is(.ops-history,.admin-account-actions){margin:0}
+.studio-modal-panel .admin-detail :is(.ops-tabs,.ops-actions){gap:8px;flex-wrap:wrap}
+.studio-modal-panel .ops-run .ops-subject{display:flex;align-items:center;gap:16px;flex-wrap:wrap;font-size:13px}
+.studio-modal-panel .ops-run .ops-subject small{margin-left:auto;color:var(--quiet);font-size:12px}
+.studio-modal-panel .ops-run .admin-diagnosis{display:flex;flex-direction:column;gap:8px;padding:16px;background:var(--tint);border-radius:12px;border:none}
+.studio-modal-panel .ops-run[data-state=failed] .admin-diagnosis{background:color-mix(in srgb,var(--failed) 6%,transparent)}
+.studio-modal-panel .ops-run .admin-diagnosis>strong{font-size:16px;font-weight:550}
+.studio-modal-panel .ops-run .admin-diagnosis>h3{font-size:12px;color:var(--quiet);font-weight:500}
+.studio-modal-panel .ops-run .admin-diagnosis>p{font-size:14px;font-weight:400;line-height:24px}
+.studio-modal-panel .ops-run>.ops-actions{order:5;border-top:var(--rule);padding-top:16px}
+.studio-modal-panel .ops-run>details{order:4;border-top:var(--rule);padding:0;margin:0;color:var(--ink)}
+.studio-modal-panel .ops-run>details summary{cursor:pointer;font-size:14px;font-weight:500;padding:12px 0 0}
+.studio-modal-panel .ops-run>details[open] summary{padding-bottom:12px}
+.studio-modal-panel .ops-run>details summary:hover{color:var(--mint)}
+.studio-modal-panel:has(.billing-order-user) .billing-order-state{gap:12px;display:flex;justify-content:flex-start;padding:16px;border-radius:12px}
+.studio-modal-panel:has(.billing-order-user) .billing-order-state.is-completed{background:var(--tint);color:var(--ok)}
+.studio-modal-panel:has(.billing-order-user) .billing-details{gap:16px}
+.studio-modal-panel:has(.billing-order-user) .billing-details>div{min-width:0}
+.studio-modal-panel:has(.billing-order-user) .billing-details dt{font-size:12px;line-height:20px;color:var(--quiet)}
+.studio-modal-panel:has(.billing-order-user) .billing-details dd{margin-top:4px;font-size:14px;line-height:24px;font-weight:500}
+.studio-modal-panel:has(.billing-order-user) .billing-details .ops-payment-total{order:-1}
+.studio-modal-panel:has(.billing-order-user) .billing-details .ops-payment-total dd{font-size:28px;line-height:32px;font-weight:640;letter-spacing:-.03em}
+.studio-modal-panel:has(.billing-order-user) .billing-id{font-family:ui-monospace, monospace;overflow-wrap:anywhere}
+.ops-shell .admin-section-title.admin-review-row{padding:16px 24px;gap:16px;min-height:80px}
+.ops-shell .admin-review-row .admin-inline-actions{gap:12px;font-size:13px}
+.ops-shell .admin-review-row h2{font-size:15px;margin-bottom:4px}
+.ops-shell .admin-section-title.admin-review-row small{font-size:12px}
+.ops-shell .admin-content .admin-badge[data-status=open]{color:var(--studio-warning)}
+.ops-shell .admin-content .admin-badge[data-status=in_progress]{color:var(--running)}
+@media(max-width:700px){
+ .studio-modal-panel:has(.admin-detail,.billing-order-user,.ops-case-form)>.overflow-y-auto{padding:16px}
+ .studio-modal-panel:has(.admin-detail,.billing-order-user,.ops-case-form)>.studio-modal-heading{padding-inline:16px}
+ .ops-person-view .admin-stats>*{padding:0 8px}
+ .ops-person-view .admin-stats strong{font-size:20px}
+ .studio-modal-panel .admin-section-title .ops-person>i{height:40px;width:40px}
+ .studio-modal-panel .admin-section-title .ops-person :is(p,small){font-size:12px}
+ .studio-modal-panel .admin-detail .admin-facts{grid-template-columns:minmax(80px,28%) minmax(0,1fr);gap:8px}
+ .studio-modal-panel .ops-run .ops-subject{gap:8px 16px}
+ .studio-modal-panel .ops-run .ops-subject small{margin-left:0}
+ .ops-shell .admin-section-title.admin-review-row{padding:16px}
+}
+
+.ops-person-view .ops-account-links{padding-top:12px;border-top:var(--rule);font-size:13px}
+.ops-account-links summary{cursor:pointer;line-height:24px}
+.ops-account-links[open] summary{margin-bottom:12px}
+.ops-account-links summary:hover{color:var(--mint)}
+
+.ops-filter-toggle{display:none}
+.ops-filter-controls{display:contents}
+@media(max-width:700px){
+ .ops-shell[data-section=tasks] .admin-filters .admin-search{flex:1 1 0;min-width:0}
+ .ops-shell[data-section=tasks] .admin-filters .admin-search .search-field{min-width:0}
+ .ops-shell .ops-filter-toggle{
+   display:inline-flex;align-items:center;justify-content:center;border:var(--rule);background:var(--sheet);
+   padding:8px 12px;line-height:16px;gap:8px
+ }
+ .ops-shell .ops-filter-toggle:is([aria-expanded=true],[data-active=true]){color:hsl(var(--accent));border-color:hsl(var(--accent)/.4);background:var(--tint)}
+ .ops-filter-controls{flex:1 0 100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .ops-filter-controls[data-visible=false]{display:none}
+ .ops-filter-controls .studio-select-trigger{width:100%;min-width:0}
+ .ops-shell[data-section=tasks] .admin-filters>.admin-text-link{margin-left:auto;white-space:nowrap}
+}
+
+/* A single rule and baseline per row, including the independent publishing area. */
+.ops-shell .ops-credits{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.ops-shell .ops-credits>.admin-panel{margin:0}
+.ops-credits .ops-allowance {padding:16px}
+.ops-allowance form.admin-detail{display:grid;grid-template-columns:1fr minmax(152px,176px) auto;gap:4px 16px;align-items:center}
+.ops-allowance form.admin-detail>h2{font-size:15px;line-height:24px;align-self:end;font-weight:600}
+.ops-allowance .admin-note{margin:0;padding:0;grid-column:1;grid-row:2;font-size:13px;line-height:20px;align-self:start}
+.ops-allowance .admin-field{grid-column:2;grid-row:1/span 2;gap:4px;font-size:12px}
+.ops-allowance .admin-inline-actions{grid-column:3;grid-row:1/span 2;align-self:end;align-items:center}
+.ops-allowance .admin-field input,.ops-allowance .admin-inline-actions button{min-height:36px;height:36px;font-size:13px}
+.ops-credits .billing-toolbar{justify-content:flex-start;padding:16px;gap:8px}
+.ops-shell .ops-credits .admin-resource-actions button{
+ padding:8px;background:none;border:0;color:hsl(var(--accent));font-size:13px;font-weight:550
+}
+.ops-shell .ops-credits .admin-resource-actions button:hover{background:var(--tint)}
+.ops-shell .ops-credits .admin-table-scroll td:not(:first-child),.ops-shell .ops-credits .admin-table-scroll th:not(:first-child){text-align:right}
+.ops-shell .admin-content .blog-admin-list{max-width:none;padding:0;margin:0}
+.ops-shell .website-admin:has(>.blog-admin-list){background:transparent;padding:0;margin:0}
+.ops-shell .blog-admin-list .admin-heading{margin:0 0 16px;align-items:center;gap:12px}
+.ops-shell .blog-admin-list .admin-heading .admin-inline-actions{gap:8px}
+.ops-shell .blog-admin-filters{padding:0;border:0;gap:8px;margin:0 0 16px}
+.ops-shell .blog-admin-filters button{padding:8px 12px;line-height:20px;border-radius:8px}
+.ops-shell .blog-admin-filters button[aria-pressed=true]{color:hsl(var(--accent));background:var(--tint)}
+.ops-shell .blog-admin-row{
+ background:var(--sheet);border:var(--rule);padding:16px;gap:16px;box-shadow:none;
+}
+.ops-shell .blog-admin-row:first-of-type{border-radius:12px 12px 0 0}
+.ops-shell .blog-admin-row:last-of-type{border-radius:0 0 12px 12px}
+.ops-shell .blog-admin-row:only-of-type{border-radius:12px}
+.ops-shell .blog-admin-row+.blog-admin-row{border-top:0}
+.ops-shell .blog-admin-row:hover{background:color-mix(in srgb,var(--sheet) 70%,var(--frost))}
+.ops-shell .blog-admin-row-icon{
+ flex:none;width:128px;height:72px;padding:0;border:0;background:var(--frost);
+ border-radius:8px;overflow:hidden
+}
+.ops-shell .blog-admin-row-icon img{width:100%;height:100%;object-fit:cover}
+.ops-shell .blog-admin-row h2{font-size:16px;line-height:24px;font-weight:600;letter-spacing:0;margin:4px 0}
+.ops-shell .blog-admin-row small{font-size:12px;color:var(--quiet)}
+.ops-shell .blog-admin-row .blog-status{font-size:12px;padding:4px 8px;border:0;background:var(--frost);border-radius:8px}
+.ops-shell .blog-admin-row .blog-status.live{color:var(--ok);background:var(--tint)}
+.ops-shell .blog-admin-row .blog-edit-link{font-size:13px;color:hsl(var(--accent));gap:4px}
+.ops-shell .admin-content .blog-editor-layout {padding:16px 0;gap:16px;max-width:none}
+.ops-shell .admin-content .blog-editor-paper {padding:24px;border-radius:12px;border:var(--rule);background:var(--sheet)}
+.ops-shell .blog-editor-paper .blog-title-input{height:auto;min-height:64px;line-height:32px;font-size:24px;margin-bottom:16px}
+.ops-shell .blog-editor-settings{gap:16px}
+.ops-shell .blog-editor-settings>section{padding:16px;border-radius:12px}
+.ops-shell .blog-format-toolbar{gap:8px;padding:8px 0}
+.ops-shell .admin-content .admin-review-row{padding:16px;gap:16px}
+.ops-shell .admin-content .admin-review-row h2{font-size:15px;line-height:24px}
+.ops-shell .admin-content .admin-review-row .admin-inline-actions{gap:8px 16px}
+.ops-shell .admin-overview-subheading+.admin-stats{gap:0;border:var(--rule);background:var(--sheet);border-radius:12px;overflow:hidden}
+.ops-shell .admin-overview-subheading+.admin-stats>div{padding:16px;background:transparent;border:0;border-radius:0;box-shadow:none}
+.ops-shell .admin-overview-subheading+.admin-stats>div+div{border-left:var(--rule)}
+@media(max-width:1000px){
+ .ops-allowance form.admin-detail{grid-template-columns:1fr auto;gap:8px}
+ .ops-allowance form.admin-detail>:is(.admin-note,h2){grid-column:1/-1}
+ .ops-allowance .admin-field{grid-column:1;grid-row:3}
+ .ops-allowance .admin-inline-actions{grid-column:2;grid-row:3;flex-direction:column;align-items:flex-end}
+ .ops-shell .admin-overview-subheading+.admin-stats>div{padding:12px}
+ .ops-shell .admin-overview-subheading+.admin-stats{grid-template-columns:repeat(auto-fit,minmax(124px,1fr))}
+}
+@media(max-width:700px){
+ .ops-shell .ops-credits .admin-table-scroll td:not(:first-child){text-align:left}
+ .ops-shell .ops-credits .billing-toolbar{display:flex;flex-wrap:nowrap}
+ .ops-credits .billing-toolbar input{min-width:0}
+ .ops-credits .billing-toolbar button{flex:none}
+ .ops-shell .blog-admin-list .admin-heading{align-items:flex-start}
+ .ops-shell .blog-admin-list .admin-inline-actions{justify-content:space-between;width:100%}
+ .ops-shell .blog-admin-row{display:grid;grid-template-columns:1fr auto;gap:8px 12px;align-items:center}
+ .ops-shell .blog-admin-row-icon{display:flex;width:88px;height:64px;grid-column:2;grid-row:1}
+ .ops-shell .blog-admin-row>div:nth-child(2){grid-row:1;grid-column:1}
+ .ops-shell .blog-admin-row h2{font-size:15px}
+ .ops-shell .blog-admin-row small{overflow-wrap:anywhere}
+ .ops-shell .blog-admin-row .blog-status{justify-self:start}
+ .ops-shell .blog-admin-row .blog-edit-link{justify-self:end}
+ .ops-shell .admin-content .blog-editor-paper{padding:16px}
+ .ops-shell .admin-overview-subheading+.admin-stats>div+div{border:0}
+ .ops-shell .admin-overview-subheading+.admin-stats>div:nth-child(2n){border-left:var(--rule)}
+ .ops-shell .admin-overview-subheading+.admin-stats>div:nth-child(n+3){border-top:var(--rule)}
+ .ops-shell .admin-overview-subheading+.admin-stats{grid-template-columns:1fr 1fr}
+}
+
+.ops-shell .admin-inline-actions a.studio-button.bg-primary{color:hsl(var(--primary-fg))}
+.ops-shell .admin-inline-actions a.studio-button.bg-primary:hover{text-decoration:none}
+
+/* Compact account summaries without losing the full identifier or the copy action. */
+.ops-account-key{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.ops-account-key details summary{font-size:13px;line-height:20px;cursor:pointer;list-style:revert}
+.ops-account-key details[open]{max-width:calc(100% - 40px)}
+.ops-account-key code{font-size:12px;user-select:all;overflow-wrap:anywhere;font-family:ui-monospace,monospace}
+.ops-account-key button{color:var(--quiet);line-height:16px;padding:4px;border-radius:4px;align-self:start;margin-top:-2px}
+.ops-account-key button:hover{color:var(--mint);background:var(--tint)}
+.ops-account-key textarea{width:100%}
+.studio-modal-panel .ops-person-view .admin-stats{margin:0}
+.studio-modal-panel .ops-person-view .admin-stats>div{min-height:0;margin:0;gap:4px;padding:0 16px}
+.studio-modal-panel .ops-person-view .admin-stats strong{line-height:32px;margin:0}
+.studio-modal-panel .ops-person-view .admin-facts dd{font-size:14px;font-weight:470}
+.studio-modal-panel .ops-person-view>.admin-inline-actions{margin:0}
+@media(min-width:820px){
+ .studio-modal-panel .admin-detail .ops-person-view .admin-facts{
+    grid-template-columns:96px minmax(0,1fr) 96px minmax(0,1fr);gap:12px 16px
+ }
+}
+@media(max-width:700px){
+ .studio-modal-panel .ops-person-view .admin-stats>div{padding:0 8px}
+ .studio-modal-panel .ops-person-view .admin-stats strong{font-size:20px;line-height:28px}
+}
+
+/* Keep every billing section visible, including on narrow touch screens. */
+@media(max-width:700px){
+ .ops-shell[data-section=billing] nav.billing-tabs{
+   display:flex;flex-wrap:wrap;gap:4px 8px;overflow:visible;padding:0 0 12px;margin:0 0 16px;
+   border-bottom:var(--rule);align-items:stretch
+ }
+ .ops-shell[data-section=billing] nav.billing-tabs button{
+   flex:0 0 auto;padding:8px;line-height:20px;min-height:36px;
+   font-size:13px;border:0;margin:0;border-radius:8px;text-align:center;white-space:normal
+ }
+ .ops-shell[data-section=billing] nav.billing-tabs button[aria-current=page]{background:var(--tint);color:hsl(var(--accent));font-weight:600}
+ .ops-shell[data-section=billing] .billing-toolbar:has(>input+.studio-select-trigger){
+   display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;padding:12px;
+ }
+ .ops-shell[data-section=billing] .billing-toolbar>input{min-width:0;width:100%}
+ .ops-shell[data-section=billing] .billing-toolbar>.studio-select-trigger{min-width:92px;max-width:124px;font-size:13px;padding:0 12px}
+}
+
+@media(max-width:700px){
+ .ops-filter-controls>.admin-text-link{grid-column:1/-1;justify-self:end}
+ .ops-shell[data-section=tasks] .admin-search input{min-width:0}
+ .ops-shell .admin-filters input::placeholder,.ops-shell .billing-toolbar input::placeholder{text-overflow:ellipsis}
+}
+@media(max-width:400px){
+ .ops-shell[data-section=tasks] .admin-search .search-field>svg:first-child{display:none}
+ .ops-shell[data-section=tasks] .admin-search button[type=submit]{padding:0 12px}
+}
+
+.ops-ledger strong {overflow-wrap:anywhere; font-variant-numeric:tabular-nums}
+.ops-shell .desk-health>a i{height:8px;background:var(--stroke);mask:radial-gradient(circle,#000 2px,transparent 2.5px) 0 50%/8px 8px}
+.ops-shell .desk-health>a i b {border-radius:0}
+.ops-task-num {white-space:nowrap}
+.ops-task-name small {overflow-wrap:anywhere}

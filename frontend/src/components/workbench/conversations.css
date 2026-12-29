@@ -163,13 +163,12 @@
 }
 .workbench-page {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr);
   height: 100%;
-  row-gap: 12px;
   padding: 10px 20px 12px;
 }
-.workbench-page > [role="tabpanel"] > .conversation-workspace {
+.workbench-page > .conversation-workspace {
   height: 100%;
   min-height: 0;
 }
@@ -179,22 +178,6 @@
 /* On short screens, leave room to read and let the composer scroll into view. */
 .workbench-page .conversation-workspace:not(.is-empty) .conversation-messages {
   min-height: min(6rem, 40%);
-}
-.workbench-creation-tabs {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.workbench-creation-tabs button {
-  padding: 9px 16px;
-  border-radius: 99px;
-  color: hsl(var(--muted));
-  font-size: 13px;
-  font-weight: 600;
-}
-.workbench-creation-tabs button[aria-selected="true"] {
-  background: hsl(var(--primary) / 0.1);
-  color: hsl(var(--primary));
 }
 .conversation-workspace {
   display: grid;

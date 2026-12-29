@@ -4,6 +4,7 @@ import * as Tabs from "@radix-ui/react-tabs";
 import { ArrowLeft, Film, History, Lock, Pencil, Sparkles, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { EditorSpace, OriginalCopy } from "@/components/EditorSpace";
 import AssistPanel from "@/components/AssistPanel";
 import {
   AssetActions,
@@ -53,7 +54,9 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
   const requestedTab = searchParams.get("tab");
   const tab =
     requestedTab && ["ref", "gen", "ai", "ver", "info"].includes(requestedTab) ? requestedTab : "usages";
+  const previousTab = useRef("usages");
   const setTab = (value: string) => {
+    if (value === "info" && tab !== "info") previousTab.current = tab;
     const next = new URLSearchParams(searchParams);
     if (value === "usages") next.delete("tab");
     else next.set("tab", value);
@@ -168,7 +171,7 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
       qc.setQueryData(["asset", assetId, projectId], updated);
       setImpact(null);
       invalidate();
-      setTab("usages");
+      setTab(previousTab.current);
       toast.push(tr("toast.saved"), "success");
     },
     onError: (e) => toast.push(e.message, "error"),
@@ -257,13 +260,39 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
       ? uiText("assets:appearancesShots")
       : uiText("assets:scenesShots");
   const editLabel = readOnly ? (uiText("assets:viewDetails")) : uiText("assets:editDetails");
+  const original = editSource.current ?? asset;
+  const profileDirty =
+    !readOnly &&
+    (draft.name !== original.name ||
+      summary !== (original.summary ?? "") ||
+      JSON.stringify(metadata) !== JSON.stringify(original.metadata ?? {}) ||
+      JSON.stringify(draftTags) !== JSON.stringify(original.tags ?? []));
+  const writing = save.isPending || previewImpact.isPending;
+  async function closeProfile() {
+    if (writing) return;
+    if (
+      profileDirty &&
+      !(await confirm({
+        title: uiText("assets:leaveProfile"),
+        message: uiText("assets:leaveProfileMessage"),
+        confirmText: uiText("assets:dropProfileChanges"),
+        cancelText: uiText("assets:keepEditingProfile"),
+        danger: true,
+      }))
+    )
+      return;
+    setTab(previousTab.current);
+  }
   const secondaryTabs: Record<string, string> = {
     info: editLabel,
     ver: uiText("assets:versionHistory"),
   };
 
   return (
-    <div className="studio-page material-workspace unified-materials" data-assistant={tab === "ai" || undefined}>
+    <div
+      className="studio-page material-workspace unified-materials"
+      data-assistant={tab === "ai" || undefined}
+    >
       <Link className="studio-link mb-2 inline-flex min-h-11 items-center gap-1.5 text-sm" to={returnTo}>
         <ArrowLeft size={15} />
         {returnTo.split("?")[0] === base + "/assets"
@@ -278,9 +307,11 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
               previewSrc={blobUrl(projectId, coverHash, "thumbnail")}
               alt={uiText("assets:enlargeCoverForName", { name: asset.name })}
               filename={asset.name}
-              className={asset.type === "character"
-                ? "h-20 w-28 shrink-0 rounded-lg bg-elevated object-contain sm:h-24 sm:w-36"
-                : "h-20 w-28 shrink-0 rounded-lg bg-elevated object-cover sm:h-24 sm:w-36"}
+              className={
+                asset.type === "character"
+                  ? "h-20 w-28 shrink-0 rounded-lg bg-elevated object-contain sm:h-24 sm:w-36"
+                  : "h-20 w-28 shrink-0 rounded-lg bg-elevated object-cover sm:h-24 sm:w-36"
+              }
             />
           ) : (
             <Avatar name={asset.name} size={56} className="shrink-0" />
@@ -305,8 +336,13 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
           </div>
           <div className="flex items-center gap-1">
             {tab !== "info" && (
-              <Button size="sm" variant="outline" onClick={() => setTab("info")}
-                aria-label={editLabel} title={editLabel}>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setTab("info")}
+                aria-label={editLabel}
+                title={editLabel}
+              >
                 <Pencil size={14} />
                 <span className={tab === "ai" ? "max-[360px]:sr-only" : undefined}>{editLabel}</span>
               </Button>
@@ -351,301 +387,361 @@ function AssetDetailContent({ projectId, assetId }: { projectId: string; assetId
             }
             onApplied={invalidate}
           />
-        ) : <Tabs.Root value={tab} onValueChange={setTab}>
-          {secondaryTabs[tab] ? (
-            <div className="flex items-center justify-between gap-2 border-b pb-2">
-              <h2 className="font-semibold">{secondaryTabs[tab]}</h2>
-              <Button size="sm" variant="ghost" onClick={() => setTab("usages")}>
-                <ArrowLeft size={14} />
-                {uiText("assets:backToTypenameOverview", { typeName })}
-              </Button>
-            </div>
-          ) : (
-            <Tabs.List
-              aria-label={uiText("assets:assetDetails")}
-              className="flex max-w-full gap-2 overflow-x-auto border-b"
-            >
-              {[
-                ["usages", appearancesLabel],
-                ["ref", tr("detail.ref")],
-                ["gen", tr("detail.gen")],
-              ].map(([key, label]) => (
-                <Tabs.Trigger
-                  key={key}
-                  value={key}
-                  className="min-h-11 shrink-0 border-b-2 border-transparent px-2 text-sm text-muted-foreground data-[state=active]:border-primary data-[state=active]:font-semibold data-[state=active]:text-foreground"
-                >
-                  {label}
-                </Tabs.Trigger>
-              ))}
-            </Tabs.List>
-          )}
-          <div className="pt-5">
-            <Tabs.Content value="usages">
-              <AssetUsageList
-                projectId={projectId}
-                asset={asset}
-                canEdit={canEdit}
-                returnTo={here}
-                scope={filters}
-              />
-            </Tabs.Content>
-            {tab === "info" && (
-              <div className="space-y-3 max-w-lg">
-                <div>
-                  <label htmlFor="asset-name" className="text-xs text-muted-foreground">
-                    {tr("detail.name")}
-                  </label>
-                  <Input
-                    id="asset-name"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    disabled={readOnly}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="asset-summary" className="text-xs text-muted-foreground">
-                    {tr("detail.summary")}
-                  </label>
-                  <Textarea
-                    id="asset-summary"
-                    value={summary}
-                    onChange={(e) => setSummary(e.target.value)}
-                    disabled={readOnly}
-                    rows={5}
-                    placeholder={tr("detail.summaryPh")}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="asset-tag" className="text-xs text-muted-foreground">
-                    {tr("detail.tags")}
-                  </label>
-                  <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                    {tags.map((tg) => (
-                      <span
-                        key={tg}
-                        className="inline-flex items-center gap-1 rounded-full bg-primary/15 text-primary px-2 py-0.5 text-xs"
-                      >
-                        {tg}
-                        {!readOnly && (
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="ghost"
-                            className="size-6"
-                            aria-label={uiText("assets:removeTagTg", { tg })}
-                            onClick={() => setTags(tags.filter((tag) => tag !== tg))}
-                          >
-                            <X size={12} />
-                          </Button>
-                        )}
-                      </span>
-                    ))}
-                    {!readOnly && (
-                      <Input
-                        id="asset-tag"
-                        value={tagInput}
-                        onChange={(e) => setTagInput(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-                          e.preventDefault();
-                          setTags(draftTags);
-                          setTagInput("");
-                        }}
-                        placeholder={tr("detail.tagsPh")}
-                        className="h-8 w-40 text-sm"
-                      />
-                    )}
-                  </div>
-                </div>
-                <AssetVisualFields
-                  images={refImages || []}
-                  type={asset.type}
-                  value={metadata}
-                  onChange={setMetadata}
-                  disabled={readOnly}
-                />
-                {impact && (
-                  <ImpactDialog
-                    base={base}
-                    result={impact.result}
-                    saving={save.isPending}
-                    onSave={impact.editing ? () => save.mutate() : undefined}
-                    onClose={() => setImpact(null)}
-                  />
-                )}
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <Button
-                    onClick={() => previewImpact.mutate(true)}
-                    disabled={readOnly || !draft.name || previewImpact.isPending || save.isPending}
-                  >
-                    {tr("detail.save")}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    disabled={previewImpact.isPending}
-                    onClick={() => previewImpact.mutate(false)}
-                  >
-                    {uiText("assets:viewImpact")}
-                  </Button>
-                </div>
+        ) : (
+          <Tabs.Root value={tab} onValueChange={setTab}>
+            {secondaryTabs[tab] ? (
+              <div className="flex items-center justify-between gap-2 border-b pb-2">
+                <h2 className="font-semibold">{secondaryTabs[tab]}</h2>
+                <Button size="sm" variant="ghost" onClick={() => setTab("usages")}>
+                  <ArrowLeft size={14} />
+                  {uiText("assets:backToTypenameOverview", { typeName })}
+                </Button>
               </div>
-            )}
-
-            <Tabs.Content value="ref">
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={(e) => e.target.files?.[0] && upload.mutate(e.target.files[0])}
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                className="mb-4"
-                disabled={readOnly || upload.isPending}
-                onClick={() => fileRef.current?.click()}
+            ) : (
+              <Tabs.List
+                aria-label={uiText("assets:assetDetails")}
+                className="flex max-w-full gap-2 overflow-x-auto border-b"
               >
-                <Upload className="h-4 w-4 mr-1" /> {tr("detail.uploadRef")}
-              </Button>
-              {!!asset.gen_count && !readOnly && (
-                <Button size="sm" variant="ghost" className="mb-4 ml-2" onClick={() => setTab("gen")}>
-                  {uiText("assets:chooseCoverFromConceptArt")}
-                </Button>
-              )}
-              {asset.portrait_blob_hash && !readOnly && (
-                <Button size="sm" variant="ghost" className="mb-4 ml-2" disabled={setPortrait.isPending}
-                  onClick={() => setPortrait.mutate(null)}>
-                  {uiText("assets:restoreDefaultCover")}
-                </Button>
-              )}
-              {refQuery.isError ? (
-                <div role="alert" className="flex items-center gap-2 text-sm text-danger">
-                  {tr("common.loadFailed")}
-                  <Button size="sm" variant="outline" onClick={() => void refQuery.refetch()}>
-                    {uiText("common:retry")}
-                  </Button>
-                </div>
-              ) : refQuery.isPending ? (
-                <p className="text-sm text-muted-foreground">{tr("common.loading")}</p>
-              ) : refImages && refImages.length > 0 ? (
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-3">
-                  {refImages.map((r, i) => (
-                    <figure key={r.id} className="min-w-0">
-                      <ZoomableImage
-                        src={blobUrl(projectId!, r.blob_hash)}
-                        previewSrc={blobUrl(projectId!, r.blob_hash, "thumbnail")}
-                        alt={r.note || `${asset.name} · ${tr("detail.ref")} ${i + 1}`}
-                        filename={`${asset.name}-ref-${i + 1}`}
-                        className="aspect-square w-full object-contain rounded-lg border bg-elevated"
+                {[
+                  ["usages", appearancesLabel],
+                  ["ref", tr("detail.ref")],
+                  ["gen", tr("detail.gen")],
+                ].map(([key, label]) => (
+                  <Tabs.Trigger
+                    key={key}
+                    value={key}
+                    className="min-h-11 shrink-0 border-b-2 border-transparent px-2 text-sm text-muted-foreground data-[state=active]:border-primary data-[state=active]:font-semibold data-[state=active]:text-foreground"
+                  >
+                    {label}
+                  </Tabs.Trigger>
+                ))}
+              </Tabs.List>
+            )}
+            <div className="pt-5">
+              <Tabs.Content value="usages">
+                <AssetUsageList
+                  projectId={projectId}
+                  asset={asset}
+                  canEdit={canEdit}
+                  returnTo={here}
+                  scope={filters}
+                />
+              </Tabs.Content>
+              {tab === "info" && (
+                <EditorSpace
+                  open
+                  busy={writing}
+                  dirty={profileDirty}
+                  title={editLabel}
+                  onClose={() => void closeProfile()}
+                >
+                  <div className="profile-writing">
+                    <aside className="profile-art">
+                      <div className="desk-stage-header">
+                        <span>{typeName}</span>
+                        <span>{asset.name}</span>
+                      </div>
+                      {coverHash ? (
+                        <ZoomableImage
+                          src={blobUrl(projectId, coverHash)}
+                          previewSrc={blobUrl(projectId, coverHash, "display")}
+                          alt={uiText("assets:enlargeCoverForName", { name: asset.name })}
+                          filename={asset.name}
+                          className="profile-portrait"
+                        />
+                      ) : (
+                        <div className="desk-stage-paper">
+                          <span>{typeName}</span>
+                          <strong>{draft.name || asset.name}</strong>
+                          <span className="desk-excerpt">{summary}</span>
+                        </div>
+                      )}
+                      {profileDirty && (
+                        <OriginalCopy
+                          original={{ title: original.name, body: original.summary ?? "" }}
+                          current={{ title: name, body: summary }}
+                        />
+                      )}
+                    </aside>
+                    <fieldset className="profile-fields" disabled={writing}>
+                      <div>
+                        <label htmlFor="asset-name" className="text-xs text-muted-foreground">
+                          {tr("detail.name")}
+                        </label>
+                        <Input
+                          id="asset-name"
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          disabled={readOnly}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="asset-summary" className="text-xs text-muted-foreground">
+                          {tr("detail.summary")}
+                        </label>
+                        <Textarea
+                          id="asset-summary"
+                          value={summary}
+                          onChange={(e) => setSummary(e.target.value)}
+                          disabled={readOnly}
+                          rows={5}
+                          placeholder={tr("detail.summaryPh")}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="asset-tag" className="text-xs text-muted-foreground">
+                          {tr("detail.tags")}
+                        </label>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                          {tags.map((tg) => (
+                            <span
+                              key={tg}
+                              className="inline-flex items-center gap-1 rounded-full bg-primary/15 text-primary px-2 py-0.5 text-xs"
+                            >
+                              {tg}
+                              {!readOnly && (
+                                <Button
+                                  type="button"
+                                  size="icon"
+                                  variant="ghost"
+                                  className="size-6"
+                                  aria-label={uiText("assets:removeTagTg", { tg })}
+                                  onClick={() => setTags(tags.filter((tag) => tag !== tg))}
+                                >
+                                  <X size={12} />
+                                </Button>
+                              )}
+                            </span>
+                          ))}
+                          {!readOnly && (
+                            <Input
+                              id="asset-tag"
+                              value={tagInput}
+                              onChange={(e) => setTagInput(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+                                e.preventDefault();
+                                setTags(draftTags);
+                                setTagInput("");
+                              }}
+                              placeholder={tr("detail.tagsPh")}
+                              className="h-8 w-40 text-sm"
+                            />
+                          )}
+                        </div>
+                      </div>
+                      <AssetVisualFields
+                        images={refImages || []}
+                        type={asset.type}
+                        value={metadata}
+                        onChange={setMetadata}
+                        disabled={readOnly}
                       />
-                      {r.blob_hash === coverHash ? (
-                        <p className="mt-1.5 text-xs text-muted-foreground">{uiText("assets:currentCover")}</p>
-                      ) : !readOnly && (
-                        <Button size="sm" variant="ghost" disabled={setPortrait.isPending}
-                          onClick={() => setPortrait.mutate({ source: "reference", id: r.id })}>
-                          {uiText("assets:useAsCover")}
+                      {impact && (
+                        <ImpactDialog
+                          base={base}
+                          result={impact.result}
+                          saving={save.isPending}
+                          onSave={impact.editing ? () => save.mutate() : undefined}
+                          onClose={() => setImpact(null)}
+                        />
+                      )}
+                    </fieldset>
+                    <div className="resource-save flex flex-wrap justify-end gap-2">
+                      {!readOnly && (
+                        <Button
+                          onClick={() => previewImpact.mutate(true)}
+                          disabled={readOnly || !draft.name || previewImpact.isPending || save.isPending}
+                        >
+                          {tr("detail.save")}
                         </Button>
                       )}
-                      {r.note && (
-                        <figcaption className="mt-1 break-words text-sm text-muted-foreground">
-                          {r.note}
-                        </figcaption>
-                      )}
-                    </figure>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-sm text-muted-foreground">{tr("detail.noRef")}</p>
-              )}
-            </Tabs.Content>
-
-            <Tabs.Content value="gen">
-              <GenerationPanel projectId={projectId} targetType="asset" targetId={asset.id}
-                coverHash={coverHash} coverPending={setPortrait.isPending}
-                onSetCover={readOnly ? undefined : (id) => setPortrait.mutate({ source: "generation", id })}
-                scope={filters.size ? promptScope : undefined} contextLabel={[asset.name, scopeLabel].join(" · ")} />
-            </Tabs.Content>
-
-            {tab === "ver" && (
-              <div className="space-y-2 max-w-lg">
-                {!readOnly && (
-                  <div className="mb-3 flex flex-wrap gap-2">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={commit.isPending}
-                      onClick={() => commit.mutate()}
-                    >
-                      {tr("detail.commit")}
-                    </Button>
-                    {canLock && (
                       <Button
-                        size="sm"
                         variant="outline"
-                        disabled={lock.isPending}
-                        onClick={async () => {
-                          if (
-                            await confirm({
-                              title: tr("detail.lock"),
-                              message: tr("detail.lockConfirm", { name: asset.name }),
-                              confirmText: tr("detail.lock"),
-                            })
-                          )
-                            lock.mutate();
-                        }}
+                        disabled={previewImpact.isPending}
+                        onClick={() => previewImpact.mutate(false)}
                       >
-                        {tr("detail.lock")}
+                        {uiText("assets:viewImpact")}
                       </Button>
-                    )}
+                    </div>
                   </div>
+                </EditorSpace>
+              )}
+
+              <Tabs.Content value="ref">
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(e) => e.target.files?.[0] && upload.mutate(e.target.files[0])}
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="mb-4"
+                  disabled={readOnly || upload.isPending}
+                  onClick={() => fileRef.current?.click()}
+                >
+                  <Upload className="h-4 w-4 mr-1" /> {tr("detail.uploadRef")}
+                </Button>
+                {!!asset.gen_count && !readOnly && (
+                  <Button size="sm" variant="ghost" className="mb-4 ml-2" onClick={() => setTab("gen")}>
+                    {uiText("assets:chooseCoverFromConceptArt")}
+                  </Button>
                 )}
-                {versionQuery.isError && (
+                {asset.portrait_blob_hash && !readOnly && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="mb-4 ml-2"
+                    disabled={setPortrait.isPending}
+                    onClick={() => setPortrait.mutate(null)}
+                  >
+                    {uiText("assets:restoreDefaultCover")}
+                  </Button>
+                )}
+                {refQuery.isError ? (
                   <div role="alert" className="flex items-center gap-2 text-sm text-danger">
                     {tr("common.loadFailed")}
-                    <Button size="sm" variant="outline" onClick={() => void versionQuery.refetch()}>
+                    <Button size="sm" variant="outline" onClick={() => void refQuery.refetch()}>
                       {uiText("common:retry")}
                     </Button>
                   </div>
-                )}
-                {versionQuery.isPending && (
+                ) : refQuery.isPending ? (
                   <p className="text-sm text-muted-foreground">{tr("common.loading")}</p>
-                )}
-                {versions?.map((v) => (
-                  <div
-                    key={v.id}
-                    className="flex items-center justify-between rounded-md border border-border bg-card px-3 py-2 text-sm"
-                  >
-                    <span>
-                      <span className="font-code">v{v.version_no}</span>
-                      {v.label && <span className="text-muted-foreground"> · {v.label}</span>}
-                      {v.is_locked && <Lock className="inline h-3 w-3 ml-1" />}
-                    </span>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={readOnly || rollback.isPending}
-                      onClick={async () => {
-                        if (
-                          await confirm({
-                            title: tr("detail.rollback"),
-                            message: tr("detail.rollbackConfirm", { n: String(v.version_no) }),
-                            confirmText: tr("detail.rollback"),
-                          })
-                        ) {
-                          rollback.mutate(v.id);
-                        }
-                      }}
-                    >
-                      {tr("detail.rollback")}
-                    </Button>
+                ) : refImages && refImages.length > 0 ? (
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))] gap-3">
+                    {refImages.map((r, i) => (
+                      <figure key={r.id} className="min-w-0">
+                        <ZoomableImage
+                          src={blobUrl(projectId!, r.blob_hash)}
+                          previewSrc={blobUrl(projectId!, r.blob_hash, "thumbnail")}
+                          alt={r.note || `${asset.name} · ${tr("detail.ref")} ${i + 1}`}
+                          filename={`${asset.name}-ref-${i + 1}`}
+                          className="aspect-square w-full object-contain rounded-lg border bg-elevated"
+                        />
+                        {r.blob_hash === coverHash ? (
+                          <p className="mt-1.5 text-xs text-muted-foreground">
+                            {uiText("assets:currentCover")}
+                          </p>
+                        ) : (
+                          !readOnly && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={setPortrait.isPending}
+                              onClick={() => setPortrait.mutate({ source: "reference", id: r.id })}
+                            >
+                              {uiText("assets:useAsCover")}
+                            </Button>
+                          )
+                        )}
+                        {r.note && (
+                          <figcaption className="mt-1 break-words text-sm text-muted-foreground">
+                            {r.note}
+                          </figcaption>
+                        )}
+                      </figure>
+                    ))}
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </Tabs.Root>}
+                ) : (
+                  <p className="text-sm text-muted-foreground">{tr("detail.noRef")}</p>
+                )}
+              </Tabs.Content>
+
+              <Tabs.Content value="gen">
+                <GenerationPanel
+                  projectId={projectId}
+                  targetType="asset"
+                  targetId={asset.id}
+                  coverHash={coverHash}
+                  coverPending={setPortrait.isPending}
+                  onSetCover={readOnly ? undefined : (id) => setPortrait.mutate({ source: "generation", id })}
+                  scope={filters.size ? promptScope : undefined}
+                  contextLabel={[asset.name, scopeLabel].join(" · ")}
+                />
+              </Tabs.Content>
+
+              {tab === "ver" && (
+                <div className="space-y-2 max-w-lg">
+                  {!readOnly && (
+                    <div className="mb-3 flex flex-wrap gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={commit.isPending}
+                        onClick={() => commit.mutate()}
+                      >
+                        {tr("detail.commit")}
+                      </Button>
+                      {canLock && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={lock.isPending}
+                          onClick={async () => {
+                            if (
+                              await confirm({
+                                title: tr("detail.lock"),
+                                message: tr("detail.lockConfirm", { name: asset.name }),
+                                confirmText: tr("detail.lock"),
+                              })
+                            )
+                              lock.mutate();
+                          }}
+                        >
+                          {tr("detail.lock")}
+                        </Button>
+                      )}
+                    </div>
+                  )}
+                  {versionQuery.isError && (
+                    <div role="alert" className="flex items-center gap-2 text-sm text-danger">
+                      {tr("common.loadFailed")}
+                      <Button size="sm" variant="outline" onClick={() => void versionQuery.refetch()}>
+                        {uiText("common:retry")}
+                      </Button>
+                    </div>
+                  )}
+                  {versionQuery.isPending && (
+                    <p className="text-sm text-muted-foreground">{tr("common.loading")}</p>
+                  )}
+                  {versions?.map((v) => (
+                    <div
+                      key={v.id}
+                      className="flex items-center justify-between rounded-md border border-border bg-card px-3 py-2 text-sm"
+                    >
+                      <span>
+                        <span className="font-code">v{v.version_no}</span>
+                        {v.label && <span className="text-muted-foreground"> · {v.label}</span>}
+                        {v.is_locked && <Lock className="inline h-3 w-3 ml-1" />}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={readOnly || rollback.isPending}
+                        onClick={async () => {
+                          if (
+                            await confirm({
+                              title: tr("detail.rollback"),
+                              message: tr("detail.rollbackConfirm", { n: String(v.version_no) }),
+                              confirmText: tr("detail.rollback"),
+                            })
+                          ) {
+                            rollback.mutate(v.id);
+                          }
+                        }}
+                      >
+                        {tr("detail.rollback")}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Tabs.Root>
+        )}
       </div>
     </div>
   );

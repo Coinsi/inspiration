@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "./api";
 import { useAuth } from "./auth";
 
-const kinds = ["chapter", "script", "scene", "shot", "asset", "timeline"] as const;
+const kinds = ["chapter", "script", "scene", "shot", "asset", "timeline", "canvas"] as const;
 export type CreativeLocation = { id: string; title: string } & (
   | { kind: "chapter"; novelId: string }
   | { kind: "shot"; tab?: string; referenceTab?: string; workspace?: string }
   | { kind: "asset"; tab?: string }
-  | { kind: "script" | "scene" | "timeline" }
+  | { kind: "script" | "scene" | "timeline" | "canvas" }
 );
 
 function validId(value: unknown): value is string {
@@ -59,6 +61,7 @@ export function creativeLocationPath(projectId: string, location: CreativeLocati
       const asset = `${base}/assets/${location.id}`;
       return location.tab && ["info", "ref", "gen", "ai", "ver"].includes(location.tab) ? `${asset}?tab=${location.tab}` : asset;
     }
+    case "canvas": return `${base}/canvas?canvas=${location.id}`;
     case "timeline": return `${base}/cuts?timeline=${location.id}`;
   }
 }
@@ -153,9 +156,60 @@ export function useRememberCreativeLocation(projectId: string | undefined, item:
   }, [key, raw]);
 }
 
-export function useRecentCreativeLocation(projectId: string) {
-  const { me } = useAuth();
-  const key = recentKey(me?.user.id, projectId);
-  const raw = useSyncExternalStore(subscribeRecent, () => readRecent(key), () => null);
-  return parseRecent(raw);
+type Bookmark = { project_id: string; id: string; kind: CreativeLocation["kind"]; novel_id?: string };
+type Match = Omit<Bookmark, "novel_id"> & { title: string | null };
+const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+
+// Keep the user's editor tabs and reading position local. Only check IDs,
+// in batches, so the project list never has to open individual documents.
+export function useRecentCreativeLocations(projects?: readonly { id: string }[]) {
+  const user = useAuth().me?.user.id;
+  const raw = useSyncExternalStore(
+    subscribeRecent,
+    () => JSON.stringify(projects?.map((p) => [p.id, readRecent(recentKey(user, p.id))]) ?? []),
+    () => "[]",
+  );
+  const { targets, local } = useMemo(() => {
+    const targets: Bookmark[] = [];
+    const local = new Map<string, CreativeLocation>();
+    for (const [project_id, value] of JSON.parse(raw) as [string, string | null][]) {
+      const item = parseRecent(value);
+      if (!item || !uuid.test(project_id) || !uuid.test(item.id)) continue;
+      if (item.kind === "chapter" && !uuid.test(item.novelId)) continue;
+      local.set(project_id, item);
+      targets.push({
+        project_id,
+        id: item.id,
+        kind: item.kind,
+        novel_id: item.kind === "chapter" ? item.novelId : undefined,
+      });
+    }
+    return { targets, local };
+  }, [raw]);
+  const check = useQuery({
+    queryKey: ["project-resume", user, targets],
+    enabled: targets.length > 0,
+    refetchOnMount: "always",
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const results: Match[] = [];
+      for (let i = 0; i < targets.length; i += 100) {
+        results.push(
+          ...(await api.post<Match[]>("/projects/resume-targets", targets.slice(i, i + 100), { signal })),
+        );
+      }
+      return results;
+    },
+  });
+  return useMemo(() => {
+    const matches = new Map<string, CreativeLocation>();
+    if (!check.isFetchedAfterMount || !check.isSuccess) return matches;
+    for (const row of check.data) {
+      const item = local.get(row.project_id);
+      if (item && item.id === row.id && item.kind === row.kind) {
+        matches.set(row.project_id, { ...item, title: row.title || item.title });
+      }
+    }
+    return matches;
+  }, [check.isFetchedAfterMount, check.isSuccess, check.data, local]);
 }

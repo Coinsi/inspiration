@@ -1,3 +1,4 @@
+import { AccountKey, Person, PersonTabs, Stamp } from "./DeskUI";
 import { useI18n } from "@/lib/i18n";
 
 import { useState } from "react";
@@ -127,6 +128,7 @@ export default function AdminUsers() {
                   {q.data.items.map((u) => (
                     <tr key={u.id}>
                       <td>
+                        <Person name={u.display_name}>
                         <button
                           className="admin-text-link"
                           onClick={() => set("user", u.id)}
@@ -134,6 +136,7 @@ export default function AdminUsers() {
                           {u.display_name}
                         </button>
                         <small>{u.email}</small>
+                        </Person>
                       </td>
                       <td>
                         <span className="admin-resource-label" aria-hidden="true">{uiText("se.bt.character")}</span>
@@ -145,11 +148,11 @@ export default function AdminUsers() {
                       </td>
                       <td>
                         <span className="admin-resource-label" aria-hidden="true">{uiText("administration:registrationTime")}</span>
-                        {date(u.created_at)}
+                        <Stamp value={u.created_at} />
                       </td>
                       <td>
                         <span className="admin-resource-label" aria-hidden="true">{uiText("administration:recentlyLoggedIn")}</span>
-                        {date(u.last_login_at)}
+                        <Stamp value={u.last_login_at} />
                       </td>
                       <td className="admin-resource-actions">
                         <Button
@@ -190,7 +193,7 @@ function UserInfo({ id }: { id: string }) {
   const access = useAdminAccess();
   const { t: uiText } = useI18n();
   const [notice, setNotice] = useState("");
-  const [history, setHistory] = useState(false);
+  const [userTab, setUserTab] = useState("profile");
   const q = useQuery({
     queryKey: ["admin", "user", id],
     queryFn: () => api.get<UserDetail>(`/admin/users/${id}`),
@@ -207,15 +210,17 @@ function UserInfo({ id }: { id: string }) {
         </p>
       )}
       <div className="admin-section-title">
-        <div>
+        <Person name={u.display_name}>
           <h2>{u.display_name}</h2>
           <p>{u.email}</p>
-        </div>
+        </Person>
         <Badge value={u.is_active ? "active" : "disabled"} />
       </div>
+      <PersonTabs current={userTab} change={setUserTab} finance={access.finance} canOperate={access.superAdmin} />
+      <section className="ops-person-view" hidden={userTab !== "profile"}>
       <dl className="admin-facts">
         <dt>{uiText("administration:accountId")}</dt>
-        <dd>{u.id}</dd>
+        <dd><AccountKey value={u.id} /></dd>
         <dt>{uiText("administration:username")}</dt>
         <dd>{u.username}</dd>
         <dt>{uiText("administration:currentCharacters")}</dt>
@@ -244,21 +249,25 @@ function UserInfo({ id }: { id: string }) {
         {access.superAdmin && <Link to={`/admin/projects?user_id=${u.id}`}>{uiText("administration:projectReview")}</Link>}
         {access.operate && <>
           <Link to={`/admin/quotas?user_id=${u.id}`}>{uiText("administration:viewPersonalProjectQuota")}</Link>
+          </>}
+      </div>
+      <details className="ops-account-links"><summary>{uiText("administration:deskAccountLink")}</summary><div className="admin-inline-actions">
+        {access.operate && <>
           <Link to={`/admin/audit?target_id=${u.id}`}>{uiText("administration:ops.accountLogs")}</Link>
           {u.role !== "user" && <Link to={`/admin/audit?user_id=${u.id}`}>{uiText("administration:ops.actorLogs")}</Link>}
         </>}
         <CaseLinks kind="user" id={u.id} />
-      </div>
+      </div></details>
       <Notice>{uiText("administration:thisPageShowsAccountAndUsageInformationPrivateConversations")}</Notice>
-      <details className="ops-routes" onToggle={event => setHistory(event.currentTarget.open)}>
-        <summary>{uiText(access.finance ? "administration:ops.activity" : "administration:ops.recentTasks")}</summary>
-        {history && <UserHistory key={u.id} id={u.id} />}
-      </details>
+      </section>
+      {userTab === "history" && <UserHistory key={u.id} id={u.id} />}
+      {access.superAdmin && <section hidden={userTab !== "access"}>
       <AccountActions
         key={`${id}:${u.revision}`}
         user={u}
         onApplied={() => setNotice(uiText("administration:accountOperationCompletedRelatedLoginSessionHasExpired"))}
       />
+      </section>}
     </div>
   );
 }

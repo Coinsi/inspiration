@@ -40,7 +40,14 @@ try {
     script = await call("post", `${root}/scripts`, { title: "任务素材" });
   await call("post", `${root}/scripts/${script.id}/apply-scenes`, {
     scenes: [
-      { title: "海边", shots: [{ title: "海边开场" }, { title: "星空结尾" }] },
+      {
+        title: "海边",
+        shots: [
+          { title: "海边开场" },
+          { title: "星空结尾" },
+          ...Array.from({ length: 25 }, (_, i) => ({ title: `海边过场 ${i + 1}` })),
+        ],
+      },
     ],
   });
   const shots = await call("get", `${root}/shots`),
@@ -66,9 +73,10 @@ try {
     `${process.env.TEST_MEDIA_DIR}/beach.png`,
     "image/png",
   );
+  // A repeated upload to the same shot reuses its existing job.
   for (let i = 0; i < 25; i++)
     await upload(
-      shots[0].id,
+      shots[i + 2].id,
       `${process.env.TEST_MEDIA_DIR}/beach.png`,
       "image/png",
     );
@@ -80,7 +88,7 @@ try {
   const timeline = await call("post", `${root}/timelines`, {
     name: "任务中心成片",
   });
-  await call("put", `${root}/timelines/${timeline.id}/items`, {
+  const clips = await call("put", `${root}/timelines/${timeline.id}/items`, {
     items: Array.from({ length: 24 }, () => ({
       shot_id: shots[0].id,
       generation_id: first.id,
@@ -92,6 +100,24 @@ try {
     localStorage.setItem("inspiration_lang", "zh");
     localStorage.setItem("inspiration_theme", "dark");
   }, token);
+  // Repeated uses of the same shot must seek by clip ID, even after a preview.
+  await page.goto(base + root + "/cuts");
+  const reel = page.locator(".cut-reel a");
+  await reel.nth(7).waitFor();
+  assert.equal(await reel.count(), 8);
+  await reel.nth(3).click();
+  const selectedClip = page.locator(".timeline-thumbnail").nth(3);
+  await page.waitForFunction(() =>
+    document.querySelectorAll(".timeline-thumbnail")[3]?.getAttribute("aria-pressed") === "true",
+  );
+  assert.equal(new URL(page.url()).searchParams.get("clip"), clips[3].id);
+  await page.locator(".cut-focus-cut").click();
+  await page.locator(".cut-room-return").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator(".cut-room-return").waitFor({ state: "hidden" });
+  assert.equal(await selectedClip.getAttribute("aria-pressed"), "true");
+  report.checks.push("timeline shelf clip identity, preview and return");
+
   const tasks = `${base}${root}/tasks`;
   await page.goto(tasks);
   await page.waitForFunction(
@@ -129,7 +155,9 @@ try {
     ).includes(shots[1].id),
   );
   await page.getByRole("button", { name: "清除筛选", exact: true }).click();
-  await page.getByLabel("任务类型", { exact: true }).selectOption("render");
+  await page.locator(".jobs-refine").click();
+  await page.getByRole("button", { name: /^任务类型/ }).click();
+  await page.getByRole("option", { name: "成片导出" }).click();
   await page
     .getByRole("heading", { name: "没有符合条件的任务", exact: true })
     .waitFor();
@@ -170,6 +198,8 @@ try {
     await page.waitForTimeout(1000);
   }
   await page.getByLabel("任务视频结果", { exact: true }).waitFor();
+  // Poster-backed previews intentionally wait for a user gesture before loading video.
+  await page.locator(".task-output .media-play-surface").click();
   await page.waitForFunction(
     () => document.querySelector(".task-output video")?.readyState >= 2,
   );
@@ -197,17 +227,13 @@ try {
     use_references: false,
   });
   await page.goto(`${tasks}?job=${variants.id}`);
-  await page.getByAltText("任务图片结果", { exact: true }).waitFor();
-  const src = await page
-    .getByAltText("任务图片结果", { exact: true })
-    .getAttribute("src");
-  await page.getByRole("button", { name: "下一个结果", exact: true }).click();
-  assert.notEqual(
-    await page
-      .getByAltText("任务图片结果", { exact: true })
-      .getAttribute("src"),
-    src,
-  );
+  const placeholder = page.getByText("离线测试占位内容，不是真实模型生成结果。");
+  await placeholder.waitFor();
+  assert.equal(await page.getByAltText("任务图片结果", { exact: true }).count(), 0);
+  assert.match(await page.locator(".task-output-bar").innerText(), /1\s*\/\s*2/);
+  await page.getByRole("button", {name:"下一个结果", exact:true}).click();
+  assert.match(await page.locator(".task-output-bar").innerText(), /2\s*\/\s*2/);
+  await placeholder.waitFor();
   await page.goBack();
   await page.getByLabel("任务视频结果", { exact: true }).waitFor();
   await page.locator("main").evaluate((e) => e.scrollTo(0, 0));
@@ -223,11 +249,11 @@ try {
   await page.getByRole("button", { name: "关闭任务详情", exact: true }).click();
   assert.equal(new URL(page.url()).searchParams.has("job"), false);
   report.checks.push(
-    "Multiple real Mock outputs, browser-back restores selection, dark/light and 390px detail close",
+    "Multiple offline placeholders, browser-back restores selection, dark/light and 390px detail close",
   );
   // Explicit network failure and delayed responses exercise UI boundaries only.
   await page.setViewportSize({ width: 1512, height: 1080 });
-  await page.route(`**/api/v1${root}/jobs/catalog?**`, (route) =>
+  await page.route(`**/api/v1${root}/activity?**`, (route) =>
     route.fulfill({
       status: 503,
       contentType: "application/json",
@@ -246,7 +272,7 @@ try {
       .count(),
     0,
   );
-  await page.unroute(`**/api/v1${root}/jobs/catalog?**`);
+  await page.unroute(`**/api/v1${root}/activity?**`);
   await page.getByRole("button", { name: "重新读取", exact: true }).click();
   await page.locator(".task-row").first().waitFor();
   await page.route(

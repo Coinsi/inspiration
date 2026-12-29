@@ -1,0 +1,1287 @@
+/* A story board. Keep handles and tools accessible without framing every still in a form. */
+.frame-room {
+  --paper: #f2f5f4;
+  --peg: #c3cecb;
+  --wire: #8ca9a1;
+  --thread: #bca17f;
+  --note: #fff9e9;
+  --note-ink: #57452d;
+  --glass: color-mix(in srgb, var(--raised) 94%, transparent);
+}
+.dark .frame-room {
+  --paper: #15191a;
+  --peg: #374342;
+  --wire: #638b83;
+  --thread: #a68a63;
+  --note: #342f24;
+  --note-ink: #f1dfbe;
+}
+.frame-shelf {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: 24px;
+}
+.frame-shelf a {
+  display: block;
+  min-width: 0;
+}
+.frame-shelf a strong,
+.frame-shelf a span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 12px;
+}
+.frame-shelf a strong {
+  font-size: 16px;
+  font-weight: 550;
+}
+.frame-shelf a:hover strong {
+  color: hsl(var(--accent));
+}
+.frame-shelf a span {
+  margin-top: 4px;
+  font-size: 12px;
+  color: hsl(var(--muted));
+}
+.board-stills {
+  aspect-ratio: 1.92;
+  background: var(--frost);
+  border-radius: 12px;
+  overflow: hidden;
+  display: grid;
+  gap: 4px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-auto-rows: minmax(0, 1fr);
+}
+.board-stills img {
+  object-fit: cover;
+  width: 100%;
+  height: 100%;
+  transition: filter 0.18s;
+}
+.board-stills img:first-child:not(:only-child):not(:nth-last-child(2)) {
+  grid-row: span 2;
+}
+.board-stills > :only-child {
+  grid-column: span 2;
+  place-self: center;
+}
+.frame-shelf a:hover img {
+  filter: brightness(1.075);
+}
+.frame-room .canvas-document-menu {
+  display: flex;
+}
+.frame-room .canvas-document-bar,
+.frame-room .canvas-page-header {
+  gap: 8px;
+}
+.frame-room .canvas-page-header .canvas-create-action,
+.frame-room .canvas-page-header .studio-select-trigger {
+  border: 0;
+  background: none;
+  box-shadow: none;
+  font-size: 14px;
+  font-weight: 550;
+}
+.frame-room .canvas-page-header .canvas-create-action {
+  width: 32px;
+  padding: 0;
+  color: hsl(var(--muted));
+}
+.frame-room .canvas-page-header .canvas-create-action:hover,
+.frame-room .canvas-page-header .studio-select-trigger:hover {
+  background: var(--tint);
+}
+.frame-room .board-rename button {
+  padding: 0;
+  justify-content: center;
+}
+.frame-room .canvas-page-header > button {
+  font-size: 13px;
+  color: hsl(var(--muted));
+  padding: 0 8px;
+}
+.frame-room .canvas-save-status {
+  white-space: nowrap;
+}
+.frame-room .canvas-document-bar button {
+  height: 32px;
+  border-radius: 8px;
+}
+.frame-room .canvas-document-bar .reel-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  white-space: nowrap;
+  border: var(--rule);
+}
+.frame-room .reel-open:hover {
+  background: var(--tint);
+}
+.frame-room .canvas-document-bar .canvas-run-action {
+  padding-inline: 12px;
+}
+@media (min-width: 1270px) {
+  .frame-room.canvas-page:has(> .canvas-page-header + .canvas-document-bar)
+    > .canvas-page-header {
+    width: 332px;
+    height: 56px;
+    gap: 8px;
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 1;
+    padding: 0 0 0 16px;
+    justify-content: flex-start;
+  }
+  .frame-room.canvas-page
+    > .canvas-page-header
+    + .canvas-document-bar {
+    min-height: 56px;
+    padding: 0 16px 0 336px;
+    gap: 8px;
+  }
+}
+.frame-room .canvas-workspace {
+  border-top: var(--rule);
+}
+.frame-room .canvas-surface .react-flow {
+  background: var(--paper);
+}
+.frame-room
+  .canvas-surface
+  :is(.canvas-addbar, .canvas-bottom-tools, .react-flow__controls, .react-flow__minimap),
+.frame-dock,
+.frame-room .canvas-inspector {
+  border: var(--rule);
+  background: var(--glass);
+  box-shadow: var(--pop);
+  backdrop-filter: blur(20px);
+  border-radius: 12px;
+}
+.frame-room .canvas-surface .canvas-addbar {
+  left: 24px;
+  top: 16px;
+  padding: 4px;
+  gap: 4px;
+}
+.frame-room .canvas-surface .canvas-addbar > button {
+  font-size: 13px;
+  height: 32px;
+  border-radius: 8px;
+}
+.frame-room .canvas-surface .canvas-addbar > button:first-child {
+  background: hsl(var(--fg));
+  color: hsl(var(--card));
+}
+.frame-room .canvas-surface .canvas-bottom-tools {
+  gap: 4px;
+  padding: 4px;
+  bottom: 16px;
+}
+.frame-room .canvas-bottom-tools button {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+}
+.frame-room .canvas-surface .react-flow__controls {
+  bottom: 16px;
+  left: 24px;
+  display: flex;
+  flex-direction: row;
+  gap: 4px;
+  padding: 4px;
+  margin: 0;
+}
+.frame-room .react-flow__controls .react-flow__controls-button {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+}
+.frame-room .react-flow__controls .react-flow__controls-button:hover {
+  background: var(--tint);
+}
+.frame-room .canvas-surface .react-flow__minimap {
+  right: 24px;
+  bottom: 16px;
+  overflow: hidden;
+  margin: 0;
+}
+.frame-room .canvas-surface .react-flow__minimap svg {
+  height: 80px;
+  width: 112px;
+}
+.frame-room .canvas-workspace:has(.frame-dock) .react-flow__minimap {
+  display: none;
+}
+.frame-room .canvas-surface .react-flow__handle {
+  width: 12px;
+  height: 12px;
+  background: var(--thread);
+  border: 2px solid var(--raised);
+  box-shadow: 0 0 0 1px var(--stroke);
+  transition:
+    box-shadow 0.15s,
+    background-color 0.15s;
+}
+.frame-room .canvas-surface .react-flow__handle.image-port {
+  background: var(--wire);
+}
+.frame-room .canvas-surface .react-flow__handle:hover {
+  box-shadow: 0 0 0 6px hsl(var(--accent) / 0.2);
+  background: hsl(var(--accent));
+}
+.frame-room .canvas-card {
+  position: relative;
+  isolation: isolate;
+  border: var(--rule);
+  border-radius: 12px;
+  box-shadow: 0 4px 16px #0e332613;
+  transition: box-shadow 0.16s;
+  container-type: size;
+}
+.frame-room .canvas-card:hover {
+  box-shadow: var(--pop);
+}
+.frame-room .canvas-card.is-selected {
+  outline: 2px solid hsl(var(--accent));
+  outline-offset: 3px;
+  box-shadow: var(--pop);
+}
+.frame-room .canvas-card-head {
+  padding: 16px 16px 8px;
+  pointer-events: none;
+}
+.frame-room .canvas-kind {
+  color: hsl(var(--muted));
+  font-weight: 500;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.frame-room .canvas-status {
+  font-size: 11px;
+  border-radius: 6px;
+  padding: 2px 8px;
+}
+.frame-room .canvas-node-title {
+  font-size: 16px;
+  font-weight: 550;
+  line-height: 1.5;
+  padding: 0 16px 8px;
+  flex: none;
+}
+.frame-room .canvas-ports {
+  display: none;
+}
+.frame-room .canvas-card.has-media {
+  border: none;
+  color: white;
+  background: #131616;
+}
+.frame-room .has-media .canvas-card-head,
+.frame-room .has-media .canvas-node-title {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+}
+.frame-room .has-media .canvas-card-head {
+  top: 0;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 8px;
+  background: linear-gradient(#060e0f66, transparent);
+  padding-bottom: 32px;
+}
+.frame-room .has-media .canvas-kind {
+  color: white;
+  text-shadow: 0 1px 4px #0008;
+}
+.frame-room .has-media .canvas-node-title {
+  bottom: 0;
+  padding: 40px 16px 16px;
+  background: linear-gradient(transparent, #040a0acc);
+  text-shadow: 0 1px 4px #0008;
+}
+.frame-room .canvas-node-media,
+.frame-room .canvas-node-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: auto;
+}
+.frame-room .canvas-node-media img {
+  user-select: none;
+  pointer-events: none;
+}
+.frame-room .canvas-card[data-motion="video"] .canvas-node-title,
+.frame-room .canvas-card[data-motion="audio"] .canvas-node-title {
+  display: none;
+}
+.frame-room .canvas-image-open {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 3;
+  opacity: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: #06101080;
+  width: 32px;
+  height: 32px;
+  transition: opacity 0.15s;
+}
+.frame-room .canvas-card:is(:hover, :focus-within, .is-selected) .canvas-image-open {
+  opacity: 1;
+}
+.frame-room .canvas-card.is-note {
+  background: var(--note);
+  color: var(--note-ink);
+}
+.frame-room .is-note .canvas-kind {
+  color: inherit;
+  opacity: 0.75;
+}
+.frame-room .is-note .canvas-node-title {
+  font-size: 13px;
+  position: absolute;
+  left: 96px;
+  top: 16px;
+  padding: 0;
+  font-weight: 400;
+  opacity: 0.75;
+}
+.frame-room .canvas-note-body {
+  font-size: 14px;
+  line-height: 1.6;
+  padding: 4px 16px 16px;
+}
+.frame-room .canvas-note-body p::first-line {
+  font:
+    600 18px/1.7 "Songti SC",
+    SimSun,
+    serif;
+}
+.frame-room .canvas-card .canvas-node-placeholder {
+  padding: 8px 16px 16px;
+  border: none;
+  margin: 0;
+  gap: 8px;
+  background: none;
+}
+.frame-room .canvas-node-placeholder > span {
+  font-size: 15px;
+  font-weight: 550;
+  color: hsl(var(--accent));
+}
+.frame-room .canvas-node-placeholder small {
+  max-width: 94%;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+.frame-inputs {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 4px;
+}
+.frame-inputs img {
+  width: 72px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 8px;
+  transform: rotate(-8deg);
+  box-shadow: 0 2px 8px #0002;
+  border: 2px solid var(--raised);
+  transition: transform 0.2s;
+}
+.frame-inputs img + img {
+  transform: rotate(7deg);
+  margin-left: -16px;
+}
+.canvas-node-placeholder:hover .frame-inputs img {
+  transform: translate(-4px, -4px) rotate(-11deg);
+}
+.canvas-node-placeholder:hover .frame-inputs img + img {
+  transform: translate(4px, -4px) rotate(11deg);
+}
+@container (max-height:180px) {
+  .frame-room .canvas-card .frame-inputs,
+  .frame-room .canvas-card:not(.has-media, .is-note) .canvas-card-head {
+    display: none;
+  }
+  .frame-room .canvas-card:not(.has-media, .is-note) .canvas-node-title {
+    padding-top: 16px;
+  }
+}
+@container (max-width:220px) {
+  .frame-room .has-media .canvas-card-head {
+    display: none;
+  }
+  .frame-room .has-media .canvas-node-title {
+    font-size: 14px;
+    padding: 24px 12px 12px;
+  }
+}
+
+.frame-room .canvas-workspace:has(.frame-dock) .canvas-bottom-tools {
+  left: 24px;
+  bottom: 72px;
+  transform: none;
+  flex-direction: column;
+}
+.frame-room .canvas-workspace:has(.frame-dock) .canvas-bottom-tools > div {
+  width: 24px;
+  height: 1px;
+  margin: 4px 0;
+}
+.frame-dock {
+  position: absolute;
+  z-index: 21;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 288px);
+  animation: frame-rise 0.18s var(--ease-out) both;
+}
+@keyframes frame-rise {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+  to {
+    opacity: 1;
+    translate: 0;
+  }
+}
+.frame-dock:has(.canvas-node-composer) {
+  width: 648px;
+}
+.frame-dock .canvas-node-actions {
+  padding: 8px 48px 8px 8px;
+  background: none;
+  border: none;
+  box-shadow: none;
+  overflow-x: auto;
+  max-width: 100%;
+  gap: 4px;
+  scrollbar-width: thin;
+  align-items: center;
+}
+.frame-dock .canvas-node-actions button,
+.frame-clear,
+.frame-associate {
+  flex: none;
+  font-size: 12px;
+  height: 32px;
+  border-radius: 8px;
+  gap: 8px;
+  padding: 0 8px;
+}
+.frame-dock .canvas-node-actions button:hover,
+.frame-clear:hover,
+.frame-associate:hover {
+  background: var(--tint);
+  color: hsl(var(--accent));
+}
+.frame-clear {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  color: hsl(var(--muted));
+  background: var(--raised);
+}
+.frame-dock .canvas-node-composer {
+  position: static;
+  background: none;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+  border-top: var(--rule);
+  padding: 12px 16px;
+  font-size: 13px;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.frame-dock .canvas-node-composer > label,
+.frame-dock .canvas-node-composer > p,
+.frame-dock .canvas-node-composer > .canvas-reference-chips,
+.frame-dock .canvas-node-composer > small {
+  grid-column: 1/-1;
+}
+.frame-dock .canvas-node-composer textarea {
+  resize: vertical;
+  min-height: 48px;
+  height: 48px;
+  max-height: 18vh;
+  margin: 0;
+  line-height: 24px;
+  font-size: 14px;
+  padding: 0;
+}
+.frame-dock .canvas-node-composer > div {
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  justify-content: flex-start;
+  align-items: center;
+}
+.frame-dock .canvas-node-composer .canvas-reference-chips {
+  margin: 0;
+  gap: 8px;
+}
+.frame-dock .canvas-reference-chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 8px;
+  background: var(--frost);
+  height: 32px;
+  font-size: 12px;
+  padding: 4px 8px 4px 4px;
+  border: var(--rule);
+}
+.frame-dock .canvas-reference-chips img {
+  width: 36px;
+  height: 24px;
+  border-radius: 4px;
+  object-fit: cover;
+}
+.frame-dock .canvas-node-composer button {
+  font-size: 12px;
+  min-height: 32px;
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+.frame-dock .canvas-node-submit > button:first-child {
+  padding: 0 16px;
+  font-size: 13px;
+  height: 36px;
+}
+.frame-dock .canvas-node-composer .canvas-node-submit {
+  gap: 4px;
+  justify-self: end;
+  max-width: 100%;
+  width: auto;
+}
+.frame-room .canvas-inspector {
+  top: 16px;
+  right: 16px;
+  bottom: 16px;
+  width: 320px;
+  max-height: none;
+  border-radius: 12px;
+  background: var(--raised);
+}
+.frame-room .canvas-workspace:not(.is-focused) .frame-dock {
+  left: calc(50% - 136px);
+  max-width: calc(100% - 496px);
+}
+.frame-room .canvas-workspace:not(.is-focused) .react-flow__minimap {
+  display: none;
+}
+.frame-reel {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  background: #101313;
+  color: #f4f6f5;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.frame-reel[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  gap: 16px;
+  padding: 16px 24px 24px;
+  align-items: stretch;
+}
+.frame-reel :is(header, section, footer, nav),
+.frame-reel button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.frame-reel button {
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  flex: none;
+  min-height: 40px;
+  justify-content: center;
+}
+.frame-reel button:not(:disabled):hover,
+.frame-reel footer button {
+  background: #ffffff12;
+}
+.frame-reel button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+.frame-reel header span {
+  min-width: 100px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.frame-reel header strong {
+  font-weight: 500;
+  min-width: 0;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.frame-reel section > :is(img, video) {
+  object-fit: contain;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  animation: frame-rise 0.22s;
+}
+.frame-reel footer {
+  max-width: 960px;
+  margin: auto;
+  width: 100%;
+}
+.frame-reel footer strong {
+  font-size: 18px;
+  font-weight: 500;
+}
+.frame-reel footer p {
+  margin-top: 4px;
+  font-size: 14px;
+  color: #b7c1bf;
+  max-height: 12vh;
+  overflow: auto;
+}
+.frame-reel nav {
+  justify-content: safe center;
+  overflow: auto;
+  padding: 4px;
+}
+.frame-reel nav button {
+  padding: 0;
+  opacity: 0.6;
+}
+.frame-reel nav button[aria-pressed="true"] {
+  outline: 1px solid white;
+  outline-offset: 3px;
+  opacity: 1;
+}
+.frame-reel nav img {
+  height: 56px;
+  width: 96px;
+  object-fit: cover;
+  border-radius: 8px;
+}
+@media (max-width: 1199px) {
+  .frame-room .canvas-page-header {
+    padding: 8px 16px 0;
+  }
+  .frame-room .canvas-document-bar {
+    padding: 8px 16px;
+  }
+  .frame-room .canvas-save-status {
+    max-width: 14vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .frame-dock {
+    max-width: calc(100% - 184px);
+  }
+  .frame-room .canvas-workspace:has(.frame-dock) .react-flow__controls {
+    flex-direction: column;
+  }
+  .frame-room .canvas-workspace:has(.frame-dock) .canvas-bottom-tools {
+    bottom: 144px;
+  }
+}
+@media (max-width: 1000px) {
+  .frame-room .canvas-workspace:not(.is-focused) .frame-dock {
+    display: none;
+  }
+  .frame-room .canvas-workspace:has(.frame-dock) .canvas-bottom-tools {
+    flex-direction: row;
+    top: 16px;
+    right: 16px;
+    left: auto;
+    bottom: auto;
+  }
+  .frame-room .canvas-workspace:has(.frame-dock) .canvas-bottom-tools > div {
+    height: 20px;
+    width: 1px;
+    margin: 0;
+  }
+}
+@media (max-width: 760px) {
+  .frame-room .canvas-page-header {
+    padding: 8px 12px 0;
+    gap: 4px;
+  }
+  .frame-room .canvas-page-header > div {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+  .frame-room .canvas-document-bar {
+    padding: 8px 12px;
+    gap: 4px;
+    flex-wrap: nowrap;
+    align-items: center;
+    display: flex;
+  }
+  .frame-room .canvas-document-heading {
+    display: contents;
+  }
+  .frame-room .canvas-document-bar .canvas-save-status,
+  .frame-room .reel-open span,
+  .frame-room .canvas-keyboard-hint {
+    display: none;
+  }
+  .frame-room .canvas-document-bar :is(button, .reel-open) {
+    width: 36px;
+    min-width: 32px;
+    padding: 0;
+    height: 36px;
+    justify-content: center;
+  }
+  .frame-room .canvas-document-bar .canvas-run-action {
+    width: auto;
+    margin-left: auto;
+    padding: 0 8px;
+    gap: 4px;
+  }
+  .frame-room .canvas-surface .canvas-addbar {
+    left: 12px;
+    top: 12px;
+  }
+  .frame-room .canvas-surface .canvas-bottom-tools {
+    bottom: 12px;
+  }
+  .frame-room .canvas-surface .react-flow__controls {
+    left: 12px;
+    bottom: 68px;
+  }
+  .frame-room .canvas-workspace .react-flow__minimap {
+    display: none;
+  }
+  .frame-room .canvas-workspace:has(.frame-dock) :is(.canvas-bottom-tools, .react-flow__controls) {
+    display: none;
+  }
+  .frame-room .canvas-workspace .frame-dock {
+    bottom: 12px;
+    max-height: 50%;
+    overflow: auto;
+    max-width: calc(100% - 24px);
+    width: 100%;
+  }
+  .frame-room .canvas-node-composer {
+    padding: 12px;
+  }
+  .frame-room .canvas-node-composer textarea {
+    font-size: 16px;
+  }
+  .frame-room .canvas-node-composer .canvas-reference-chips {
+    flex-wrap: nowrap;
+    overflow: auto;
+  }
+  .frame-room .canvas-node-actions {
+    margin-right: 40px;
+    padding-right: 4px;
+  }
+  .frame-room .canvas-image-open {
+    opacity: 1;
+  }
+  .frame-reel[open] {
+    padding: 12px;
+    gap: 12px;
+  }
+  .frame-reel section {
+    position: relative;
+    gap: 0;
+  }
+  .frame-reel section button {
+    position: absolute;
+    z-index: 2;
+    min-width: 36px;
+    background: #0007;
+    padding: 4px;
+  }
+  .frame-reel section button:last-child {
+    right: 0;
+  }
+  .frame-reel header span {
+    min-width: 44px;
+  }
+  .frame-reel footer {
+    align-items: flex-start;
+  }
+  .frame-reel footer p {
+    max-height: 16vh;
+  }
+}
+
+/* Park the pointer palette alongside Add when the prompt is in use. */
+@media (min-width: 761px) {
+  .frame-room .canvas-workspace:has(.frame-dock) .canvas-bottom-tools {
+    left: auto;
+    right: 24px;
+    bottom: auto;
+    top: 16px;
+    flex-direction: row;
+  }
+  .frame-room .canvas-workspace:has(.frame-dock) .canvas-bottom-tools > div {
+    height: 20px;
+    width: 1px;
+    margin: 0 4px;
+  }
+  .frame-room .canvas-workspace:not(.is-focused):has(.frame-dock) .canvas-bottom-tools {
+    right: 352px;
+  }
+}
+@media (min-width: 761px) and (max-width: 1120px) {
+  .frame-room .canvas-workspace:not(.is-focused):has(.frame-dock) .canvas-bottom-tools {
+    top: 72px;
+  }
+}
+.frame-room .frame-dock textarea:focus-visible {
+  outline: 0;
+}
+.frame-room .frame-dock:has(textarea:focus) {
+  border-color: hsl(var(--accent) / 0.45);
+  box-shadow: 0 6px 32px hsl(var(--fg) / 0.1);
+}
+.frame-room .has-media .canvas-status {
+  background: #0c2825b3;
+  color: white;
+}
+.frame-room .canvas-card.is-note .canvas-node-title {
+  top: 16px;
+  left: auto;
+  right: 16px;
+  text-align: right;
+  font-size: 12px;
+  max-width: 50%;
+}
+
+@media (max-width: 760px) {
+  .frame-room .canvas-surface .react-flow__controls {
+    bottom: 12px;
+    left: 12px;
+  }
+  .frame-room .canvas-surface .canvas-bottom-tools {
+    bottom: 12px;
+    right: 12px;
+    left: auto;
+    transform: none;
+    margin: 0;
+  }
+  .frame-room .canvas-surface .canvas-bottom-tools button:disabled {
+    display: none;
+  }
+  .frame-room .canvas-surface .canvas-bottom-tools > div {
+    display: none;
+  }
+  .frame-room .canvas-surface .canvas-bottom-tools:has(button:nth-last-child(2):enabled) {
+    max-width: calc(100% - 24px);
+  }
+  .frame-room .canvas-workspace:has(.frame-dock) .canvas-addbar {
+    display: none;
+  }
+  .frame-room .canvas-workspace:has(.frame-dock) .canvas-bottom-tools {
+    display: flex;
+    top: 12px;
+    right: auto;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: auto;
+  }
+  .frame-room .canvas-workspace:has(.frame-dock) .canvas-bottom-tools > button {
+    display: flex;
+  }
+  .frame-room .canvas-workspace:has(.frame-dock) .canvas-bottom-tools > button:disabled {
+    display: none;
+  }
+  .frame-room .canvas-workspace:has(.react-flow__node.selected) .react-flow__controls {
+    display: none;
+  }
+  .frame-room .canvas-surface .react-flow__handle {
+    height: 12px;
+    width: 12px;
+  }
+}
+@media (max-width: 384px) {
+  .frame-room .canvas-document-bar {
+    justify-content: space-between;
+    gap: 0;
+    padding: 8px;
+  }
+  .frame-room .canvas-document-bar :is(button, .reel-open, .canvas-run-action) {
+    min-width: 32px;
+    width: calc((100vw - 24px) / 8);
+    padding: 0;
+    margin: 0;
+    max-width: 40px;
+  }
+  .frame-room .canvas-document-bar .canvas-run-action {
+    font-size: 0;
+    gap: 0;
+  }
+  .frame-room .canvas-document-bar .canvas-run-action svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+@container (max-height:115px) {
+  .frame-room .canvas-node-placeholder small {
+    display: none;
+  }
+}
+
+/* Inspect a trial in the shot editor while retaining the canvas node. */
+.frame-room .frame-origin,
+.frame-reel .frame-origin {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  height: 32px;
+  padding: 0 8px;
+  color: hsl(var(--accent));
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 8px;
+  white-space: nowrap;
+  background: hsl(var(--accent) / 0.075);
+}
+.frame-room .frame-origin:hover {
+  background: hsl(var(--accent) / 0.14);
+}
+.frame-reel .frame-origin {
+  color: #a2e0cf;
+  background: transparent;
+  margin-left: auto;
+  height: 40px;
+  padding: 0 12px;
+}
+.frame-reel .frame-origin:hover {
+  background: #ffffff12;
+}
+@media (max-width: 640px) {
+  .frame-reel footer:has(.frame-origin) {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px;
+  }
+  .frame-reel footer:has(.frame-origin) > div {
+    grid-column: 1/-1;
+  }
+  .frame-reel .frame-origin {
+    margin: 0;
+    justify-self: start;
+    padding: 0 4px;
+  }
+}
+
+.frame-room .canvas-page-header .canvas-create-action span {
+  display: none;
+}
+.frame-room .canvas-switcher {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+}
+.frame-room .canvas-switcher:has(.board-rename[data-typing="true"]) {
+  flex: 1;
+}
+.frame-room .canvas-switcher:has(.board-rename[data-typing="true"]) > :not(.board-rename) {
+  display: none;
+}
+.frame-room .canvas-switcher .board-rename[data-typing="true"] {
+  flex: 1;
+  gap: 4px;
+}
+.frame-room .canvas-switcher .board-rename button {
+  flex-shrink: 0;
+  border-radius: 8px;
+}
+@media (max-width: 760px) {
+  .frame-room .canvas-page-header {
+    flex-wrap: nowrap;
+  }
+  .frame-room .canvas-switcher .studio-select-trigger {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .frame-room .canvas-switcher .board-rename button {
+    width: 36px;
+  }
+}
+.frame-room .canvas-page-header > button,
+.frame-room .canvas-create-action {
+  flex-shrink: 0;
+}
+.frame-room .canvas-page-header .studio-select-trigger {
+  max-width: min(43vw, 156px);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.frame-room .canvas-save-status {
+  font-size: 12px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.frame-room .canvas-keyboard-hint {
+  display: none;
+}
+.frame-room .board-rename {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.frame-room .board-rename button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  color: hsl(var(--muted));
+}
+.frame-room .board-rename button:hover {
+  background: var(--tint);
+  color: hsl(var(--accent));
+}
+.board-rename input {
+  width: 100%;
+  min-width: 0;
+  border: var(--rule);
+  padding: 4px 8px;
+  font-size: 14px;
+  line-height: 24px;
+  background: var(--raised);
+  border-radius: 8px;
+}
+.frame-room .canvas-document-bar .canvas-save-action span {
+  display: none;
+}
+.frame-room .canvas-document-bar .canvas-save-action {
+  width: 36px;
+  padding: 0;
+}
+.frame-room .canvas-ports {
+  display: flex;
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  right: 0;
+  opacity: 0;
+  pointer-events: none;
+  padding: 4px 16px;
+  font-size: 10px;
+  line-height: 16px;
+  color: hsl(var(--muted));
+  background: var(--raised);
+}
+.frame-room .canvas-card.has-media[data-motion="image"]:hover .canvas-ports {
+  opacity: 1;
+  background: #040a0acc;
+  color: white;
+}
+.frame-room .canvas-card.has-media[data-motion="image"]:hover .canvas-node-title {
+  padding-bottom: 26px;
+}
+.frame-room .canvas-card.has-media .canvas-node-media .media-image {
+  height: 100%;
+  width: 100%;
+}
+.frame-room .canvas-card.has-media .canvas-card-head {
+  padding-right: 52px;
+}
+.frame-room .canvas-card.has-media .canvas-status {
+  margin-left: auto;
+}
+.frame-room .canvas-card:not(.has-media)[data-motion] .canvas-node-title {
+  display: block;
+}
+.frame-dock .canvas-node-composer > small,
+.frame-dock .frame-associate {
+  grid-column: 1/-1;
+  margin-top: 0;
+  line-height: 1.5;
+  font-size: 12px;
+}
+.frame-dock .canvas-node-composer > label {
+  display: block;
+  min-width: 0;
+}
+.frame-dock .canvas-node-composer .canvas-reference-chips {
+  max-height: 80px;
+  overflow: auto;
+}
+.frame-dock .canvas-node-actions {
+  max-width: 100%;
+  flex-wrap: nowrap;
+}
+.frame-dock .canvas-node-actions > button {
+  display: inline-flex;
+}
+.frame-room .frame-dock {
+  max-height: calc(100% - 100px);
+  overflow-y: auto;
+}
+.frame-room .canvas-note-body p {
+  overflow-wrap: anywhere;
+}
+.frame-reel section > *:not(button) {
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+}
+.frame-reel section img {
+  object-fit: contain;
+}
+.frame-reel button:disabled {
+  opacity: 0.35;
+}
+.frame-reel footer {
+  min-width: 0;
+}
+.frame-reel footer > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.frame-reel nav button {
+  min-width: 0;
+}
+.frame-shelf .board-stills {
+  background: linear-gradient(138deg, var(--tint), hsl(var(--card)));
+  border: var(--rule);
+  color: hsl(var(--muted));
+}
+.frame-shelf .board-stills p {
+  font:
+    18px/1.8 "Songti SC",
+    SimSun,
+    serif;
+  padding: 24px;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+.frame-shelf a strong {
+  overflow-wrap: anywhere;
+}
+@media (min-width: 761px) and (max-width: 1269px) {
+  .frame-room .canvas-page-header {
+    justify-content: flex-start;
+    padding-top: 8px;
+  }
+  .frame-room .canvas-document-bar {
+    padding-top: 4px;
+  }
+}
+@media (max-width: 1200px) {
+  .frame-room .canvas-document-bar .reel-open span {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .frame-room .canvas-page-header > .studio-select-trigger {
+    min-width: 0;
+  }
+  .frame-room .canvas-document-bar .canvas-save-action {
+    margin: 0;
+  }
+  .frame-room .canvas-document-bar .canvas-run-action {
+    font-size: 12px;
+  }
+  .frame-room .canvas-document-bar .canvas-run-action svg {
+    display: none;
+  }
+  .frame-room .board-rename input {
+    font-size: 16px;
+  }
+  .frame-room .frame-dock .canvas-node-composer {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .frame-room .frame-dock .canvas-node-submit {
+    align-self: flex-end;
+  }
+  .frame-room .canvas-workspace .canvas-inspector {
+    max-width: calc(100% - 24px);
+    inset: 12px 12px 12px auto;
+  }
+  .frame-room .canvas-surface .canvas-addbar {
+    max-width: calc(100% - 24px);
+  }
+  .frame-room .canvas-surface .canvas-addbar > button {
+    padding-inline: 8px;
+  }
+  .frame-room .canvas-workspace:not(.is-focused) .frame-dock {
+    display: none;
+  }
+}
+@media (max-width: 400px) {
+  .frame-room .canvas-document-bar .canvas-run-action {
+    font-size: 0;
+    padding: 0 8px;
+    gap: 0;
+  }
+  .frame-room .canvas-document-bar .canvas-run-action svg {
+    display: block;
+  }
+  .frame-room .canvas-document-bar {
+    gap: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .frame-dock,
+  .frame-reel section img {
+    animation: none;
+  }
+  .frame-room .canvas-node-placeholder:hover .frame-inputs img {
+    transform: none;
+  }
+}
+
+.frame-room .canvas-document-bar .frame-reel button {width:auto;max-width:none;height:auto;padding:8px 12px;white-space:nowrap;}
+.frame-room .canvas-document-bar .frame-reel nav button{padding:0}
+.frame-room .frame-reel section>div{background:transparent}
+@container (max-width: 215px) {
+  .frame-room .is-note .canvas-node-title {display:none}
+  .frame-room .canvas-card:not(.has-media,.is-note) .canvas-node-placeholder small {display:none}
+  .frame-room .canvas-card.is-note .canvas-note-body { padding:4px 12px 8px; }
+  .frame-room .canvas-card.is-note .canvas-note-body p::first-line {font-size:16px}
+}

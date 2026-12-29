@@ -27,6 +27,17 @@ class TimelineOut(BaseModel):
     poster_hash: str | None = None
 
 
+class TimelineFrame(BaseModel):
+    id: uuid.UUID
+    title: str | None
+    duration_ms: int
+    poster_hash: str | None
+
+
+class TimelineCard(TimelineOut):
+    frames: list[TimelineFrame] | None = None
+
+
 class TimelineItemIn(BaseModel):
     id: uuid.UUID | None = None
     shot_id: uuid.UUID | None = None

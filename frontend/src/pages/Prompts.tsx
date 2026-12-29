@@ -1,13 +1,13 @@
+import { EditorSpace, OriginalCopy, PageCover } from "@/components/EditorSpace";
+import { ResourceHeading } from "@/components/ResourceHeading";
 import { useI18n } from "@/lib/i18n";
 
-import { EffectCoverEditor } from "@/components/EffectCover";
 import { StudioSelect } from "@/components/ui/studio-select";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import { Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Modal } from "@/components/ui/modal";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
@@ -37,25 +37,13 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
     confirm = useConfirm(),
     base = `/projects/${projectId}`;
   const [reloading, setReloading] = useState(false);
+  const original = editing && editing !== "new" ? editing : null;
+  const originalText = original ? ("text" in original ? original.text : original.positive) : "";
+  const textChanged = name !== (original?.name ?? "") || text !== originalText;
   const dirty =
-    cover !== (editing && editing !== "new" ? editing.cover_image ?? "" : "") ||
-    name !== (editing && editing !== "new" ? editing.name : "") ||
-    text !==
-      (editing && editing !== "new"
-        ? "text" in editing
-          ? editing.text
-          : editing.positive
-        : "") ||
-    (editing &&
-      editing !== "new" &&
-      "text" in editing &&
-      category !== editing.category) ||
-    negative !==
-      (editing && editing !== "new"
-        ? "text" in editing
-          ? ""
-          : editing.negative
-        : "");
+    textChanged || cover !== (original?.cover_image ?? "") ||
+    (original && "text" in original && category !== original.category) ||
+    negative !== (original && "negative" in original ? original.negative : "");
   const save = useMutation({
     mutationFn: () =>
       editing && editing !== "new"
@@ -144,16 +132,16 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
     setEditing(null);
   }
   return (
-    <div className="max-w-6xl mx-auto p-5 md:p-8 space-y-7">
+    <div className="pr-page pr-prompts">
       <PromptLibrary
         projectId={projectId}
         listHeader={
-          <header className="prompt-library-heading">
-            <h1 className="text-2xl font-semibold">{uiText("models:promptLibraryPrompts")}</h1>
-              <Link className="underline underline-offset-4" to={"/creative?shelf=library&project="+projectId}>{uiText("workbench:creative.library")}</Link>
+          <ResourceHeading>
             <Button size="sm" onClick={() => open("new")}>
-              <Plus size={16} />{uiText("prompts.new")}</Button>
-          </header>
+              <Plus size={16} />
+              {uiText("prompts.new")}
+            </Button>
+          </ResourceHeading>
         }
         onEdit={open}
         onEditFragment={open}
@@ -168,37 +156,44 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
             remove.mutate(f);
         }}
       />
-      <Modal
+      <EditorSpace
+        busy={save.isPending || reloading || coverBusy}
+        dirty={!!dirty}
         open={!!editing}
         onClose={() => void close()}
-        title={editing === "new" ? uiText("models:saveACreativeIdea") : uiText("models:editTipWords")}
+        title={
+          editing === "new"
+            ? uiText("models:saveACreativeIdea")
+            : uiText(kind === "fragment" ? "interface:toolEditFragment" : "models:editTipWords")
+        }
       >
         <form
-          className="space-y-4"
+          className="resource-form"
           onSubmit={(e) => {
             e.preventDefault();
-            if (name.trim() && text.trim() && !save.isPending && !reloading && !coverBusy)
-              save.mutate();
+            if (name.trim() && text.trim() && !save.isPending && !reloading && !coverBusy) save.mutate();
           }}
         >
-          <fieldset
-            disabled={save.isPending || reloading || coverBusy}
-            className="space-y-4"
-          >
+          <fieldset disabled={save.isPending || reloading || coverBusy} className="resource-fields">
             {editing === "new" && (
-              <label className="block text-sm">{uiText("models:saveAs")}<StudioSelect
-                  aria-label={uiText("models:typeOfPromptWord")}
-                  className="block w-full mt-2 rounded-lg border bg-bg p-2"
-                  value={kind}
-                  onValueChange={(selectedValue) => setKind(selectedValue)}
-                >
-                  <option value="prompt">{uiText("models:completePrompt")}</option>
-                  <option value="fragment">{uiText("models:composableFragments")}</option>
-                </StudioSelect>
-              </label>
+              <div className="prompt-kind" role="group" aria-label={uiText("models:typeOfPromptWord")}>
+                <span>{uiText("models:saveAs")}</span>
+                {(["prompt", "fragment"] as const).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    aria-pressed={kind === option}
+                    onClick={() => setKind(option)}
+                  >
+                    {uiText(option === "prompt" ? "models:completePrompt" : "models:composableFragments")}
+                  </button>
+                ))}
+              </div>
             )}
             {kind === "fragment" && (
-              <label className="block text-sm">{uiText("models:category")}<StudioSelect
+              <label className="block text-sm">
+                {uiText("models:category")}
+                <StudioSelect
                   aria-label={uiText("models:fragmentClassification")}
                   className="block w-full mt-2 rounded-lg border bg-bg p-2"
                   value={category}
@@ -212,7 +207,10 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
                 </StudioSelect>
               </label>
             )}
-            <label className="block text-sm">{uiText("prompts.namePh")}<Input
+            <label className="block text-sm">
+              {uiText("prompts.namePh")}
+              <Input
+                type="text"
                 aria-label={uiText("models:promptName")}
                 className="mt-2"
                 maxLength={255}
@@ -221,7 +219,10 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
                 placeholder={uiText("models:neonStreetInARainyNight")}
               />
             </label>
-            <label className="block text-sm">{uiText("models:content")}<Textarea
+            <label className="block text-sm">
+              {uiText("models:content")}
+              <Textarea
+                id="project-prompt-content"
                 aria-label={uiText("models:promptContent")}
                 className="mt-2"
                 rows={7}
@@ -230,10 +231,26 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
                 placeholder={uiText("models:documentScenesLightingShotsOrStyleDescriptions")}
               />
             </label>
-            <EffectCoverEditor value={cover} previewLayout="original" onChange={setCover} onBusyChange={setCoverBusy} />
+            <PageCover
+              value={cover}
+              title={name}
+              content={text}
+              kind={uiText(kind === "prompt" ? "workbench:creative.prompt" : "workbench:creative.fragment")}
+              onChange={setCover}
+              onBusyChange={setCoverBusy}
+            >
+              {original && textChanged && (
+                <OriginalCopy
+                  original={{ title: original.name, body: originalText }}
+                  current={{ title: name, body: text }}
+                />
+              )}
+            </PageCover>
             {kind === "prompt" && (
               <details open={!!negative || undefined}>
-                <summary className="text-sm text-muted-foreground cursor-pointer">{uiText("models:reversePromptOptional")}</summary>
+                <summary className="text-sm text-muted-foreground cursor-pointer">
+                  {uiText("models:reversePromptOptional")}
+                </summary>
                 <Textarea
                   aria-label={uiText("models:reversePromptWords")}
                   className="mt-2"
@@ -263,24 +280,24 @@ function PromptWorkspace({ projectId }: { projectId: string }) {
                 )}
             </div>
           )}
-          <div className="flex justify-end gap-2">
+          <div className="resource-save flex justify-end gap-2">
             <Button
               type="button"
               variant="ghost"
               disabled={save.isPending || reloading || coverBusy}
               onClick={() => void close()}
-            >{uiText("common.cancel")}</Button>
+            >
+              {uiText("common.cancel")}
+            </Button>
             <Button
               type="submit"
-              disabled={
-                !name.trim() || !text.trim() || save.isPending || reloading || coverBusy
-              }
+              disabled={!name.trim() || !text.trim() || save.isPending || reloading || coverBusy}
             >
               {save.isPending ? uiText("models:saving") : uiText("models:savePrompt")}
             </Button>
           </div>
         </form>
-      </Modal>
+      </EditorSpace>
     </div>
   );
 }

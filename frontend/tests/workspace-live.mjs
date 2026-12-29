@@ -1,5 +1,5 @@
 import { toggleAccountTheme } from "./helpers/account.mjs";
-// Read-only smoke check against a running app. Authentication is the only POST.
+// Read-only smoke check against a running app. POSTs are limited to login and the read-only bookmark lookup.
 // PLAYWRIGHT_MODULE points to an installed Playwright package; no bundled dependency required.
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -29,7 +29,8 @@ await context.route("**/api/**", (route) => {
   const request = route.request();
   if (
     !["GET", "HEAD"].includes(request.method()) &&
-    !request.url().endsWith("/auth/login")
+    !request.url().endsWith("/auth/login") &&
+    !(request.method() === "POST" && request.url().endsWith("/projects/resume-targets"))
   ) {
     writes.push({
       method: request.method(),
@@ -54,7 +55,7 @@ try {
   }, access_token);
   await page.goto(`${base}/projects`);
   await page
-    .getByRole("heading", { name: "每个故事，都从这里开始。" })
+    .getByRole("heading", { name: /我的项目/ })
     .waitFor();
   const projects = await (
     await context.request.get(`${base}/api/v1/projects`, {
@@ -65,29 +66,21 @@ try {
   const project =
     projects.find((p) => p.id === process.env.TEST_PROJECT_ID) || projects[0];
   await page.getByLabel("搜索项目", { exact: true }).fill(project.name);
-  await page
-    .getByRole("link")
-    .filter({ hasText: project.code })
-    .first()
-    .waitFor();
+  const link = page.locator(`[data-project-id="${project.id}"] .project-card-link`);
+  await link.waitFor();
+  assert.equal(await link.getAttribute("title"), project.name + " · " + project.code);
   await page.screenshot({ path: `${output}/projects.png`, fullPage: true });
-  await page.goto(`${base}/projects/${project.id}/workbench`);
-  await page.getByRole("link", { name: "继续创作", exact: true }).waitFor();
-  await page.getByRole("progressbar").waitFor();
-  if (await page.getByLabel("章节范围").count()) await page.waitForFunction(() => !document.querySelector('[aria-label="章节范围"]')?.disabled);
-  await page.waitForFunction(() =>
-    [...document.images].every((img) => img.complete),
-  );
-  await page.screenshot({ path: `${output}/workbench-dark.png` });
-  const stats = await page.locator(".workbench-stage").allTextContents();
-  await page.getByRole("button", { name: "角色与资产", exact: true }).click();
-  await page.getByLabel("筛选当前内容").fill("__no_such_asset__");
-  await page.getByText("没有匹配的内容", { exact: true }).waitFor();
-  await page.getByRole("button", { name: "清除筛选", exact: true }).click();
+  await link.click();
+  await page.waitForURL(`**/projects/${project.id}/workbench`);
+  await page.locator(".conversation-workspace").waitFor();
+  assert.equal(await page.getByRole("tab", { name: "项目概览" }).count(), 0);
+  await page.screenshot({ path: output + "/workbench-dark.png" });
+  const stats = await page.locator("nav a").allTextContents();
+  assert.ok(stats.includes("创作") && stats.includes("剪辑"));
   await page.keyboard.press("Control+k");
   await page.getByRole("dialog").waitFor();
   await page
-    .getByRole("textbox", { name: "查找功能", exact: true })
+    .getByRole("searchbox", { name: "查找功能", exact: true })
     .fill("剪辑");
   assert.equal(await page.locator("[data-destination]").count(), 1);
   await page.screenshot({ path: `${output}/quick-navigation.png` });
@@ -95,7 +88,7 @@ try {
   await page.keyboard.press("Enter");
   await page.waitForURL("**/cuts");
   await page.goto(`${base}/projects/${project.id}/workbench`);
-  await page.getByRole("link", { name: "继续创作", exact: true }).waitFor();
+  await page.locator(".conversation-workspace").waitFor();
   await toggleAccountTheme(page);
   await page.screenshot({ path: `${output}/workbench-light.png` });
   await page.setViewportSize({ width: 390, height: 844 });
@@ -109,6 +102,7 @@ try {
   await page.getByRole("button", { name: "打开导航", exact: true }).click();
   await page.getByRole("dialog", { name: "项目导航" }).waitFor();
   await page.keyboard.press("Escape");
+  await page.getByRole("dialog").waitFor({state:"hidden"});
   assert.equal(await page.getByRole("dialog").count(), 0);
   assert.equal(
     await page

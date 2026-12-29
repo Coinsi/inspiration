@@ -171,7 +171,7 @@ export function BillingOrderDetail({
           </dt>
           <dd>{order.pack_name}</dd>
         </div>
-        {(!checkout || order.conversion) && <div>
+        {(!checkout || order.conversion) && <div className="ops-payment-total">
           <dt>{uiText("billing:payment", { lng: locale })}</dt>
           <dd>{money(order.amount_minor, order.currency, locale)}</dd>
         </div>}

@@ -1,7 +1,10 @@
+import {CaptionScope} from "./CaptionProof";
+import {HeaderMenu,HeaderMenuItem} from "@/components/ui/header-menu";
+import {MoreHorizontal,History as Prior,GitCompare} from "lucide-react";
 import { message as uiText, formatLocale, type Lang } from "@/lib/localization";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Modal } from "./ui/modal";
+import { CutControls,CutPage,TimelineSwitch,TimelineLinks,useCutRoom } from "./CutRoom";
 import { TimelineTimeInput } from "./TimelineTimeInput";
 import { useAutoSaveTimeline, useTimelineDraft } from "@/lib/use-timeline-draft";
 import { timelineBoundQuery, useTimelineBounds } from "@/lib/use-timeline-bounds";
@@ -85,7 +88,7 @@ export function TimelineStudio({
   headerAction?: ReactNode;
 }) {
   const [search, setSearch] = useSearchParams();
-  const resuming = !!useLocation().state?.resumeCreative;
+  const resuming = !!useLocation().state?.resumeCreative || search.has("clip");
   const { t: uiText } = useI18n();
 
   const [unprotected, setUnprotected] = useState(false);
@@ -117,41 +120,22 @@ export function TimelineStudio({
     <section className="timeline-studio">
       <div className="editing-project-bar">
         <div className="timeline-document-bar">
-          <Button variant="ghost" size="sm" disabled={workingBusy} onClick={async () => {
+          <Button variant="ghost" size="sm" aria-label={uiText("editing:timelines")} title={uiText("editing:timelines")} disabled={workingBusy} onClick={async () => {
             if (await allowNavigation()) setSearch({});
           }}><ArrowLeft size={16} />{uiText("editing:timelines")}</Button>
         </div>
         <div className="timeline-document-bar">
-          <label className="text-xs text-muted-foreground">
-            <span className="timeline-picker-label">{uiText("cuts.timeline")}</span>
-            <StudioSelect
-              aria-label={uiText("editing:workingTimeline")}
-              className="mt-1 h-9 w-full rounded-md border bg-bg px-2 text-sm text-foreground"
-              value={id}
-              disabled={workingBusy}
-              onValueChange={async (selectedValue) => {
-                const value = selectedValue;
-                if (await allowNavigation()) {
-                  setUnprotected(false);
-                  const next = new URLSearchParams(search);
-                  next.set("timeline", value);
-                  setSearch(next, { replace: true });
-                }
-              }}
-            >
-              <option value="" disabled>
-                {uiText("editing:createATimelineFirst")}
-              </option>
-              {timelines.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </StudioSelect>
-          </label>
+          <TimelineSwitch projectId={projectId} selected={id} items={timelines} disabled={workingBusy} change={async value => {
+            if (!await allowNavigation()) return;
+            setUnprotected(false);
+            const next = new URLSearchParams({timeline:value});
+            const work=search.get("work");
+            if(work)next.set("work",work);
+            setSearch(next, { replace:true, state: {resumeCreative:true} });
+          }}/>
         </div>
         <div className="editing-project-tools">
-          <TimelineWorks key={id} projectId={projectId} timelineId={id} />
+          <TimelineLinks><TimelineWorks key={id} projectId={projectId} timelineId={id} /></TimelineLinks>
           {headerAction}
         </div>
       </div>
@@ -268,15 +252,20 @@ function TimelineDraft({
     "clips" | "visuals" | "tracks" | "history"
   >("clips");
   const [composition, setComposition] = useState(true);
-  const [exportOpen, setExportOpen] = useState(false);
+
+  const desk = useCutRoom();
+  const exportOpen = desk.room === "delivery",
+    setExportOpen = desk.change("delivery");
   const [addingMedia, setAddingMedia] = useState(false);
   const [addingShots, setAddingShots] = useState(false);
   const [compositionTime, setCompositionTime] = useState(0);
   const [motionEdit, setMotionEdit] = useState<{ clip: Clip; index: number; hash: string }>();
-  const [reviewOpen, setReviewOpen] = useState(() => params.get("review") === "1");
+  const reviewOpen = desk.room === "review",
+    setReviewOpen = desk.change("review");
   const [addingType, setAddingType] = useState<"all" | "audio">("all");
-  const [exportsOpen, setExportsOpen] = useState(false);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const exportsOpen = desk.room === "exports",
+    setExportsOpen = desk.change("exports");
+
   const [range, setRange] = useState<[number, number] | null>(null);
   const [trimPreview, setTrimPreview] = useState<TimelineContent | null>(null);
   const [trimMode, setTrimMode] = useState<TrimMode>("lift");
@@ -287,7 +276,7 @@ function TimelineDraft({
     () => hasContent && !window.matchMedia("(max-width: 700px)").matches,
   );
   const propertiesRef = useRef<HTMLElement>(null);
-  const workspaceRef = useRef<HTMLDivElement>(null);
+  const workspaceRef = desk.root;
   const [selectedVisual, setSelectedVisual] = useState("");
   const [trackTab, setTrackTab] = useState<"audio" | "subtitles">("audio");
   const [inspectRequest, requestInspection] = useState(0);
@@ -300,7 +289,8 @@ function TimelineDraft({
   const followingMonitor = useRef(false);
   const activeClip = Math.min(clipPreview ?? 0, Math.max(0, clips.length - 1));
   const take = clips[activeClip];
-  const currentTake = take?.generation_id || shots.find(s => s.id === take?.shot_id)?.selected_generation_id;
+  const selectedShot=shots.find(s=>s.id===take?.shot_id);
+  const currentTake = take?.generation_id || selectedShot?.selected_generation_id;
   const stillCount = clips.filter(c => c.still_motion).length;
   const { media: currentMedia } = useClipMedia(projectId, take, shots.find(s => s.id === take?.shot_id));
   function moveMonitor(at: number) {
@@ -356,15 +346,38 @@ function TimelineDraft({
     };
   }, [userId, projectId, timelineId]);
   useLayoutEffect(() => {
-    if (!ready || restored.current || revision !== initial.revision ||
-        (!saved && !draft.conflict && !draft.protectedLocally)) return;
+    if (
+      !ready ||
+      restored.current ||
+      revision !== initial.revision ||
+      (!saved && !draft.conflict && !draft.protectedLocally)
+    )
+      return;
     restored.current = true;
     if (draft.conflict) return;
     const origin = location.state?.cutReturn || location.key;
-    const previous = (saved ? readPosition(projectId, timelineId, origin, revision, content) : undefined) ??
+    const previous =
+      (saved ? readPosition(projectId, timelineId, origin, revision, content) : undefined) ??
       (location.state?.resumeCreative && userId
-        ? loadEditPosition(userId, projectId, timelineId, revision, content, saved ? "saved" : "draft") : undefined);
-    if (!previous) return;
+        ? loadEditPosition(userId, projectId, timelineId, revision, content, saved ? "saved" : "draft")
+        : undefined);
+    if (!previous) {
+      const requestedClip = params.get("clip");
+      if (!requestedClip) return;
+      const span = clipSpans(content).find((item) => item.clip.id === requestedClip);
+      if (span) {
+        setCompositionTime(
+          inspectionTime(
+            span.start,
+            span.start,
+            span.end,
+            Number(content.items[span.index - 1]?.transition?.duration_ms || 0),
+          ),
+        );
+        setClipPreview(span.index);
+      }
+      return;
+    }
     setCompositionTime(previous.position);
     setClipPreview(previous.clip);
     setRange(previous.range);
@@ -378,7 +391,21 @@ function TimelineDraft({
       setTrackTab(previous.track);
       setPanel("tracks");
     }
-  }, [ready, revision, initial.revision, saved, draft.conflict, draft.protectedLocally, location.key, location.state, projectId, timelineId, content, userId]);
+  }, [
+    ready,
+    revision,
+    initial.revision,
+    saved,
+    draft.conflict,
+    draft.protectedLocally,
+    location.key,
+    location.state,
+    projectId,
+    timelineId,
+    content,
+    userId,
+    params,
+  ]);
   useEffect(() => {
     if (followingMonitor.current) {
       followingMonitor.current = false;
@@ -713,1293 +740,1412 @@ function TimelineDraft({
       <Film size={15} />{uiText("editing:addAShot")}
     </Button>
   );
+  const cutTools = clips.length > 0 && (
+    <div className="timeline-selection-tools" role="toolbar" aria-label={uiText("editing:editingTools")}>
+      <Button
+        size="sm"
+        variant="outline"
+        disabled={!splitTarget || pending || !composition || clips.length >= 100}
+        title={uiText("editing:splitAtThePlayheadS")}
+        onClick={splitAtPlayhead}
+      >
+        <Scissors size={15} />
+        {uiText("editing:split")}
+      </Button>
+      <Button
+        size="sm"
+        variant="ghost"
+        disabled={!composition || invalid || pending}
+        onClick={() => playback.current?.audition(compositionTime)}
+      >
+        {uiText("editing:reviewingTheCutPoints")}
+      </Button>
+      <div className="cut-trim-modes" role="group" aria-label={uiText("editing:trimmingMethod")}>
+        <button
+          aria-label={uiText("editing:keepPosition")}
+          aria-pressed={trimMode === "lift"}
+          onClick={() => setTrimMode("lift")}
+          title={uiText("editing:shortenedWhilePreservingTheGapsTheSubsequentShotsRemain")}
+        >
+          <Space size={14} />
+          {uiText("editing:keepPosition")}
+        </button>
+        <button
+          aria-label={uiText("editing:linkageTrimming")}
+          aria-pressed={trimMode === "ripple"}
+          onClick={() => setTrimMode("ripple")}
+          title={uiText("editing:shortenedVersionTheSubsequentShotsFollowTheCutpointMovement")}
+        >
+          <MoveHorizontal size={14} />
+          {uiText("editing:linkageTrimming")}
+        </button>
+      </div>
+      {canClosePictureGap(content, compositionTime) && (
+        <button onClick={() => setHistory((h) => edit(h, closePictureGap(h.present, compositionTime)))}>
+          {uiText("editing:closeTheGaps")}
+        </button>
+      )}
+      {take?.id && currentMedia?.output_type === "image" && currentMedia.output_blob_hash && (
+        <Button
+          size="sm"
+          variant={take.still_motion ? "outline" : "ghost"}
+          className="cut-motion-trigger"
+          disabled={pending || !!draft.conflict}
+          onClick={() => {
+            pauseMonitor();
+            setMotionEdit({ clip: take, index: activeClip, hash: currentMedia.output_blob_hash! });
+          }}
+        >
+          <Spline size={15} />
+          {uiText("cinema:designMove")}
+        </Button>
+      )}
+      {take?.id && take.shot_id && currentTake && sourceBounds[currentTake]?.image === false && (
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={!saved || invalid || pending || draft.conflict}
+          title={uiText(saved ? "cinema:frameHelp" : "cinema:frameUnsaved")}
+          onClick={() => {
+            pauseMonitor();
+            setStill({
+              take,
+              following: clips[activeClip + 1],
+              source: currentTake,
+              index: activeClip,
+              revision,
+            });
+          }}
+        >
+          <ScanLine size={15} />
+          {uiText("cinema:frameTitle")}
+        </Button>
+      )}
+      {take?.shot_id && currentTake && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="cut-compare-trigger"
+          disabled={invalid || pending || draft.conflict}
+          onClick={openComparison}
+        >
+          <Columns2 size={15} />
+          {uiText("cinema:compareButton")}
+        </Button>
+      )}
+      <Button
+        title={discussion?.label}
+        aria-label={discussion?.label}
+        className="cut-discuss"
+        size="sm"
+        variant="ghost"
+        disabled={!discussion || invalid || pending || draft.conflict}
+        onClick={() => void discussClip()}
+      >
+        <MessagesSquare size={15} />
+        {discussion?.label}
+      </Button>
+    </div>
+  );
   return (
-    <div
-      ref={workspaceRef}
-      className={`timeline-draft editing-workspace ${hasContent ? "has-content" : "is-empty"} ${clips.length ? "has-clips" : ""} ${propertiesOpen ? "has-properties" : ""} ${exportOpen ? "is-exporting" : ""}`}
-      tabIndex={-1}
-      onKeyDown={(e) => {
-        if (comparison || still || motionEdit || addingShots) return;
-        const target = e.target as HTMLElement;
-        if (!(e.ctrlKey || e.metaKey) || e.altKey) {
-          if (
-            e.defaultPrevented ||
-            e.altKey ||
-            e.ctrlKey ||
-            e.metaKey ||
-            target.closest(
-              "input, textarea, select, [contenteditable=true], [role=dialog]",
+    <CaptionScope
+      key={timelineId}
+      timeline={timelineId}
+      disabled={pending || invalid || !composition}
+      replay={(a, b) => playback.current?.auditionLine(a, b)}
+    >
+      <div
+        data-room={desk.room}
+        data-wide={desk.wide}
+        data-joined={desk.joined}
+        data-folded={desk.hideBin}
+        ref={workspaceRef}
+        className={`timeline-draft editing-workspace ${hasContent ? "has-content" : "is-empty"} ${clips.length ? "has-clips" : ""} ${propertiesOpen ? "has-properties" : ""} ${exportOpen ? "is-exporting" : ""}`}
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          if (desk.room !== "cut") return;
+          if (comparison || still || motionEdit || addingShots) return;
+          const target = e.target as HTMLElement;
+          if (!(e.ctrlKey || e.metaKey) || e.altKey) {
+            if (
+              e.defaultPrevented ||
+              e.altKey ||
+              e.ctrlKey ||
+              e.metaKey ||
+              target.closest("input, textarea, select, [contenteditable=true], [role=dialog]")
             )
-          )
+              return;
+            if (e.key.toLowerCase() === "s") {
+              e.preventDefault();
+              splitAtPlayhead();
+            }
+            if (e.code === "Space" && !target.closest("button, a")) {
+              e.preventDefault();
+              playback.current?.toggle();
+            }
+            if (
+              ["ArrowLeft", "ArrowRight"].includes(e.key) &&
+              !target.closest("button, [role=slider], [role=tab]")
+            ) {
+              e.preventDefault();
+              setComposition(true);
+              moveMonitor(
+                Math.max(
+                  0,
+                  Math.min(
+                    total * 1000 - 1,
+                    Math.round(compositionTime + (e.key === "ArrowRight" ? 1 : -1) * frameMs),
+                  ),
+                ),
+              );
+            }
             return;
+          }
           if (e.key.toLowerCase() === "s") {
             e.preventDefault();
-            splitAtPlayhead();
-          }
-          if (e.code === "Space" && !target.closest("button, a")) {
-            e.preventDefault();
-            playback.current?.toggle();
-          }
-          if (
-            ["ArrowLeft", "ArrowRight"].includes(e.key) &&
-            !target.closest("button, [role=slider], [role=tab]")
-          ) {
-            e.preventDefault();
-            setComposition(true);
-            moveMonitor(
-              Math.max(
-                0,
-                Math.min(
-                  total * 1000 - 1,
-                  Math.round(compositionTime + (e.key === "ArrowRight" ? 1 : -1) * frameMs),
-                ),
-              ),
+            const root = e.currentTarget;
+            target.blur();
+            requestAnimationFrame(() =>
+              root.querySelector<HTMLButtonElement>("[data-save-timeline]")?.click(),
             );
-          }
-          return;
-        }
-        if (e.key.toLowerCase() === "s") {
-          e.preventDefault();
-          const root = e.currentTarget;
-          target.blur();
-          requestAnimationFrame(() =>
-            root
-              .querySelector<HTMLButtonElement>("[data-save-timeline]")
-              ?.click(),
-          );
-        } else if (
-          !target.closest("input, textarea, select, [contenteditable=true]") &&
-          !pending
-        ) {
-          if (e.key.toLowerCase() === "z") {
-            e.preventDefault();
-            setHistory(e.shiftKey ? redo : undo);
-          }
-          if (e.key.toLowerCase() === "y") {
-            e.preventDefault();
-            setHistory(redo);
-          }
-        }
-      }}
-    >
-      <div className="timeline-edit-bar">
-        <div className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant="ghost"
-            className="editing-history-action"
-            title={uiText("editing:undoEditCtrlZ")}
-            aria-label={uiText("editing:undoEdit")}
-            disabled={!history.past.length || pending}
-            onClick={() => setHistory(undo)}
-          >
-            <Undo2 size={16} />
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="editing-history-action"
-            title={
-              uiText("editing:redoEditCtrlShiftZ")
+          } else if (!target.closest("input, textarea, select, [contenteditable=true]") && !pending) {
+            if (e.key.toLowerCase() === "z") {
+              e.preventDefault();
+              setHistory(e.shiftKey ? redo : undo);
             }
-            aria-label={uiText("editing:redoEdit")}
-            disabled={!history.future.length || pending}
-            onClick={() => setHistory(redo)}
-          >
-            <Redo2 size={16} />
-          </Button>
-          <span className="timeline-undo-hint self-center text-xs text-muted-foreground">
-            {uiText("editing:upTo100StepsPerEditingSessionSavingKeepsHistory")}
-          </span>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-medium">
-            {uiText("editing:editingDraft")}
-            <span className="ml-2 text-xs font-normal text-muted-foreground">
-              {saved ? <Check size={14} /> : <CloudUpload size={14} />}
-              {draft.conflict
-                ? uiText("editing:thereAreConflictsBetweenVersions")
-                : draft.error
-                  ? uiText("editing:cloudStorageFailed")
-                  : draft.saving
-                    ? uiText("editing:saving")
-                    : saved
-                      ? uiText("editing:savedVRevision", { revision })
-                      : draft.protectedLocally
-                        ? uiText("editing:draftSaved")
-                        : uiText("editing:pleaseSaveThis")}
-            </span>
-          </h3>
-          <Button
-            size="sm"
-            variant="outline"
-            hidden={saved}
-            data-save-timeline
-            title="Ctrl / ⌘ + S"
-            disabled={
-              saved || invalid || pending || draft.saving || draft.conflict
+            if (e.key.toLowerCase() === "y") {
+              e.preventDefault();
+              setHistory(redo);
             }
-            onClick={() => void draft.persist().catch(() => {})}
-          >
-            <Save size={14} />
-            {uiText("detail.save")}
-          </Button>
-          {downloadReady && !exportsOpen && <Button variant="outline" size="sm" disabled={download.isPending}
-            title={uiText("editing:exportlabelHasBeenExported", { exportLabel })} onClick={() => download.mutate()}>
-            <Download size={14} />{uiText(download.isPending ? "editing:downloading" : "editing:downloadMp4")}
-          </Button>}
-        </div>
-        <div className="editing-main-actions">
-          {hasContent && (
+          }
+        }}
+      >
+        {desk.room === "screen" && (
+          <CutPage
+            open
+            kind="screen"
+            children={null}
+            title={uiText("editing:cutFocus")}
+            onClose={() => {
+              pauseMonitor();
+              desk.enter("cut");
+            }}
+          />
+        )}
+        <div
+          className="timeline-edit-bar"
+          data-cut-compact={!draft.error && !draft.conflict && !downloadReady}
+        >
+          <div className="flex flex-wrap gap-2">
             <Button
-              className="cut-add-inline"
+              size="sm"
+              variant="ghost"
+              className="editing-history-action"
+              title={uiText("editing:undoEditCtrlZ")}
+              aria-label={uiText("editing:undoEdit")}
+              disabled={!history.past.length || pending}
+              onClick={() => setHistory(undo)}
+            >
+              <Undo2 size={16} />
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="editing-history-action"
+              title={uiText("editing:redoEditCtrlShiftZ")}
+              aria-label={uiText("editing:redoEdit")}
+              disabled={!history.future.length || pending}
+              onClick={() => setHistory(redo)}
+            >
+              <Redo2 size={16} />
+            </Button>
+            <span className="timeline-undo-hint self-center text-xs text-muted-foreground">
+              {uiText("editing:upTo100StepsPerEditingSessionSavingKeepsHistory")}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-medium">
+              {uiText("editing:editingDraft")}
+              <span className="ml-2 text-xs font-normal text-muted-foreground">
+                {saved ? <Check size={14} /> : <CloudUpload size={14} />}
+                {draft.conflict
+                  ? uiText("editing:thereAreConflictsBetweenVersions")
+                  : draft.error
+                    ? uiText("editing:cloudStorageFailed")
+                    : draft.saving
+                      ? uiText("editing:saving")
+                      : saved
+                        ? uiText("editing:savedVRevision", { revision })
+                        : draft.protectedLocally
+                          ? uiText("editing:draftSaved")
+                          : uiText("editing:pleaseSaveThis")}
+              </span>
+            </h3>
+            <Button
               size="sm"
               variant="outline"
+              hidden={saved}
+              data-save-timeline
+              title="Ctrl / ⌘ + S"
+              disabled={saved || invalid || pending || draft.saving || draft.conflict}
+              onClick={() => void draft.persist().catch(() => {})}
+            >
+              <Save size={14} />
+              {uiText("detail.save")}
+            </Button>
+            {downloadReady && !exportsOpen && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={download.isPending}
+                title={uiText("editing:exportlabelHasBeenExported", { exportLabel })}
+                onClick={() => download.mutate()}
+              >
+                <Download size={14} />
+                {uiText(download.isPending ? "editing:downloading" : "editing:downloadMp4")}
+              </Button>
+            )}
+          </div>
+          <div className="editing-main-actions">
+            {!!clips.length && (
+              <CutControls
+                folded={desk.hideBin}
+                toggle={desk.toggle}
+                watch={() => {
+                  setComposition(true);
+                  desk.enter("screen");
+                }}
+              />
+            )}
+            {hasContent && (
+              <Button
+                className="cut-add-inline"
+                size="sm"
+                variant="outline"
+                disabled={pending}
+                onClick={() => {
+                  setAddingType("all");
+                  setAddingMedia(true);
+                }}
+              >
+                <Plus size={14} />
+                {uiText("editing:assets")}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="ghost"
+              className="cut-inspector-action"
+              aria-label={uiText("editing:inspector")}
+              title={uiText("editing:inspector")}
+              aria-expanded={propertiesOpen}
+              aria-controls="editing-properties"
+              onClick={() => setPropertiesOpen(!propertiesOpen)}
+            >
+              <PanelRight size={15} />
+              <span>{uiText("editing:inspector")}</span>
+            </Button>
+            <HeaderMenu
+              label={uiText("editing:cutOptions")}
+              triggerLabel={uiText("editing:more")}
+              triggerClassName="cut-more"
+              contentClassName="cut-room-menu min-w-44"
+              trigger={<MoreHorizontal size={18} />}
+            >
+              <HeaderMenuItem
+                onSelect={() => {
+                  pauseMonitor();
+                  setExportsOpen(true);
+                }}
+              >
+                <button type="button">
+                  <Prior size={16} />
+                  {uiText("editing:exportHistory")}
+                </button>
+              </HeaderMenuItem>
+              <HeaderMenuItem
+                disabled={draft.saving}
+                onSelect={() => {
+                  pauseMonitor();
+                  setReviewOpen(true);
+                }}
+              >
+                <button type="button">
+                  <GitCompare size={16} />
+                  {uiText("editing:workVersion")}
+                </button>
+              </HeaderMenuItem>
+            </HeaderMenu>
+            <Button
+              size="sm"
+              onClick={() => {
+                pauseMonitor();
+                if (clips.length) setComposition(true);
+                setExportOpen(true);
+              }}
+              aria-label={uiText(
+                renderRunning || render.isPending ? "editing:exportInProgress" : "wb.export",
+              )}
+              aria-busy={renderRunning || render.isPending}
+            >
+              <Download size={14} />
+              {uiText(renderRunning || render.isPending ? "editing:exportInProgress" : "wb.export")}
+            </Button>
+          </div>
+        </div>
+        {addingShots && (
+          <TimelineShotPicker
+            project={projectId}
+            clips={clips}
+            shots={shots}
+            busy={addShot.isPending}
+            error={addShot.error?.message}
+            reset={addShot.reset}
+            close={() => setAddingShots(false)}
+            add={(batch) => addShot.mutate(batch)}
+          />
+        )}
+        {addingMedia && (
+          <TimelineAddMedia
+            projectId={projectId}
+            timelineId={timelineId}
+            remainingMs={total * 1000}
+            pictureFull={clips.length >= 100 || total * 1000 > 1800000 - 100}
+            mediaType={addingType}
+            audioFull={content.audio.length >= 24}
+            onClose={() => setAddingMedia(false)}
+            onAdd={(source) => {
+              if (source.media_type === "audio") {
+                const audioId = crypto.randomUUID();
+                const start = Math.min(compositionTime, Math.max(0, total * 1000 - 100));
+                setHistory((h) =>
+                  edit(
+                    h,
+                    withInstanceIds({
+                      ...h.present,
+                      audio: [
+                        ...h.present.audio,
+                        {
+                          id: audioId,
+                          generation_id: source.id,
+                          name: source.name,
+                          kind: "music",
+                          start_ms: start,
+                          in_point_ms: 0,
+                          duration_ms: Math.min(source.duration_ms || total * 1000, total * 1000 - start),
+                          gain_db: 0,
+                          fade_in_ms: 0,
+                          fade_out_ms: 0,
+                          muted: false,
+                        },
+                      ],
+                    }),
+                  ),
+                );
+                openPanel("tracks");
+                setTrackTab("audio");
+                setSelectedTrackId(audioId);
+                setTrackFocus("audio");
+                inspectSpan(
+                  start,
+                  start + Math.min(source.duration_ms || total * 1000, total * 1000 - start),
+                );
+              } else {
+                change([
+                  ...clips,
+                  {
+                    id: crypto.randomUUID(),
+                    shot_id: null,
+                    generation_id: source.id,
+                    in_point_ms: 0,
+                    out_point_ms: 0,
+                    duration_ms: Math.min(
+                      source.media_type === "image" ? 3000 : source.duration_ms || 3000,
+                      1800000 - total * 1000,
+                    ),
+                    note: source.name,
+                  },
+                ]);
+                setClipPreview(clips.length);
+                setCompositionTime(total * 1000);
+                setTrackFocus("items");
+                openPanel("clips");
+              }
+              setComposition(true);
+              void qc.invalidateQueries({
+                queryKey: ["audio-sources", projectId],
+              });
+            }}
+          />
+        )}
+        <aside
+          className="editing-media"
+          id="cut-media-bin"
+          aria-label={uiText("editing:editingMaterials")}
+          hidden={!hasContent}
+        >
+          <header>
+            <strong>{uiText("editing:cutShots")}</strong>
+            <span>{uiText("editing:framesLength", { length: clips.length })}</span>
+          </header>
+          <div className="editing-media-actions">
+            {hasContent && shotPicker}
+            <Button
+              variant={shotPicker ? "ghost" : "default"}
               disabled={pending}
               onClick={() => {
                 setAddingType("all");
                 setAddingMedia(true);
               }}
             >
-              <Plus size={14} />{uiText("editing:assets")}</Button>
-          )}
-          <Button
-            size="sm"
-            variant="ghost"
-            className="cut-inspector-action"
-            aria-label={uiText("editing:inspector")}
-            title={uiText("editing:inspector")}
-            aria-expanded={propertiesOpen}
-            aria-controls="editing-properties"
-            onClick={() => setPropertiesOpen(!propertiesOpen)}
-          >
-            <PanelRight size={15} />
-            <span>{uiText("editing:inspector")}</span>
-          </Button>
-          <Button
-            className="cut-more"
-            size="sm"
-            variant="ghost"
-            aria-expanded={moreOpen}
-            onClick={() => setMoreOpen(!moreOpen)}
-          >{uiText("editing:more")}</Button>
-          <div className="cut-secondary-actions" data-open={moreOpen}>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setMoreOpen(false);
-                setExportsOpen(true);
-              }}
-            >{uiText("editing:exportHistory")}</Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={draft.saving}
-              onClick={() => {
-                setMoreOpen(false);
-                setReviewOpen(true);
-              }}
-            >{uiText("editing:workVersion")}</Button>
-          </div>
-          <Button size="sm" onClick={() => setExportOpen(true)} aria-busy={renderRunning || render.isPending}>
-            <Download size={14} />{uiText(renderRunning || render.isPending ? "editing:exportInProgress" : "wb.export")}</Button>
-        </div>
-      </div>
-      {addingShots && <TimelineShotPicker project={projectId} clips={clips} shots={shots}
-        busy={addShot.isPending} error={addShot.error?.message} reset={addShot.reset}
-        close={() => setAddingShots(false)} add={batch => addShot.mutate(batch)} />}
-      {addingMedia && (
-        <TimelineAddMedia
-          projectId={projectId}
-          timelineId={timelineId}
-          remainingMs={total * 1000}
-          pictureFull={clips.length >= 100 || total * 1000 > 1800000 - 100}
-          mediaType={addingType}
-          audioFull={content.audio.length >= 24}
-          onClose={() => setAddingMedia(false)}
-          onAdd={(source) => {
-            if (source.media_type === "audio") {
-              const audioId = crypto.randomUUID();
-              const start = Math.min(
-                compositionTime,
-                Math.max(0, total * 1000 - 100),
-              );
-              setHistory((h) =>
-                edit(
-                  h,
-                  withInstanceIds({
-                    ...h.present,
-                    audio: [
-                      ...h.present.audio,
-                      {
-                        id: audioId,
-                        generation_id: source.id,
-                        name: source.name,
-                        kind: "music",
-                        start_ms: start,
-                        in_point_ms: 0,
-                        duration_ms: Math.min(
-                          source.duration_ms || total * 1000,
-                          total * 1000 - start,
-                        ),
-                        gain_db: 0,
-                        fade_in_ms: 0,
-                        fade_out_ms: 0,
-                        muted: false,
-                      },
-                    ],
-                  }),
-                ),
-              );
-              openPanel("tracks");
-              setTrackTab("audio");
-              setSelectedTrackId(audioId);
-              setTrackFocus("audio");
-              inspectSpan(start, start + Math.min(source.duration_ms || total * 1000, total * 1000 - start));
-            } else {
-              change([
-                ...clips,
-                {
-                  id: crypto.randomUUID(),
-                  shot_id: null,
-                  generation_id: source.id,
-                  in_point_ms: 0,
-                  out_point_ms: 0,
-                  duration_ms: Math.min(
-                    source.media_type === "image"
-                      ? 3000
-                      : source.duration_ms || 3000,
-                    1800000 - total * 1000,
-                  ),
-                  note: source.name,
-                },
-              ]);
-              setClipPreview(clips.length);
-              setCompositionTime(total * 1000);
-              setTrackFocus("items");
-              openPanel("clips");
-            }
-            setComposition(true);
-            void qc.invalidateQueries({
-              queryKey: ["audio-sources", projectId],
-            });
-          }}
-        />
-      )}
-      <aside
-        className="editing-media"
-        aria-label={uiText("editing:editingMaterials")}
-        hidden={!hasContent}
-      >
-        <header>
-          <strong>{uiText("editing:editingMaterials")}</strong>
-          <span>{uiText("editing:framesLength", { length: clips.length })}</span>
-        </header>
-        <div className="editing-media-actions">
-          {hasContent && shotPicker}
-          <Button variant={shotPicker ? "ghost" : "default"} disabled={pending}
-            onClick={() => { setAddingType("all"); setAddingMedia(true); }}>
-            <Plus size={15} />{uiText("editing:addMedia")}
-          </Button>
-        </div>
-        <div className="editing-media-list" aria-label={uiText("editing:sceneSequence")}>
-          {clips.map((c, i) => (
-            <ClipThumbnail
-              key={c.id || `${i}-${c.shot_id}`}
-              projectId={projectId}
-              clip={c}
-              shot={shots.find((s) => s.id === c.shot_id)}
-              index={i}
-              selected={
-                clipPreview === i ||
-                (!result && clipPreview === null && i === 0)
-              }
-              onSelect={() => {
-                const span = clipSpans(content)[i];
-                inspectSpan(span.start, span.end, Number(clips[i - 1]?.transition?.duration_ms || 0));
-                setClipPreview(i);
-                setTrackFocus("items");
-                openPanel("clips");
-              }}
-            />
-          ))}
-        </div>
-      </aside>
-      <Modal
-        open={exportsOpen}
-        onClose={() => setExportsOpen(false)}
-        title={uiText("editing:exportHistory")}
-        width={560}
-      >
-        {outputs.length > 0 && (
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <StudioSelect
-              aria-label={uiText("editing:exportHistory")}
-              className="h-8 min-w-0 flex-1 rounded-md border bg-bg px-2 text-xs"
-              value={result?.id || ""}
-              onValueChange={(selectedValue) => {
-                setComposition(false);
-                setPreview(selectedValue);
-                setClipPreview(null);
-                setExportsOpen(false);
-              }}
-            >
-              {outputs.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {new Date(g.created_at).toLocaleString(formatLocale())} ·{" "}
-                  {typeof g.input_refs?.options?.timeline_revision === "number"
-                    ? `v${g.input_refs.options.timeline_revision}`
-                    : uiText("editing:historicalFilms")}
-                </option>
-              ))}
-            </StudioSelect>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={download.isPending}
-              onClick={() => download.mutate()}
-            >
-              <Download className="h-3.5 w-3.5" />
-              {download.isPending
-                ? uiText("editing:downloading")
-                : uiText("editing:downloadMp4")}
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => setVideoTools(result)}
-            >
-              {uiText("editing:videoTools")}
+              <Plus size={15} />
+              {uiText("editing:addMedia")}
             </Button>
           </div>
-        )}
-        {(gens.data || []).some(
-          (g) => g.output_type !== "video" && g.output_blob_hash,
-        ) && (
-          <details className="rounded-lg border p-3">
-            <summary className="cursor-pointer text-sm">
-              {uiText("editing:mediaExtractedFromFilms")}
-            </summary>
-            <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3">
-              {(gens.data || [])
-                .filter((g) => g.output_type !== "video" && g.output_blob_hash)
-                .map((g) => (
-                  <div key={g.id} className="min-w-0 rounded-lg border p-2">
-                    {g.output_type === "audio" ? (
-                      <MediaAudio
-                        src={blobUrl(projectId, g.output_blob_hash!)}
-                      />
-                    ) : (
-                      <ZoomableImage
-                        filename={`frame-${g.id.slice(0, 8)}`}
-                        src={blobUrl(projectId, g.output_blob_hash!)}
-                        previewSrc={blobUrl(
-                          projectId,
-                          g.output_blob_hash!,
-                          "thumbnail",
-                        )}
-                        className="aspect-video w-full object-contain"
-                      />
-                    )}
-                    <p className="mt-2 text-xs text-muted-foreground">
-                      {g.id.slice(0, 8)}
-                      {g.input_refs?.actual_media?.source_time_ms != null
-                        ? ` · ${g.input_refs.actual_media.source_time_ms / 1000} s`
-                        : ""}
-                    </p>
-                    <a
-                      className="studio-link text-xs"
-                      href={`${blobUrl(projectId, g.output_blob_hash!)}&download=true`}
-                      download
-                    >
-                      {uiText("editing:download")}
-                    </a>
-                  </div>
+          <div className="editing-media-list" aria-label={uiText("editing:sceneSequence")}>
+            {clips.map((c, i) => (
+              <ClipThumbnail
+                key={c.id || `${i}-${c.shot_id}`}
+                projectId={projectId}
+                clip={c}
+                shot={shots.find((s) => s.id === c.shot_id)}
+                index={i}
+                selected={clipPreview === i || (!result && clipPreview === null && i === 0)}
+                onSelect={() => {
+                  const span = clipSpans(content)[i];
+                  inspectSpan(span.start, span.end, Number(clips[i - 1]?.transition?.duration_ms || 0));
+                  setClipPreview(i);
+                  setTrackFocus("items");
+                  if (desk.room === "cut") openPanel("clips");
+                }}
+              />
+            ))}
+          </div>
+        </aside>
+        <CutPage
+          kind="exports"
+          open={exportsOpen}
+          onClose={() => setExportsOpen(false)}
+          title={uiText("editing:exportHistory")}
+          width={560}
+        >
+          {outputs.length > 0 && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <StudioSelect
+                aria-label={uiText("editing:exportHistory")}
+                className="h-8 min-w-0 flex-1 rounded-md border bg-bg px-2 text-xs"
+                value={result?.id || ""}
+                onValueChange={(selectedValue) => {
+                  setComposition(false);
+                  setPreview(selectedValue);
+                  setClipPreview(null);
+                  setExportsOpen(false);
+                }}
+              >
+                {outputs.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {new Date(g.created_at).toLocaleString(formatLocale())} ·{" "}
+                    {typeof g.input_refs?.options?.timeline_revision === "number"
+                      ? `v${g.input_refs.options.timeline_revision}`
+                      : uiText("editing:historicalFilms")}
+                  </option>
                 ))}
-            </div>
-          </details>
-        )}
-        {!outputs.length && (
-          <p className="p-4 text-sm text-muted-foreground">{uiText("editing:theFinishedFilmHasNotBeenExportedYet")}</p>
-        )}
-      </Modal>
-      <Modal
-        open={exportOpen}
-        onClose={() => setExportOpen(false)}
-        title={uiText("wb.export")}
-        width={440}
-      >
-        <fieldset
-          disabled={pending}
-          className="timeline-export-panel space-y-3"
-          id="timeline-export-settings"
-          hidden={!exportOpen}
-        >
-          {render.error && (
-            <p role="alert" className="text-danger">{uiText("editing:exportSubmissionFailedMessageTheCurrentClipIsStill", { message: render.error.message })}</p>
-          )}
-          <h3 className="text-sm font-medium">
-            {uiText("editing:exportSettings")}
-          </h3>
-          <p className="text-xs text-muted-foreground">
-            {clips.length} {uiText("editing:clips")} · {total.toFixed(1)} s
-          </p>
-          <label className="block text-xs">
-            {uiText("editing:aspectRatio")}
-            <StudioSelect
-              className="mt-1 h-9 w-full rounded-md border bg-bg px-2"
-              value={aspect}
-              onValueChange={(selectedValue) => setAspect(selectedValue)}
-            >
-              {["16:9", "9:16", "1:1"].map((v) => (
-                <option key={v}>{v}</option>
-              ))}
-            </StudioSelect>
-          </label>
-          <label className="block text-xs">
-            {uiText("editing:shortEdgeResolution")}
-            <StudioSelect
-              className="mt-1 h-9 w-full rounded-md border bg-bg px-2"
-              value={height}
-              onValueChange={(selectedValue) =>
-                setHeight(Number(selectedValue))
-              }
-            >
-              <option value={720}>720p</option>
-              <option value={1080}>1080p</option>
-            </StudioSelect>
-          </label>
-          <label className="flex items-center gap-2 text-xs">
-            <input
-              type="checkbox"
-              checked={mute}
-              onChange={(e) => setMute(e.target.checked)}
-            />
-            {uiText("editing:muteAllAudio")}
-          </label>
-          <label className="block text-xs">
-            {uiText("editing:subtitles")}
-            <StudioSelect
-              aria-label={uiText("editing:subtitleExportMode")}
-              className="mt-1 h-9 w-full rounded-md border bg-bg px-2"
-              value={subtitleMode}
-              onValueChange={(selectedValue) => setSubtitleMode(selectedValue)}
-            >
-              <option value="burn">
-                {uiText("editing:burnIntoVideo")}
-              </option>
-              <option value="track">
-                {uiText("editing:selectableSubtitleTrack")}
-              </option>
-              <option value="none">{uiText("editing:noSubtitles")}</option>
-            </StudioSelect>
-          </label>
-          <p className="text-xs leading-5 text-muted-foreground">
-            {uiText("editing:mp424FpsTransitionsOverlapClipsStillImagesHold")}
-          </p>
-          {stillCount > 0 && <p className="text-xs text-muted-foreground">
-            {uiText("cinema:motionInExport", { n: stillCount })}
-          </p>}
-          {!!unresolved && <p role="status" className="text-sm text-danger">
-            {uiText("cinema:packUnfilled", { count: unresolved })}
-          </p>}
-          <Button
-            className="w-full"
-            disabled={!clips.length || invalid || pending || renderRunning || !!unresolved}
-            onClick={() => render.mutate()}
-          >
-            {render.isPending || renderRunning
-              ? uiText("editing:submitting")
-              : uiText("editing:saveExportMp4")}
-          </Button>
-        </fieldset>{" "}
-      </Modal>
-      <aside
-        ref={propertiesRef}
-        className="editing-properties"
-        id="editing-properties"
-        aria-label={uiText("editing:editingInspector")}
-        hidden={!propertiesOpen}
-      >
-        <header className="editing-properties-header">
-          <strong>{uiText("editing:inspector")}</strong>
-          <button
-            type="button"
-            aria-label={uiText("editing:closeInspector")}
-            onClick={() => {
-              setPropertiesOpen(false);
-              if (window.matchMedia("(max-width: 700px)").matches) {
-                workspaceRef.current?.querySelector(".timeline-preview-grid")?.scrollIntoView({ block: "start" });
-              }
-            }}
-          >
-            <X size={16} />
-          </button>
-        </header>
-        <div
-          className="timeline-editor-tabs"
-          role="tablist"
-          aria-label={uiText("editing:editingPanels")}
-          onKeyDown={navigateTabs}
-        >
-          {(["clips", "visuals", "tracks", "history"] as const).map((p, i) => (
-            <button
-              key={p}
-              role="tab"
-              tabIndex={panel === p ? 0 : -1}
-              aria-selected={panel === p}
-              aria-controls={`timeline-panel-${p}`}
-              id={`timeline-tab-${p}`}
-              onClick={() => {
-                openPanel(p);
-                if (p === "visuals") setComposition(true);
-              }}
-            >
-              {
-                ([uiText("editing:clip"), uiText("editing:visualLayersTimelinestudio"), uiText("editing:audioCaptions"), uiText("editing:history")])[i]
-              }
-            </button>
-          ))}
-        </div>
-        <section
-          hidden={panel !== "visuals"}
-          className="timeline-editor-panel"
-          role="tabpanel"
-          id="timeline-panel-visuals"
-          aria-labelledby="timeline-tab-visuals"
-        >
-          <TimelineVisuals
-            projectId={projectId}
-            shots={shots}
-            content={content}
-            selected={selectedVisual}
-            disabled={pending}
-            onChange={(next) =>
-              setHistory((h) => edit(h, withInstanceIds(next)))
-            }
-            onSelect={(id, time) => {
-              setSelectedVisual(id);
-              setTrackFocus("visuals");
-              inspectSpan(time, time + (content.visuals.find(v => v.id === id)?.duration_ms ?? 1));
-            }}
-          />
-        </section>
-        <div
-          hidden={panel !== "tracks"}
-          className="timeline-editor-panel"
-          role="tabpanel"
-          id="timeline-panel-tracks"
-          aria-labelledby="timeline-tab-tracks"
-        >
-          <TimelineTracks
-            projectId={projectId}
-            timelineId={timelineId}
-            content={content}
-            durationMs={total * 1000}
-            disabled={pending}
-            onChange={(next) =>
-              setHistory((h) => edit(h, withInstanceIds(next)))
-            }
-            activeTab={trackTab}
-            onInspect={inspectSpan}
-            selectedId={selectedTrackId}
-            onDeselect={() => setSelectedTrackId("")}
-            onTabChange={(tab) => {
-              setSelectedTrackId("");
-              setTrackTab(tab);
-            }}
-            onBusy={setTracksBusy}
-            onAddLibraryAudio={() => {
-              setAddingType("audio");
-              setAddingMedia(true);
-            }}
-          />
-        </div>
-        <div
-          hidden={panel !== "history"}
-          className="timeline-editor-panel"
-          role="tabpanel"
-          id="timeline-panel-history"
-          aria-labelledby="timeline-tab-history"
-        >
-          <TimelineSavedHistory
-            projectId={projectId}
-            timelineId={timelineId}
-            revision={revision}
-            dirty={!saved}
-            disabled={pending}
-            onBusy={setRemoteBusy}
-            onRestore={draft.accept}
-          />
-        </div>
-        <section
-          hidden={panel !== "clips"}
-          className="timeline-editor-panel space-y-3"
-          role="tabpanel"
-          id="timeline-panel-clips"
-          aria-labelledby="timeline-tab-clips"
-        >
-          {!clips.length && (
-            <div className="editing-inspector-empty">
-              <Film size={24} strokeWidth={1.4} />
-              <p>
-                {uiText("editing:clipControlsAppearHereAfterYouAddMedia")}
-              </p>
-            </div>
-          )}
-          {clips.map((c, i) => (
-            <div
-              key={c.id || `${i}-${c.shot_id}`}
-              hidden={i !== activeClip}
-              className="timeline-clip-inspector rounded-lg border border-border bg-bg p-3"
-            >
-              <div className="mb-3 flex items-center gap-2">
-                <span className="text-xs text-faint">
-                  {String(i + 1).padStart(2, "0")}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-sm">
-                  {clipTitle(c, shots.find((s) => s.id === c.shot_id), locale)}
-                </span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  title={uiText("editing:duplicateClip")}
-                  disabled={pending || clips.length >= 100}
-                  onClick={() => {
-                    change(duplicateClip(clips, i));
-                    setClipPreview(i + 1);
-                    setComposition(true);
-                  }}
-                >
-                  {uiText("common:duplicate")}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  title={uiText("editing:moveUp")}
-                  aria-label={uiText("editing:moveUp")}
-                  disabled={i === 0 || pending}
-                  onClick={() => move(i, -1)}
-                >
-                  <ArrowUp className="h-3.5 w-3.5" />
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  title={uiText("editing:moveDown")}
-                  aria-label={uiText("editing:moveDown")}
-                  disabled={i === clips.length - 1 || pending}
-                  onClick={() => move(i, 1)}
-                >
-                  <ArrowDown className="h-3.5 w-3.5" />
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  title={uiText("editing:removeClip")}
-                  aria-label={uiText("editing:removeClip")}
-                  disabled={pending}
-                  onClick={() => {
-                    const result = removePicture(content, i, trimMode);
-                    if (result.error) {
-                      toast.push(result.error, "error");
-                      return;
-                    }
-                    setHistory((h) => edit(h, result.content));
-                    setClipPreview(Math.max(0, i - 1));
-                    setComposition(true);
-                  }}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-              <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_130px_130px]">
-                <ClipSource
-                  projectId={projectId}
-                  clip={c}
-                  disabled={pending}
-                  selected={shots.find(s => s.id === c.shot_id)?.selected_generation_id}
-                  onChange={(v, isImage) => update(i, { generation_id: v,
-                    ...(c.generation_id !== v && c.still_motion && !isImage ? { still_motion: null } : {}) })}
-                />
-                <label
-                  hidden={
-                    sourceBounds[
-                      c.generation_id ||
-                        shots.find((s) => s.id === c.shot_id)
-                          ?.selected_generation_id ||
-                        ""
-                    ]?.image
-                  }
-                  className="text-xs text-muted-foreground"
-                >
-                  {uiText("editing:startSeconds")}
-                  <TimelineTimeInput
-                    aria-label={`${uiText("editing:start")} ${i + 1}`}
-                    min={0}
-                    disabled={pending}
-                    value={c.in_point_ms}
-                    onChange={(ms) => update(i, { in_point_ms: ms })}
-                    className="mt-1 h-9 w-full rounded-md border bg-bg px-2 text-foreground"
-                  />
-                </label>
-                <label className="text-xs text-muted-foreground">
-                  {uiText("editing:durationSeconds")}
-                  <TimelineTimeInput
-                    aria-label={`${uiText("sb.duration")} ${i + 1}`}
-                    min={100}
-                    disabled={pending}
-                    value={c.duration_ms}
-                    onChange={(ms) => resizePicture(i, ms)}
-                    className="mt-1 h-9 w-full rounded-md border bg-bg px-2 text-foreground"
-                  />
-                </label>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
-                <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                  {uiText("editing:transitionTimelinestudio")}
-                  <StudioSelect
-                    aria-label={`${uiText("se.bt.transition")} ${i + 1}`}
-                    className="h-8 rounded-md border bg-bg px-2 text-foreground"
-                    disabled={pending}
-                    value={String(c.transition?.type || "none")}
-                    onValueChange={(selectedValue) =>
-                      update(i, {
-                        transition:
-                          selectedValue === "none"
-                            ? null
-                            : {
-                                type: selectedValue,
-                                duration_ms: Math.max(
-                                  100,
-                                  Math.min(
-                                    500,
-                                    Math.floor(
-                                      Math.min(
-                                        c.duration_ms,
-                                        clips[i + 1]?.duration_ms || 0,
-                                      ) / 200,
-                                    ) * 100,
-                                  ),
-                                ),
-                              },
-                      })
-                    }
-                  >
-                    <option value="none">{uiText("editing:cut")}</option>
-                    <option value="dissolve" disabled={i === clips.length - 1}>
-                      {uiText("editing:dissolve")}
-                    </option>
-                    <option value="fadeblack" disabled={i === clips.length - 1}>
-                      {uiText("editing:fadeThroughBlack")}
-                    </option>
-                    <option value="wipeleft" disabled={i === clips.length - 1}>
-                      {uiText("editing:wipeLeft")}
-                    </option>
-                  </StudioSelect>
-                </label>
-                {c.transition && (
-                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                    {uiText("editing:transitionDurationS")}
-                    <Input unstyled
-                      aria-label={`${uiText("editing:transitionDuration")} ${i + 1}`}
-                      type="number"
-                      step={0.1}
-                      min={0.1}
-                      max={Math.min(
-                        2,
-                        c.duration_ms / 2000,
-                        (clips[i + 1]?.duration_ms || 0) / 2000,
-                      )}
-                      value={Number(c.transition.duration_ms) / 1000}
-                      disabled={pending}
-                      className="h-8 w-20 rounded-md border bg-bg px-2 text-foreground"
-                      onChange={(e) =>
-                        update(i, {
-                          transition: {
-                            ...c.transition,
-                            duration_ms: Math.round(
-                              Number(e.target.value) * 1000,
-                            ),
-                          },
-                        })
-                      }
-                    />
-                  </label>
-                )}
-                <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                  {uiText("editing:splitAt")}
-                  <Input unstyled
-                    aria-label={`${uiText("editing:splitPosition")} ${i + 1}`}
-                    type="number"
-                    min={0.1}
-                    max={Math.max(0.1, (c.duration_ms - 100) / 1000)}
-                    step={0.1}
-                    disabled={pending}
-                    value={
-                      (splitOffsets[i] ??
-                        Math.floor(c.duration_ms / 200) * 100) / 1000
-                    }
-                    onChange={(e) =>
-                      setSplitOffsets({
-                        ...splitOffsets,
-                        [i]: Math.round(Number(e.target.value) * 1000),
-                      })
-                    }
-                    className="h-8 w-20 rounded-md border bg-bg px-2 text-foreground"
-                  />
-                  {uiText("editing:seconds")}
-                </label>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={
-                    pending ||
-                    clips.length >= 100 ||
-                    !Number.isFinite(splitOffsets[i] ?? c.duration_ms / 2) ||
-                    (splitOffsets[i] ?? Math.floor(c.duration_ms / 200) * 100) <
-                      100 ||
-                    (splitOffsets[i] ?? Math.floor(c.duration_ms / 200) * 100) >
-                      c.duration_ms - 100
-                  }
-                  onClick={() => {
-                    change(
-                      splitClip(
-                        clips,
-                        i,
-                        splitOffsets[i] ??
-                          Math.floor(c.duration_ms / 200) * 100,
-                      ),
-                    );
-                    setSplitOffsets({});
-                  }}
-                >
-                  {uiText("editing:splitClip")}
-                </Button>
-              </div>
-            </div>
-          ))}
-        </section>
-      </aside>
-      {videoTools && (
-        <VideoTools
-          projectId={projectId}
-          generation={videoTools}
-          onClose={() => setVideoTools(null)}
-          onJob={setLastJob}
-        />
-      )}
-      <div
-        className={`timeline-preview-grid ${exportOpen ? "is-exporting" : ""}`}
-      >
-        <div className="timeline-monitor" data-aspect={aspect}>
-          <div className="timeline-monitor-screen">
-            {composition && clips.length > 0 ? (
-              <TimelinePlayback
-                ref={playback}
-                projectId={projectId}
-                shots={shots}
-                content={trimPreview ?? content}
-                aspect={aspect}
-                time={compositionTime}
-                onTime={moveMonitor}
-                selected={selectedVisual}
-                mute={mute}
-                subtitleMode={subtitleMode}
-                disabled={invalid || pending || !!comparison}
-              />
-            ) : (clipPreview !== null || !result) && clips.length > 0 ? (
-              <ClipPreview
-                key={`${clipPreview ?? 0}-${clips[clipPreview ?? 0]?.generation_id}`}
-                projectId={projectId}
-                clip={clips[Math.min(clipPreview ?? 0, clips.length - 1)]}
-                shot={shots.find(
-                  (s) =>
-                    s.id ===
-                    clips[Math.min(clipPreview ?? 0, clips.length - 1)].shot_id,
-                )}
-              />
-            ) : result ? (
-              <MediaVideo
-                src={blobUrl(projectId, result.output_blob_hash!, "playback")}
-                poster={blobUrl(
-                  projectId,
-                  result.output_blob_hash!,
-                  "thumbnail",
-                )}
-                label={uiText("editing:filmPreview")}
-              />
-            ) : (
-              <div className="editing-start">
-                <span className="editing-start-icon">
-                  <Film size={30} strokeWidth={1.3} />
-                </span>
-                <h2>{uiText("editing:addImagesOrVideoThenArrangeYourShotsSoundAnd")}</h2>
-                <Button
-                  disabled={pending}
-                  onClick={() => {
-                    setAddingType("all");
-                    setAddingMedia(true);
-                  }}
-                >
-                  <Plus size={17} />
-                  {uiText("editing:addMedia")}
-                </Button>
-                {shotPicker && (
-                  <div className="editing-start-existing">{shotPicker}</div>
-                )}
-                {!shots.some((shot) => shot.selected_generation_id) && (
-                  <Link
-                    to={`/projects/${projectId}/shots`}
-                    className="editing-start-link"
-                  >
-                    {uiText("editing:prepareShotsInTheStoryboard")}
-                  </Link>
-                )}
-              </div>
-            )}
-          </div>
-          {(clips.length > 0 || !!result) && (
-            <div className="editing-preview-caption mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-              <span>
-                {composition
-                  ? uiText("editing:livePreviewAudioCaptionsAndTransitionsExportForFinalEncoding")
-                  : clipPreview !== null || !result
-                    ? uiText("editing:sourcePreviewExportToViewTheFullMixAndTransitions")
-                    : exportLabel}
-              </span>
+              </StudioSelect>
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => setComposition(!composition)}
+                disabled={download.isPending}
+                onClick={() => download.mutate()}
               >
-                {composition
-                  ? uiText("editing:sourcePreview")
-                  : uiText("editing:compositionLayout")}
+                <Download className="h-3.5 w-3.5" />
+                {download.isPending ? uiText("editing:downloading") : uiText("editing:downloadMp4")}
               </Button>
-              {result && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => {
-                    setComposition(false);
-                    setClipPreview(null);
-                  }}
-                >
-                  {currentExport
-                      ? uiText("editing:viewTheCurrentFilm")
-                      : uiText("editing:viewLastFilmedProject")}
-                </Button>
-              )}
+              <Button size="sm" variant="outline" onClick={() => setVideoTools(result)}>
+                {uiText("editing:videoTools")}
+              </Button>
             </div>
           )}
-          {gens.error && (
-            <p className="mt-2 text-xs text-danger">
-              {(gens.error as Error).message}
+          {(gens.data || []).some((g) => g.output_type !== "video" && g.output_blob_hash) && (
+            <details className="rounded-lg border p-3">
+              <summary className="cursor-pointer text-sm">
+                {uiText("editing:mediaExtractedFromFilms")}
+              </summary>
+              <div className="mt-3 grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-3">
+                {(gens.data || [])
+                  .filter((g) => g.output_type !== "video" && g.output_blob_hash)
+                  .map((g) => (
+                    <div key={g.id} className="min-w-0 rounded-lg border p-2">
+                      {g.output_type === "audio" ? (
+                        <MediaAudio src={blobUrl(projectId, g.output_blob_hash!)} />
+                      ) : (
+                        <ZoomableImage
+                          filename={`frame-${g.id.slice(0, 8)}`}
+                          src={blobUrl(projectId, g.output_blob_hash!)}
+                          previewSrc={blobUrl(projectId, g.output_blob_hash!, "thumbnail")}
+                          className="aspect-video w-full object-contain"
+                        />
+                      )}
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        {g.id.slice(0, 8)}
+                        {g.input_refs?.actual_media?.source_time_ms != null
+                          ? ` · ${g.input_refs.actual_media.source_time_ms / 1000} s`
+                          : ""}
+                      </p>
+                      <a
+                        className="studio-link text-xs"
+                        href={`${blobUrl(projectId, g.output_blob_hash!)}&download=true`}
+                        download
+                      >
+                        {uiText("editing:download")}
+                      </a>
+                    </div>
+                  ))}
+              </div>
+            </details>
+          )}
+          {!outputs.length && (
+            <p className="p-4 text-sm text-muted-foreground">
+              {uiText("editing:theFinishedFilmHasNotBeenExportedYet")}
             </p>
           )}
-        </div>
-      </div>
-      <span role="status" className="sr-only">{downloadReady && uiText("editing:exportlabelHasBeenExported", { exportLabel })}</span>
-      {lastJob && !downloadReady && (
-        <div className="timeline-render-feedback" aria-live="polite">
-          {result && renderJob.data?.status === "succeeded" ? (
-            <span>
-              {currentExport
-                ? uiText("editing:exportlabelHasBeenExported", { exportLabel })
-                : uiText("editing:exportlabelHasBeenExportedAndTheCurrentEditingOr", { exportLabel })}
-            </span>
-          ) : (
-            <JobStatus key={lastJob} projectId={projectId} jobId={lastJob} />
-          )}
-          {["failed", "canceled"].includes(renderJob.data?.status || "") && (
+        </CutPage>
+        <CutPage
+          kind="delivery"
+          open={exportOpen}
+          onClose={() => setExportOpen(false)}
+          title={uiText("wb.export")}
+          width={440}
+        >
+          <fieldset
+            disabled={pending}
+            className="timeline-export-panel space-y-3"
+            id="timeline-export-settings"
+            hidden={!exportOpen}
+          >
+            {render.error && (
+              <p role="alert" className="text-danger">
+                {uiText("editing:exportSubmissionFailedMessageTheCurrentClipIsStill", {
+                  message: render.error.message,
+                })}
+              </p>
+            )}
+            <h3 className="text-sm font-medium">{uiText("editing:exportSettings")}</h3>
+            <p className="text-xs text-muted-foreground">
+              {clips.length} {uiText("editing:clips")} · {total.toFixed(1)} s
+            </p>
+            <label className="block text-xs">
+              {uiText("editing:aspectRatio")}
+              <StudioSelect
+                className="mt-1 h-9 w-full rounded-md border bg-bg px-2"
+                value={aspect}
+                onValueChange={(selectedValue) => setAspect(selectedValue)}
+              >
+                {["16:9", "9:16", "1:1"].map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </StudioSelect>
+            </label>
+            <label className="block text-xs">
+              {uiText("editing:shortEdgeResolution")}
+              <StudioSelect
+                className="mt-1 h-9 w-full rounded-md border bg-bg px-2"
+                value={height}
+                onValueChange={(selectedValue) => setHeight(Number(selectedValue))}
+              >
+                <option value={720}>720p</option>
+                <option value={1080}>1080p</option>
+              </StudioSelect>
+            </label>
+            <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={mute} onChange={(e) => setMute(e.target.checked)} />
+              {uiText("editing:muteAllAudio")}
+            </label>
+            <label className="block text-xs">
+              {uiText("editing:subtitles")}
+              <StudioSelect
+                aria-label={uiText("editing:subtitleExportMode")}
+                className="mt-1 h-9 w-full rounded-md border bg-bg px-2"
+                value={subtitleMode}
+                onValueChange={(selectedValue) => setSubtitleMode(selectedValue)}
+              >
+                <option value="burn">{uiText("editing:burnIntoVideo")}</option>
+                <option value="track">{uiText("editing:selectableSubtitleTrack")}</option>
+                <option value="none">{uiText("editing:noSubtitles")}</option>
+              </StudioSelect>
+            </label>
+            <p className="text-xs leading-5 text-muted-foreground">
+              {uiText("editing:mp424FpsTransitionsOverlapClipsStillImagesHold")}
+            </p>
+            {stillCount > 0 && (
+              <p className="text-xs text-muted-foreground">
+                {uiText("cinema:motionInExport", { n: stillCount })}
+              </p>
+            )}
+            {!!unresolved && (
+              <p role="status" className="text-sm text-danger">
+                {uiText("cinema:packUnfilled", { count: unresolved })}
+              </p>
+            )}
             <Button
-              size="sm"
-              variant="outline"
-              disabled={!clips.length || invalid || pending || !!unresolved}
+              className="w-full"
+              disabled={!clips.length || invalid || pending || renderRunning || !!unresolved}
               onClick={() => render.mutate()}
             >
-              {uiText("editing:exportCurrentEditAgain")}
+              {render.isPending || renderRunning
+                ? uiText("editing:submitting")
+                : uiText("editing:saveExportMp4")}
             </Button>
-          )}
-        </div>
-      )}
-      {render.isError && (
-        <div className="timeline-render-feedback" role="alert">
-          <p>{(render.error as Error).message}</p>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={pending || invalid || !clips.length || !!unresolved}
-            onClick={() => render.mutate()}
-          >
-            {uiText("editing:retryExport")}
-          </Button>
-        </div>
-      )}
-
-      {clips.length > 0 && (
-        <div
-          className="timeline-selection-tools"
-          role="toolbar"
-          aria-label={uiText("editing:editingTools")}
+          </fieldset>{" "}
+        </CutPage>
+        <aside
+          ref={propertiesRef}
+          data-current-panel={panel}
+          className="editing-properties"
+          id="editing-properties"
+          aria-label={uiText("editing:editingInspector")}
+          hidden={!propertiesOpen}
         >
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={
-              !splitTarget || pending || !composition || clips.length >= 100
-            }
-            title={uiText("editing:splitAtThePlayheadS")}
-            onClick={splitAtPlayhead}
-          >
-            <Scissors size={15} />{uiText("editing:split")}</Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!composition || invalid || pending}
-            onClick={() => playback.current?.audition(compositionTime)}
-          >{uiText("editing:reviewingTheCutPoints")}</Button>
-          <div className="cut-trim-modes" role="group" aria-label={uiText("editing:trimmingMethod")}>
+          <header className="editing-properties-header">
+            <strong>{uiText("editing:inspector")}</strong>
             <button
-              aria-pressed={trimMode === "lift"}
-              onClick={() => setTrimMode("lift")}
-              title={uiText("editing:shortenedWhilePreservingTheGapsTheSubsequentShotsRemain")}
-            >
-              <Space size={14} />{uiText("editing:keepPosition")}</button>
-            <button
-              aria-pressed={trimMode === "ripple"}
-              onClick={() => setTrimMode("ripple")}
-              title={uiText("editing:shortenedVersionTheSubsequentShotsFollowTheCutpointMovement")}
-            >
-              <MoveHorizontal size={14} />{uiText("editing:linkageTrimming")}</button>
-          </div>
-          {canClosePictureGap(content, compositionTime) && (
-            <button
-              onClick={() =>
-                setHistory((h) =>
-                  edit(h, closePictureGap(h.present, compositionTime)),
-                )
-              }
-            >{uiText("editing:closeTheGaps")}</button>
-          )}
-          {take?.id && currentMedia?.output_type === "image" && currentMedia.output_blob_hash &&
-            <Button size="sm" variant={take.still_motion ? "outline" : "ghost"} className="cut-motion-trigger"
-              disabled={pending || !!draft.conflict} onClick={() => {
-                pauseMonitor();
-                setMotionEdit({ clip: take, index: activeClip, hash: currentMedia.output_blob_hash! });
-              }}>
-              <Spline size={15} />{uiText("cinema:designMove")}
-            </Button>}
-          {take?.id && take.shot_id && currentTake && sourceBounds[currentTake]?.image === false &&
-            <Button size="sm" variant="ghost" disabled={!saved || invalid || pending || draft.conflict}
-              title={uiText(saved ? "cinema:frameHelp" : "cinema:frameUnsaved")}
+              type="button"
+              aria-label={uiText("editing:closeInspector")}
               onClick={() => {
-                pauseMonitor();
-                setStill({ take, following: clips[activeClip + 1], source: currentTake, index: activeClip, revision });
-              }}>
-              <ScanLine size={15} />{uiText("cinema:frameTitle")}
-            </Button>}
-          {take?.shot_id && currentTake && <Button
-            size="sm" variant="ghost" className="cut-compare-trigger" disabled={invalid || pending || draft.conflict}
-            onClick={openComparison}>
-            <Columns2 size={15} />{uiText("cinema:compareButton")}
-          </Button>}
-          <Button
-            className="cut-discuss"
-            size="sm"
-            variant="ghost"
-            disabled={!discussion || invalid || pending || draft.conflict}
-            onClick={() => void discussClip()}
+                setPropertiesOpen(false);
+                if (window.matchMedia("(max-width: 700px)").matches) {
+                  workspaceRef.current
+                    ?.querySelector(".timeline-preview-grid")
+                    ?.scrollIntoView({ block: "start" });
+                }
+              }}
+            >
+              <X size={16} />
+            </button>
+          </header>
+          <div
+            className="timeline-editor-tabs"
+            role="tablist"
+            aria-label={uiText("editing:editingPanels")}
+            onKeyDown={navigateTabs}
           >
-            <MessagesSquare size={15} />
-            {discussion?.label}
-          </Button>
+            {(["clips", "visuals", "tracks", "history"] as const).map((p, i) => (
+              <button
+                key={p}
+                role="tab"
+                tabIndex={panel === p ? 0 : -1}
+                aria-selected={panel === p}
+                aria-controls={`timeline-panel-${p}`}
+                id={`timeline-tab-${p}`}
+                onClick={() => {
+                  openPanel(p);
+                  if (p === "visuals") setComposition(true);
+                }}
+              >
+                {
+                  [
+                    uiText("editing:clip"),
+                    uiText("editing:visualLayersTimelinestudio"),
+                    uiText("editing:audioCaptions"),
+                    uiText("editing:history"),
+                  ][i]
+                }
+              </button>
+            ))}
+          </div>
+          <section
+            hidden={panel !== "visuals"}
+            className="timeline-editor-panel"
+            role="tabpanel"
+            id="timeline-panel-visuals"
+            aria-labelledby="timeline-tab-visuals"
+          >
+            <TimelineVisuals
+              projectId={projectId}
+              shots={shots}
+              content={content}
+              selected={selectedVisual}
+              disabled={pending}
+              onChange={(next) => setHistory((h) => edit(h, withInstanceIds(next)))}
+              onSelect={(id, time) => {
+                setSelectedVisual(id);
+                setTrackFocus("visuals");
+                inspectSpan(time, time + (content.visuals.find((v) => v.id === id)?.duration_ms ?? 1));
+              }}
+            />
+          </section>
+          <div
+            hidden={panel !== "tracks"}
+            className="timeline-editor-panel"
+            role="tabpanel"
+            id="timeline-panel-tracks"
+            aria-labelledby="timeline-tab-tracks"
+          >
+            <TimelineTracks
+              projectId={projectId}
+              timelineId={timelineId}
+              content={content}
+              durationMs={total * 1000}
+              disabled={pending}
+              onChange={(next) => setHistory((h) => edit(h, withInstanceIds(next)))}
+              activeTab={trackTab}
+              onInspect={inspectSpan}
+              selectedId={selectedTrackId}
+              onDeselect={() => setSelectedTrackId("")}
+              onTabChange={(tab) => {
+                setSelectedTrackId("");
+                setTrackTab(tab);
+              }}
+              onBusy={setTracksBusy}
+              onAddLibraryAudio={() => {
+                setAddingType("audio");
+                setAddingMedia(true);
+              }}
+            />
+          </div>
+          <div
+            hidden={panel !== "history"}
+            className="timeline-editor-panel"
+            role="tabpanel"
+            id="timeline-panel-history"
+            aria-labelledby="timeline-tab-history"
+          >
+            <TimelineSavedHistory
+              projectId={projectId}
+              timelineId={timelineId}
+              revision={revision}
+              dirty={!saved}
+              disabled={pending}
+              onBusy={setRemoteBusy}
+              onRestore={draft.accept}
+            />
+          </div>
+          <section
+            hidden={panel !== "clips"}
+            className="timeline-editor-panel space-y-3"
+            role="tabpanel"
+            id="timeline-panel-clips"
+            aria-labelledby="timeline-tab-clips"
+          >
+            {!clips.length && (
+              <div className="editing-inspector-empty">
+                <Film size={24} strokeWidth={1.4} />
+                <p>{uiText("editing:clipControlsAppearHereAfterYouAddMedia")}</p>
+              </div>
+            )}
+            {clips.map((c, i) => (
+              <div
+                key={c.id || `${i}-${c.shot_id}`}
+                hidden={i !== activeClip}
+                className="timeline-clip-inspector rounded-lg border border-border bg-bg p-3"
+              >
+                <div className="mb-3 flex items-center gap-2">
+                  <span className="text-xs text-faint">{String(i + 1).padStart(2, "0")}</span>
+                  <span className="min-w-0 flex-1 truncate text-sm">
+                    {clipTitle(
+                      c,
+                      shots.find((s) => s.id === c.shot_id),
+                      locale,
+                    )}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    title={uiText("editing:duplicateClip")}
+                    disabled={pending || clips.length >= 100}
+                    onClick={() => {
+                      change(duplicateClip(clips, i));
+                      setClipPreview(i + 1);
+                      setComposition(true);
+                    }}
+                  >
+                    {uiText("common:duplicate")}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    title={uiText("editing:moveUp")}
+                    aria-label={uiText("editing:moveUp")}
+                    disabled={i === 0 || pending}
+                    onClick={() => move(i, -1)}
+                  >
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    title={uiText("editing:moveDown")}
+                    aria-label={uiText("editing:moveDown")}
+                    disabled={i === clips.length - 1 || pending}
+                    onClick={() => move(i, 1)}
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    title={uiText("editing:removeClip")}
+                    aria-label={uiText("editing:removeClip")}
+                    disabled={pending}
+                    onClick={() => {
+                      const result = removePicture(content, i, trimMode);
+                      if (result.error) {
+                        toast.push(result.error, "error");
+                        return;
+                      }
+                      setHistory((h) => edit(h, result.content));
+                      setClipPreview(Math.max(0, i - 1));
+                      setComposition(true);
+                    }}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_130px_130px]">
+                  <ClipSource
+                    projectId={projectId}
+                    clip={c}
+                    disabled={pending}
+                    selected={shots.find((s) => s.id === c.shot_id)?.selected_generation_id}
+                    onChange={(v, isImage) =>
+                      update(i, {
+                        generation_id: v,
+                        ...(c.generation_id !== v && c.still_motion && !isImage
+                          ? { still_motion: null }
+                          : {}),
+                      })
+                    }
+                  />
+                  <label
+                    hidden={
+                      sourceBounds[
+                        c.generation_id || shots.find((s) => s.id === c.shot_id)?.selected_generation_id || ""
+                      ]?.image
+                    }
+                    className="text-xs text-muted-foreground"
+                  >
+                    {uiText("editing:startSeconds")}
+                    <TimelineTimeInput
+                      aria-label={`${uiText("editing:start")} ${i + 1}`}
+                      min={0}
+                      disabled={pending}
+                      value={c.in_point_ms}
+                      onChange={(ms) => update(i, { in_point_ms: ms })}
+                      className="mt-1 h-9 w-full rounded-md border bg-bg px-2 text-foreground"
+                    />
+                  </label>
+                  <label className="text-xs text-muted-foreground">
+                    {uiText("editing:durationSeconds")}
+                    <TimelineTimeInput
+                      aria-label={`${uiText("sb.duration")} ${i + 1}`}
+                      min={100}
+                      disabled={pending}
+                      value={c.duration_ms}
+                      onChange={(ms) => resizePicture(i, ms)}
+                      className="mt-1 h-9 w-full rounded-md border bg-bg px-2 text-foreground"
+                    />
+                  </label>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2 border-t pt-3">
+                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                    {uiText("editing:transitionTimelinestudio")}
+                    <StudioSelect
+                      aria-label={`${uiText("se.bt.transition")} ${i + 1}`}
+                      className="h-8 rounded-md border bg-bg px-2 text-foreground"
+                      disabled={pending}
+                      value={String(c.transition?.type || "none")}
+                      onValueChange={(selectedValue) =>
+                        update(i, {
+                          transition:
+                            selectedValue === "none"
+                              ? null
+                              : {
+                                  type: selectedValue,
+                                  duration_ms: Math.max(
+                                    100,
+                                    Math.min(
+                                      500,
+                                      Math.floor(
+                                        Math.min(c.duration_ms, clips[i + 1]?.duration_ms || 0) / 200,
+                                      ) * 100,
+                                    ),
+                                  ),
+                                },
+                        })
+                      }
+                    >
+                      <option value="none">{uiText("editing:cut")}</option>
+                      <option value="dissolve" disabled={i === clips.length - 1}>
+                        {uiText("editing:dissolve")}
+                      </option>
+                      <option value="fadeblack" disabled={i === clips.length - 1}>
+                        {uiText("editing:fadeThroughBlack")}
+                      </option>
+                      <option value="wipeleft" disabled={i === clips.length - 1}>
+                        {uiText("editing:wipeLeft")}
+                      </option>
+                    </StudioSelect>
+                  </label>
+                  {c.transition && (
+                    <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                      {uiText("editing:transitionDurationS")}
+                      <Input
+                        unstyled
+                        aria-label={`${uiText("editing:transitionDuration")} ${i + 1}`}
+                        type="number"
+                        step={0.1}
+                        min={0.1}
+                        max={Math.min(2, c.duration_ms / 2000, (clips[i + 1]?.duration_ms || 0) / 2000)}
+                        value={Number(c.transition.duration_ms) / 1000}
+                        disabled={pending}
+                        className="h-8 w-20 rounded-md border bg-bg px-2 text-foreground"
+                        onChange={(e) =>
+                          update(i, {
+                            transition: {
+                              ...c.transition,
+                              duration_ms: Math.round(Number(e.target.value) * 1000),
+                            },
+                          })
+                        }
+                      />
+                    </label>
+                  )}
+                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                    {uiText("editing:splitAt")}
+                    <Input
+                      unstyled
+                      aria-label={`${uiText("editing:splitPosition")} ${i + 1}`}
+                      type="number"
+                      min={0.1}
+                      max={Math.max(0.1, (c.duration_ms - 100) / 1000)}
+                      step={0.1}
+                      disabled={pending}
+                      value={(splitOffsets[i] ?? Math.floor(c.duration_ms / 200) * 100) / 1000}
+                      onChange={(e) =>
+                        setSplitOffsets({
+                          ...splitOffsets,
+                          [i]: Math.round(Number(e.target.value) * 1000),
+                        })
+                      }
+                      className="h-8 w-20 rounded-md border bg-bg px-2 text-foreground"
+                    />
+                    {uiText("editing:seconds")}
+                  </label>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={
+                      pending ||
+                      clips.length >= 100 ||
+                      !Number.isFinite(splitOffsets[i] ?? c.duration_ms / 2) ||
+                      (splitOffsets[i] ?? Math.floor(c.duration_ms / 200) * 100) < 100 ||
+                      (splitOffsets[i] ?? Math.floor(c.duration_ms / 200) * 100) > c.duration_ms - 100
+                    }
+                    onClick={() => {
+                      change(splitClip(clips, i, splitOffsets[i] ?? Math.floor(c.duration_ms / 200) * 100));
+                      setSplitOffsets({});
+                    }}
+                  >
+                    {uiText("editing:splitClip")}
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </section>
+        </aside>
+        {videoTools && (
+          <VideoTools
+            projectId={projectId}
+            generation={videoTools}
+            onClose={() => setVideoTools(null)}
+            onJob={setLastJob}
+          />
+        )}
+        <div className={`timeline-preview-grid ${exportOpen ? "is-exporting" : ""}`}>
+          <div className="timeline-monitor" data-aspect={aspect}>
+            <div className="timeline-monitor-screen">
+              {composition && clips.length > 0 ? (
+                <TimelinePlayback
+                  ref={playback}
+                  projectId={projectId}
+                  shots={shots}
+                  content={trimPreview ?? content}
+                  aspect={aspect}
+                  time={compositionTime}
+                  onTime={moveMonitor}
+                  selected={selectedVisual}
+                  mute={mute}
+                  subtitleMode={subtitleMode}
+                  disabled={invalid || pending || !!comparison}
+                />
+              ) : (clipPreview !== null || !result) && clips.length > 0 ? (
+                <ClipPreview
+                  key={`${clipPreview ?? 0}-${clips[clipPreview ?? 0]?.generation_id}`}
+                  projectId={projectId}
+                  clip={clips[Math.min(clipPreview ?? 0, clips.length - 1)]}
+                  shot={shots.find(
+                    (s) => s.id === clips[Math.min(clipPreview ?? 0, clips.length - 1)].shot_id,
+                  )}
+                />
+              ) : result ? (
+                <MediaVideo
+                  src={blobUrl(projectId, result.output_blob_hash!, "playback")}
+                  poster={blobUrl(projectId, result.output_blob_hash!, "thumbnail")}
+                  label={uiText("editing:filmPreview")}
+                />
+              ) : (
+                <div className="editing-start">
+                  <span className="editing-start-icon">
+                    <Film size={30} strokeWidth={1.3} />
+                  </span>
+                  <h2>{uiText("editing:addImagesOrVideoThenArrangeYourShotsSoundAnd")}</h2>
+                  <Button
+                    disabled={pending}
+                    onClick={() => {
+                      setAddingType("all");
+                      setAddingMedia(true);
+                    }}
+                  >
+                    <Plus size={17} />
+                    {uiText("editing:addMedia")}
+                  </Button>
+                  {shotPicker && <div className="editing-start-existing">{shotPicker}</div>}
+                  {!shots.some((shot) => shot.selected_generation_id) && (
+                    <Link to={`/projects/${projectId}/shots`} className="editing-start-link">
+                      {uiText("editing:prepareShotsInTheStoryboard")}
+                    </Link>
+                  )}
+                </div>
+              )}
+            </div>
+            {(clips.length > 0 || !!result) && (
+              <div className="editing-preview-caption mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>
+                  {composition
+                    ? uiText("editing:livePreviewAudioCaptionsAndTransitionsExportForFinalEncoding")
+                    : clipPreview !== null || !result
+                      ? uiText("editing:sourcePreviewExportToViewTheFullMixAndTransitions")
+                      : exportLabel}
+                </span>
+                <Button size="sm" variant="ghost" onClick={() => setComposition(!composition)}>
+                  {composition ? uiText("editing:sourcePreview") : uiText("editing:compositionLayout")}
+                </Button>
+                {result && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setComposition(false);
+                      setClipPreview(null);
+                    }}
+                  >
+                    {currentExport
+                      ? uiText("editing:viewTheCurrentFilm")
+                      : uiText("editing:viewLastFilmedProject")}
+                  </Button>
+                )}
+              </div>
+            )}
+            {gens.error && <p className="mt-2 text-xs text-danger">{(gens.error as Error).message}</p>}
+          </div>
         </div>
-      )}
-      {motionEdit && <Suspense fallback={<div role="status" className="film-loading">{uiText("cinema:loading")}</div>}>
-        <MotionEditor title={uiText("cinema:motionClipTitle", { n: motionEdit.index + 1,
-          name: clipTitle(motionEdit.clip, shots.find(s => s.id === motionEdit.clip.shot_id), locale) })}
-          src={blobUrl(projectId, motionEdit.hash)} scope="clip" initial={motionEdit.clip.still_motion ?? null}
-          seconds={motionEdit.clip.duration_ms / 1000} close={() => setMotionEdit(undefined)}
-          apply={motion => {
-            const { index, clip, hash } = motionEdit;
-            if (pending || draft.conflict || index !== activeClip || clip.id !== take?.id ||
-                clip.generation_id !== take.generation_id || clip.duration_ms !== take.duration_ms ||
-                hash !== currentMedia?.output_blob_hash || currentMedia.output_type !== "image") {
-              throw new Error(uiText("cinema:cutMismatch"));
-            }
-            update(index, { still_motion: motion });
-            setComposition(true);
-            const { start } = clipSpans(content)[index];
-            setCompositionTime(start + Math.max(0, Math.round(clip.duration_ms * .5)));
-          }} />
-      </Suspense>}
-      {still && <Suspense fallback={<div role="status" className="film-loading">{uiText("cinema:loading")}</div>}>
-        <CutFrame project={projectId} timeline={timelineId} shots={shots} target={still}
-          disabled={!saved || !!draft.conflict || invalid || pending || revision !== still.revision || currentTake !== still.source}
-          close={() => setStill(undefined)}
-          go={(shot, id) => {
-            const entry = location.state?.cutReturn || location.key;
-            rememberPosition(projectId, timelineId, entry, {
-              revision, position: compositionTime, clip: activeClip, range, track: trackFocus, focus: focusId,
-            });
-            const query = new URLSearchParams({ shot, tab: "gen", media: "video", cutFrame: id,
-              return: location.pathname + location.search });
-            navigate(base + "/shots?" + query, { state: { cutReturn: entry } });
-          }} />
-      </Suspense>}
-      {comparison && <Suspense fallback={<div role="status" className="film-loading">{uiText("cinema:loading")}</div>}>
-        <CutComparison project={projectId} target={comparison}
-          disabled={!!draft.conflict || invalid || pending || currentTake !== comparison.source}
-          close={() => setComparison(undefined)}
-          replace={(id, offset, isImage) => {
-            const { index, clip, start } = comparison;
-            const next = replaceInstance(content, index, clip, id, isImage);
-            if (next === content || currentTake !== comparison.source) {
-              toast.push(uiText("cinema:cutMismatch"), "error");
-              return;
-            }
-            setHistory(h => edit(h, replaceInstance(h.present, index, clip, id, isImage)));
-            setClipPreview(index);
-            setTrackFocus("items");
-            setComposition(true);
-            setCompositionTime(start + offset);
-            setComparison(undefined);
-            toast.push(uiText("cinema:cutSwapped", { n: index + 1 }), "success");
-          }} />
-      </Suspense>}
-      {hasContent && (
-        <TimelineOverview
-          projectId={projectId}
-          onTrimPreview={setTrimPreview}
-          range={range}
-          onRange={setRange}
-          trimMode={trimMode}
-          focusKind={trackFocus}
-          focusId={focusId}
-          bounds={sourceBounds}
-          content={content}
-          shots={shots}
-          selected={activeClip}
-          disabled={pending}
-          time={compositionTime}
-          onInspect={inspectSpan}
-          onTime={(t) => {
-            setComposition(true);
-            if (playback.current) playback.current.seek(t);
-            else moveMonitor(t);
-          }}
-          onChange={(next) => setHistory((h) => edit(h, withInstanceIds(next)))}
-          onSelect={(index) => {
-            setComposition(true);
-            setTrackFocus("items");
-            setClipPreview(index);
-            openPanel("clips");
-          }}
-          onVisualSelect={(id) => {
-            openPanel("visuals");
-            setComposition(true);
-            setSelectedVisual(id);
-            setTrackFocus("visuals");
-          }}
-          onTracks={(tab, id) => {
-            setSelectedTrackId(id || "");
-            setTrackFocus(tab);
-            setTrackTab(tab);
-            openPanel("tracks");
-          }}
-        />
-      )}
-      {(draft.error || draft.conflict) && (
-        <div role="alert" className="timeline-validation">
-          <p>
-            {draft.conflict
-              ? uiText("editing:theTimelineHasBeenUpdatedYourAdjustmentsAreStill")
-              : draft.error}
-          </p>
-          {draft.conflict ? (
+        <span role="status" className="sr-only">
+          {downloadReady && uiText("editing:exportlabelHasBeenExported", { exportLabel })}
+        </span>
+        {lastJob && !downloadReady && (
+          <div className="timeline-render-feedback" aria-live="polite">
+            {result && renderJob.data?.status === "succeeded" ? (
+              <span>
+                {currentExport
+                  ? uiText("editing:exportlabelHasBeenExported", { exportLabel })
+                  : uiText("editing:exportlabelHasBeenExportedAndTheCurrentEditingOr", { exportLabel })}
+              </span>
+            ) : (
+              <JobStatus key={lastJob} projectId={projectId} jobId={lastJob} />
+            )}
+            {["failed", "canceled"].includes(renderJob.data?.status || "") && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!clips.length || invalid || pending || !!unresolved}
+                onClick={() => render.mutate()}
+              >
+                {uiText("editing:exportCurrentEditAgain")}
+              </Button>
+            )}
+          </div>
+        )}
+        {render.isError && (
+          <div className="timeline-render-feedback" role="alert">
+            <p>{(render.error as Error).message}</p>
             <Button
-              variant="outline"
               size="sm"
-              onClick={async () => {
+              variant="outline"
+              disabled={pending || invalid || !clips.length || !!unresolved}
+              onClick={() => render.mutate()}
+            >
+              {uiText("editing:retryExport")}
+            </Button>
+          </div>
+        )}
+
+        {!desk.joined && cutTools}
+        {motionEdit && (
+          <Suspense
+            fallback={
+              <div role="status" className="film-loading">
+                {uiText("cinema:loading")}
+              </div>
+            }
+          >
+            <MotionEditor
+              title={uiText("cinema:motionClipTitle", {
+                n: motionEdit.index + 1,
+                name: clipTitle(
+                  motionEdit.clip,
+                  shots.find((s) => s.id === motionEdit.clip.shot_id),
+                  locale,
+                ),
+              })}
+              src={blobUrl(projectId, motionEdit.hash)}
+              scope="clip"
+              initial={motionEdit.clip.still_motion ?? null}
+              seconds={motionEdit.clip.duration_ms / 1000}
+              close={() => setMotionEdit(undefined)}
+              apply={(motion) => {
+                const { index, clip, hash } = motionEdit;
                 if (
-                  await confirm({
-                    title: uiText("editing:loadCloudVersion"),
-                    message: uiText("editing:afterLoadingTheAdjustmentsThatHaveNotBeenSynchronized"),
-                  })
-                )
-                  void draft
-                    .loadLatest()
-                    .catch((e) => toast.push(e.message, "error"));
+                  pending ||
+                  draft.conflict ||
+                  index !== activeClip ||
+                  clip.id !== take?.id ||
+                  clip.generation_id !== take.generation_id ||
+                  clip.duration_ms !== take.duration_ms ||
+                  hash !== currentMedia?.output_blob_hash ||
+                  currentMedia.output_type !== "image"
+                ) {
+                  throw new Error(uiText("cinema:cutMismatch"));
+                }
+                update(index, { still_motion: motion });
+                setComposition(true);
+                const { start } = clipSpans(content)[index];
+                setCompositionTime(start + Math.max(0, Math.round(clip.duration_ms * 0.5)));
               }}
-            >{uiText("editing:loadCloudVersion")}</Button>
-          ) : (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={draft.saving || invalid}
-              onClick={() => void draft.persist().catch(() => {})}
-            >{uiText("editing:trySavingAgain")}</Button>
-          )}
-        </div>
-      )}
-      {invalid && (
-        <div role="alert" className="timeline-validation">
-          <p>
-            {sourceRangeInvalid
-              ? uiText("editing:someClipsExceedTheOriginalVideoOrAudioDurationPlease")
-              : timelineEditIssue(content) ||
-                uiText("editing:pleaseCheckTheTimingAndTransitionSettingsThereAre")}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={!history.past.length || pending}
-              onClick={() => setHistory(undo)}
-            >{uiText("editing:cancelThePreviousStep")}</Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                const issue = timelineIssue(content);
-                const track = issue?.track ?? "items";
-                const target = track === "items" ? "clips" : track === "visuals" ? "visuals" : "tracks";
-                openPanel(target);
-                if (track === "audio" || track === "subtitles") setTrackTab(track);
-                if (track === "items" && issue?.index != null) setClipPreview(issue.index);
-                requestAnimationFrame(() =>
-                  document
-                    .getElementById(`timeline-panel-${target}`)
-                    ?.scrollIntoView({ behavior: "smooth", block: "nearest" }),
-                );
+            />
+          </Suspense>
+        )}
+        {still && (
+          <Suspense
+            fallback={
+              <div role="status" className="film-loading">
+                {uiText("cinema:loading")}
+              </div>
+            }
+          >
+            <CutFrame
+              project={projectId}
+              timeline={timelineId}
+              shots={shots}
+              target={still}
+              disabled={
+                !saved ||
+                !!draft.conflict ||
+                invalid ||
+                pending ||
+                revision !== still.revision ||
+                currentTake !== still.source
+              }
+              close={() => setStill(undefined)}
+              go={(shot, id) => {
+                const entry = location.state?.cutReturn || location.key;
+                rememberPosition(projectId, timelineId, entry, {
+                  revision,
+                  position: compositionTime,
+                  clip: activeClip,
+                  range,
+                  track: trackFocus,
+                  focus: focusId,
+                });
+                const query = new URLSearchParams({
+                  shot,
+                  tab: "gen",
+                  media: "video",
+                  cutFrame: id,
+                  return: location.pathname + location.search,
+                });
+                navigate(base + "/shots?" + query, { state: { cutReturn: entry } });
               }}
-            >{uiText("editing:goToTrack")}</Button>
+            />
+          </Suspense>
+        )}
+        {comparison && (
+          <Suspense
+            fallback={
+              <div role="status" className="film-loading">
+                {uiText("cinema:loading")}
+              </div>
+            }
+          >
+            <CutComparison
+              project={projectId}
+              target={comparison}
+              disabled={!!draft.conflict || invalid || pending || currentTake !== comparison.source}
+              close={() => setComparison(undefined)}
+              replace={(id, offset, isImage) => {
+                const { index, clip, start } = comparison;
+                const next = replaceInstance(content, index, clip, id, isImage);
+                if (next === content || currentTake !== comparison.source) {
+                  toast.push(uiText("cinema:cutMismatch"), "error");
+                  return;
+                }
+                setHistory((h) => edit(h, replaceInstance(h.present, index, clip, id, isImage)));
+                setClipPreview(index);
+                setTrackFocus("items");
+                setComposition(true);
+                setCompositionTime(start + offset);
+                setComparison(undefined);
+                toast.push(uiText("cinema:cutSwapped", { n: index + 1 }), "success");
+              }}
+            />
+          </Suspense>
+        )}
+        {hasContent && (
+          <TimelineOverview
+            tools={desk.joined ? cutTools : null}
+            projectId={projectId}
+            onTrimPreview={setTrimPreview}
+            range={range}
+            onRange={setRange}
+            trimMode={trimMode}
+            focusKind={trackFocus}
+            focusId={focusId}
+            bounds={sourceBounds}
+            content={content}
+            shots={shots}
+            selected={activeClip}
+            disabled={pending}
+            time={compositionTime}
+            onInspect={inspectSpan}
+            onTime={(t) => {
+              setComposition(true);
+              if (playback.current) playback.current.seek(t);
+              else moveMonitor(t);
+            }}
+            onChange={(next) => setHistory((h) => edit(h, withInstanceIds(next)))}
+            onSelect={(index) => {
+              setComposition(true);
+              setTrackFocus("items");
+              setClipPreview(index);
+              openPanel("clips");
+            }}
+            onVisualSelect={(id) => {
+              openPanel("visuals");
+              setComposition(true);
+              setSelectedVisual(id);
+              setTrackFocus("visuals");
+            }}
+            onTracks={(tab, id) => {
+              setSelectedTrackId(id || "");
+              setTrackFocus(tab);
+              setTrackTab(tab);
+              openPanel("tracks");
+            }}
+          />
+        )}
+        {(draft.error || draft.conflict) && (
+          <div role="alert" className="timeline-validation">
+            <p>
+              {draft.conflict
+                ? uiText("editing:theTimelineHasBeenUpdatedYourAdjustmentsAreStill")
+                : draft.error}
+            </p>
+            {draft.conflict ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={async () => {
+                  if (
+                    await confirm({
+                      title: uiText("editing:loadCloudVersion"),
+                      message: uiText("editing:afterLoadingTheAdjustmentsThatHaveNotBeenSynchronized"),
+                    })
+                  )
+                    void draft.loadLatest().catch((e) => toast.push(e.message, "error"));
+                }}
+              >
+                {uiText("editing:loadCloudVersion")}
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={draft.saving || invalid}
+                onClick={() => void draft.persist().catch(() => {})}
+              >
+                {uiText("editing:trySavingAgain")}
+              </Button>
+            )}
           </div>
-        </div>
-      )}
-      {reviewOpen && (
-        <EngineeringReview
-          onClose={() => setReviewOpen(false)}
-          projectId={projectId}
-          timelineId={timelineId}
-          document={{ ...content, revision }}
-          aspect={aspect}
-          disabled={pending || invalid || !clips.length}
-          onApplied={(doc) => {
-            draft.accept(doc);
-            void qc.invalidateQueries({
-              queryKey: ["timeline-document", projectId, timelineId],
-            });
-            void qc.invalidateQueries({
-              queryKey: ["timeline-history", projectId, timelineId],
-            });
-          }}
-        />
-      )}
-    </div>
+        )}
+        {invalid && (
+          <div role="alert" className="timeline-validation">
+            <p>
+              {sourceRangeInvalid
+                ? uiText("editing:someClipsExceedTheOriginalVideoOrAudioDurationPlease")
+                : timelineEditIssue(content) ||
+                  uiText("editing:pleaseCheckTheTimingAndTransitionSettingsThereAre")}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!history.past.length || pending}
+                onClick={() => setHistory(undo)}
+              >
+                {uiText("editing:cancelThePreviousStep")}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  const issue = timelineIssue(content);
+                  const track = issue?.track ?? "items";
+                  const target = track === "items" ? "clips" : track === "visuals" ? "visuals" : "tracks";
+                  openPanel(target);
+                  if (track === "audio" || track === "subtitles") setTrackTab(track);
+                  if (track === "items" && issue?.index != null) setClipPreview(issue.index);
+                  requestAnimationFrame(() =>
+                    document
+                      .getElementById(`timeline-panel-${target}`)
+                      ?.scrollIntoView({ behavior: "smooth", block: "nearest" }),
+                  );
+                }}
+              >
+                {uiText("editing:goToTrack")}
+              </Button>
+            </div>
+          </div>
+        )}
+        {reviewOpen && (
+          <EngineeringReview
+            onClose={() => setReviewOpen(false)}
+            projectId={projectId}
+            timelineId={timelineId}
+            document={{ ...content, revision }}
+            aspect={aspect}
+            disabled={pending || invalid || !clips.length}
+            onApplied={(doc) => {
+              draft.accept(doc);
+              void qc.invalidateQueries({
+                queryKey: ["timeline-document", projectId, timelineId],
+              });
+              void qc.invalidateQueries({
+                queryKey: ["timeline-history", projectId, timelineId],
+              });
+            }}
+          />
+        )}
+      </div>
+    </CaptionScope>
   );
 }
 

@@ -59,7 +59,9 @@ try {
     localStorage.setItem("inspiration_theme", "dark");
   }, token);
   await page.goto(`${base}${root}/tasks?job=${generation.job_id}`);
-  await page.getByLabel("音轨试听", { exact: true }).waitFor();
+  await page.getByRole("group", { name: "音轨试听", exact: true }).waitFor();
+  await page.locator(".task-output audio").evaluate(audio => { audio.muted = true; });
+  await page.locator(".task-output .audio-toggle").first().click();
   await page.waitForFunction(
     () => document.querySelector(".task-output audio")?.readyState >= 2,
   );
@@ -128,6 +130,7 @@ try {
   await page.getByRole("button", { name: "关闭任务详情", exact: true }).click();
   await page.goto(`${base}${root}/tasks?job=${fixture.retry_job}`);
   await page.getByLabel("任务视频结果", { exact: true }).waitFor();
+  await page.locator(".task-output .media-play-surface").click();
   await page.waitForFunction(
     () => document.querySelector(".task-output video")?.readyState >= 2,
   );

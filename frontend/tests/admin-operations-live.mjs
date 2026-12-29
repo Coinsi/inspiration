@@ -8,7 +8,7 @@ const base = process.env.ADMIN_TEST_URL;
 assert(/^http:\/\/127\.0\.0\.1:\d+$/.test(base), "Only an isolated loopback server is permitted");
 const password = process.env.ADMIN_TEST_PASSWORD;
 assert(password);
-const out = resolve("../test-results/admin-console");
+const out = resolve(process.env.ARTIFACT_DIR || "../test-results/admin-console");
 await mkdir(out, { recursive: true });
 const browser = await chromium.launch({ headless: true, channel: "chrome" });
 const errors = [];
@@ -138,9 +138,28 @@ async function testCaseEditing(id, staffToken, superToken) {
 try {
   const superToken = await login("admin");
   await go("");
-  await page.locator(".ops-counters a[href*='state=uncertain']").click();
+  await assertCount(page.locator(".desk-day"), 7);
+  await button("14 天").click();
+  await assertCount(page.locator(".desk-day"), 14);
+  await page.locator("[data-card='success']").click();
+  await page.locator(".desk-day").first().focus();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  const dayLink = page.locator(".desk-chart-key a");
+  await dayLink.waitFor();
+  const filters = new URL(await dayLink.getAttribute("href"), base).searchParams;
+  assert.equal(filters.get("state"), "succeeded");
+  assert.equal(filters.get("kind"), "generation");
+  assert.equal(Date.parse(filters.get("until")) - Date.parse(filters.get("since")), 86400000);
+  await page.locator(".desk-triage a[href*='kind=generation'][href*='state=uncertain']").click();
   await assertCount(button("查看详情"), 1);
   await detail();
+  const revealCost = async () => {
+    const disclosure = dialog().locator(".ops-cost");
+    await disclosure.waitFor();
+    if (!(await disclosure.evaluate(el => el.open))) await disclosure.locator(":scope > summary").click();
+  };
+  await revealCost();
   const hold = dialog().locator("a[href*='tab=reservations']");
   await hold.waitFor();
   const heldId = new URL(page.url()).searchParams.get("detail").split(":")[1];
@@ -163,7 +182,7 @@ try {
     .waitFor();
   await page.locator(".ops-inspection").scrollIntoViewIfNeeded();
   await capture("scheduler-trace");
-  await go("/agents?state=uncertain");
+  await go("/tasks?kind=production&state=uncertain");
   await detail();
   const runPath = page.url().split("/admin")[1];
   await assertCount(rows(), 20);
@@ -240,6 +259,7 @@ try {
     .locator("a[href*='generation:']")
     .first()
     .click();
+  await revealCost();
   await page
     .locator(".ops-evidence")
     .getByText(/验收未通过/)
@@ -249,11 +269,12 @@ try {
   await capture("validation-failure");
   await go("/users?search=creator-review");
   await detail();
-  await dialog().locator("summary").first().click();
+  await dialog().locator(".ops-person-tabs button").nth(1).click();
   await dialog().locator(".ops-history .ops-activity").first().waitFor();
   await dialog().locator(".ops-tabs button").nth(1).click();
   await dialog().locator(".ops-history a[href*='generation:']").first().waitFor();
   await capture("user-finance");
+  await button("账号操作", dialog()).click();
   const roleSelects = dialog().locator('.admin-account-actions button[aria-haspopup="listbox"]');
   await roleSelects.first().click();
   await page.getByRole("option", { name: "调整角色", exact: true }).click();
@@ -294,6 +315,10 @@ try {
   await page.getByRole("heading", { name: "官网首页", exact: true }).waitFor();
   assert.equal(await page.locator("nav a[href='/admin/tasks']").count(), 0);
   await login("finance");
+  await go("");
+  await page.locator(".desk-kpi[data-card=projects]").waitFor();
+  assert.equal(await page.locator("a.desk-kpi[data-card=projects]").count(), 0);
+  assert.equal(await page.locator(".desk-summary a[href^='/admin/channels']").count(), 0);
   await go("/trends");
   await page.locator(".ops-cash-row").first().waitFor();
   assert.equal(await button("登记支出").count(), 0);

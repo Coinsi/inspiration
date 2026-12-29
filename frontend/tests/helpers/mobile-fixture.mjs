@@ -37,12 +37,19 @@ export async function installMobileFixture(context, { theme = "dark" } = {}) {
     if (req.method() !== "GET") { blockedWrites.push(`${req.method()} ${path}`); return send({ error: { message: "Browser fixture blocks server mutations" } }, 403); }
     if (path.includes("/blobs/")) return route.fulfill({ contentType: "image/svg+xml", body: svg });
     if (path === "/me") return send({ user: { id: "mobile-user", username: "mobile-test", display_name: "创作者", is_active: true }, memberships: [{ project_id: projectId, role: "admin" }] });
+    if (path === "/announcements/unread") return send({ unread: 0 });
+    if (path === "/me/model-preferences") return send({ revision: 0, items: [] });
     if (path === "/me/model-channels") return send(emptyCatalog);
     if (path === "/model-provider-templates") return send([]);
     if (path === "/projects" || path === "/projects/with-cover") return send([project]);
     if (path === `/projects/${projectId}`) return send(project);
     const sub = path.replace(`/projects/${projectId}`, "");
     if (emptyCollections.has(sub)) return send([]);
+    if (sub === "/assistant-settings") return send({
+      personal: { revision: 0, options: {} }, project: { revision: 0, options: {} },
+      effective: { profile: "standard", allow_web: false, use_memory: true, use_history: true,
+        auto_memory: false, allow_sandbox: false },
+    });
     if (sub === "/conversations") return send([conversation]);
     if (sub === "/conversations/chat-fixture") return send(conversation);
     if (sub === "/attachments" || sub === "/workbench/references" || sub === "/audio-sources") return send({ items: [], has_more: false });
@@ -59,7 +66,12 @@ export async function installMobileFixture(context, { theme = "dark" } = {}) {
     if (sub === "/library/items/media-1") return send(media);
     if (sub === "/library/version-catalog") return send({ items: [], total: 0, has_more: false });
     if (sub === "/library/processing/providers") return send({ enabled: false, automatic: false, providers: [] });
-    if (sub === "/activity") return send({ items: [task], total: 1, has_more: false, counts: { succeeded: 1, all: 1 } });
+    if (sub === "/activity") return send({ items: [task], total: 1, has_more: false, counts: { succeeded: 1 } });
+    if (sub === "/jobs/job-1/workspace") return send({
+      summary: task, job: { ...task, input_snapshot: { operation: "generate" }, estimated_cost: 0, actual_cost: 0 },
+      can_cancel: false, can_retry: false, outputs: [{ ...generations[0], output_mime: "image/png" }],
+      retry_parent: null, retries: [], more_retries: false, changes: [], more_changes: false,
+    });
     if (sub === "/jobs") return send([{ ...task, input_snapshot: { operation: "generate" } }]);
     if (sub === "/canvases") return send([canvas]);
     if (sub === "/canvases/canvas-1") return send(canvas);

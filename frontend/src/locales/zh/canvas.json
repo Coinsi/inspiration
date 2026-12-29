@@ -379,5 +379,22 @@
   "youCanImportAMaximumOf20FilesAt": "每次最多导入20个文件，且画布不能超过500个节点",
   "zoomInOnLabel": "放大 {{label}}",
   "managedInChat": "这个批次由对话管理。",
-  "openChat": "回到原对话"
+  "openChat": "回到原对话",
+  "boardReel": "放映",
+  "locateFrame": "定位到节点",
+  "previousFrame": "上一幅",
+  "nextBoardFrame": "下一幅",
+  "frameStrip": "画布画面",
+  "renameBoard": "重命名画布",
+  "clearFrame": "取消选择",
+  "versionsShort": "版本",
+  "splitShort": "分格",
+  "animateFrame": "转视频",
+  "motionSuffix": " · 动态",
+  "composeNext": "写下这一镜的想法",
+  "pickTarget": "选择镜头或素材",
+  "shotDetails": "查看分镜",
+  "assetDetails": "查看设定",
+  "startNext": "试拍下一镜",
+  "boardStatus": "画布状态"
 }

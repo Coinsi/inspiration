@@ -141,6 +141,7 @@ export interface TaskSummary {
   error: string | null;
   has_warnings: boolean;
   result_count: number;
+  preview_hash?: string;
   last_event: string | null;
 }
 export interface TaskCatalog {

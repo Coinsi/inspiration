@@ -228,5 +228,9 @@
   "visuals": "visuals",
   "width": "Width %",
   "withoutArtwork": "Without artwork",
-  "youCanRestoreTheseItemsFromMaterialsTrash": "You can restore these items from Materials → Trash."
+  "youCanRestoreTheseItemsFromMaterialsTrash": "You can restore these items from Materials → Trash.",
+  "leaveProfile": "Discard changes to this profile?",
+  "leaveProfileMessage": "The name, description and reference settings have not been saved.",
+  "keepEditingProfile": "Keep editing",
+  "dropProfileChanges": "Discard changes"
 }

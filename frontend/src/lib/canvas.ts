@@ -29,6 +29,7 @@ export type CanvasDoc = {
   name: string;
   revision: number;
   document: Graph;
+  pins?: Record<string, { hash: string; type: string }>;
 };
 export type Run = {
   managed_in_chat?: boolean;

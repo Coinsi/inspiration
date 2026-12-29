@@ -366,7 +366,7 @@
   "searchForSkillNamesOrCreativeMethods": "Search skills or methods",
   "searchForSkillsRelatedToThisProject": "Search for skills related to this project",
   "searchSkills": "Search Skills",
-  "searchSourceNamesOrTaskIds": "Search source names or task IDs",
+  "searchSourceNamesOrTaskIds": "Name or task ID",
   "searchTasks": "Search tasks",
   "selectAMarkdownOrTxtFile": "Select a Markdown or TXT file",
   "selectSkillInstallationFile": "Select skill installation file",
@@ -522,5 +522,12 @@
   "zipSkillPack": "ZIP Skill Pack",
   "skillFileCount_one": "{{count}} file",
   "skillFileCount_other": "{{count}} files",
-  "conversationsAndReviews": "Conversations and assistant tasks"
+  "conversationsAndReviews": "Conversations and assistant tasks",
+  "listView": "Show list only",
+  "splitView": "Show list and details",
+  "allJobs": "All tasks",
+  "assistantJobs": "Assistant",
+  "refineJobs": "Filters",
+  "noJobResult": "Generation failed",
+  "jobInProgress": "In progress"
 }

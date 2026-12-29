@@ -1,0 +1,305 @@
+/* Two live collections share navigation, while each retains its own editor. */
+.studio-shell .pr-page {
+  width: 100%;
+  max-width: 1440px;
+  padding: var(--page-inset) clamp(24px, 4vw, 64px) 48px;
+  margin: 0 auto;
+  min-width: 0;
+  container: resources / inline-size;
+}
+.pr-head {
+  display: grid;
+  gap: 18px;
+  margin: 0 0 21px;
+}
+.pr-top,
+.pr-tabs,
+.pr-shelves,
+.pr-shelves a,
+.pr-intro,
+.pr-actions {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.pr-top,
+.pr-intro {
+  justify-content: space-between;
+  gap: 18px;
+}
+.pr-top {
+  border-bottom: 1px solid var(--stroke);
+}
+.pr-tabs {
+  gap: 28px;
+}
+.pr-tabs a,
+.pr-tabs h1 {
+  font-size: clamp(21px, 2.2cqi, 29px);
+  font-weight: 560;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  margin: 0;
+}
+.pr-tabs a {
+  position: relative;
+  padding: 0 0 16px;
+  color: hsl(var(--muted));
+  font-weight: 460;
+  transition: color 0.15s;
+}
+.pr-tabs a:hover {
+  color: hsl(var(--accent));
+}
+.pr-tabs a[aria-current="page"] {
+  color: hsl(var(--fg));
+}
+.pr-tabs a[aria-current="page"]:after {
+  content: "";
+  position: absolute;
+  height: 2px;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  border-radius: 3px;
+  background: hsl(var(--accent));
+}
+.pr-shelves {
+  gap: 6px;
+  padding-bottom: 14px;
+}
+.pr-shelves a {
+  border-radius: 7px;
+  color: hsl(var(--muted));
+  gap: 7px;
+  padding: 7px 9px;
+  font-size: 14px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.pr-intro p {
+  color: hsl(var(--muted));
+  font-size: 14px;
+  line-height: 1.68;
+  margin: 0;
+}
+.pr-intro .pr-actions {
+  flex: none;
+  gap: 9px;
+}
+.pr-actions .studio-button {
+  height: 36px;
+  padding-inline: 14px;
+  border-radius: 9px;
+  font-size: 14px;
+}
+.pr-prompts .prompt-library:has(.pr-head) > .search-field {
+  margin-top: 0;
+  width: 100%;
+}
+.pr-prompts .prompt-categories button {
+  border-radius: 8px;
+}
+.pr-page .knowledge-toolbar {
+  margin: 0 0 16px;
+}
+.pr-page .knowledge-catalog:has(> .knowledge-group) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(284px, 100%), 1fr));
+  gap: clamp(14px, 1.6vw, 24px);
+  align-items: stretch;
+  min-height: 0;
+}
+.pr-page .knowledge-catalog > .knowledge-group,
+.pr-page .knowledge-group > .knowledge-grid {
+  display: contents;
+}
+.pr-page .knowledge-group-heading {
+  display: none;
+}
+.pr-page .knowledge-catalog:has(> .knowledge-group) > :not(.knowledge-group) {
+  grid-column: 1/-1;
+}
+.pr-page .knowledge-cover-card .knowledge-card-top {
+  align-items: center;
+  margin-bottom: 8px;
+}
+.pr-page .knowledge-card .knowledge-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex: 1;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.5;
+  width: auto;
+  height: auto;
+  background: none;
+  border: 0;
+  color: hsl(var(--muted));
+}
+.pr-page .knowledge-tile svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+.pr-page .knowledge-card h3 {
+  font-size: 17px;
+  line-height: 1.5;
+}
+.pr-page .knowledge-card-footer {
+  padding-top: 13px;
+}
+.pr-page .knowledge-page-footer {
+  margin-top: 26px;
+}
+.pr-page .knowledge-cover-button .effect-cover {
+  aspect-ratio: 16/9;
+}
+@container resources (min-width:900px) {
+  .pr-page .knowledge-catalog:has(> .knowledge-group) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .pr-prompts .prompt-library:has(> .pr-head) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(225px, 25cqi, 320px);
+    gap: 20px 14px;
+    align-items: center;
+  }
+  .pr-prompts .prompt-library:has(> .pr-head) > * {
+    grid-column: 1/-1;
+    margin-block: 0;
+  }
+  .pr-prompts .prompt-library:has(> .pr-head) > .prompt-categories {
+    grid-area: 2/1;
+  }
+  .pr-prompts .prompt-library:has(> .pr-head) > .search-field {
+    grid-area: 2/2;
+  }
+}
+@container resources (max-width:760px) {
+  .pr-intro p {
+    font-size: 13px;
+  }
+  .pr-top,
+  .pr-intro {
+    gap: 12px;
+  }
+  .pr-tabs {
+    gap: 20px;
+  }
+  .pr-shelves a {
+    font-size: 13px;
+    gap: 5px;
+    padding-inline: 6px;
+  }
+  .pr-page .knowledge-catalog:has(> .knowledge-group) {
+    grid-template-columns: repeat(auto-fill, minmax(min(236px, 100%), 1fr));
+  }
+}
+@container resources (max-width:570px) {
+  .pr-head {
+    gap: 13px;
+    margin-bottom: 16px;
+  }
+  .pr-top,
+  .pr-intro {
+    display: contents;
+  }
+  .pr-tabs {
+    grid-column: 1;
+    align-self: end;
+  }
+  .pr-tabs a,
+  .pr-tabs h1 {
+    font-size: 21px;
+  }
+  .pr-tabs a {
+    padding-bottom: 10px;
+  }
+  .pr-head {
+    grid-template-columns: 1fr auto;
+    column-gap: 6px;
+  }
+  .pr-actions {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+  }
+  .pr-intro p {
+    grid-column: 1/-1;
+    grid-row: 2;
+    padding-top: 10px;
+    border-top: 1px solid var(--stroke);
+    margin-top: -13px;
+  }
+  .pr-shelves {
+    grid-column: 1/-1;
+    grid-row: 3;
+    gap: 10px;
+    padding: 0;
+    margin-top: -3px;
+  }
+  .pr-shelves a {
+    height: 34px;
+  }
+  .pr-tabs a[aria-current="page"]:after {
+    bottom: 0;
+  }
+  .pr-actions .studio-button {
+    height: 34px;
+    min-height: 34px;
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+  .pr-intro .pr-actions {
+    gap: 4px;
+  }
+  .pr-actions .knowledge-action-full {
+    display: none;
+  }
+  .pr-actions .knowledge-action-short {
+    display: inline;
+  }
+}
+@container resources (max-width:370px) {
+  .pr-head .pr-tabs {
+    gap: 16px;
+  }
+  .pr-tabs a,
+  .pr-tabs h1 {
+    font-size: 19px;
+  }
+  .pr-actions .studio-button {
+    padding-inline: 8px;
+  }
+  .pr-actions .knowledge-install-action {
+    min-width: 32px;
+    width: 32px;
+    padding: 0;
+  }
+  .pr-actions .knowledge-install-action span {
+    display: none;
+  }
+}
+@media (max-width: 700px) {
+  .studio-shell .pr-page {
+    padding: 21px 16px 34px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pr-tabs a {
+    transition: none;
+  }
+}
+
+.pr-shelves a:hover { background: var(--tint); color: hsl(var(--accent)); }
+.pr-page .prompt-cover-card, .pr-page .knowledge-card { border-radius: 12px; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: no-preference) {
+  .pr-page .effect-cover img { transition: transform .32s var(--ease-out); }
+  .pr-page :is(.prompt-cover-card, .knowledge-card):is(:hover,:focus-within) .effect-cover img { transform: scale(1.025); }
+}
+.pr-page .knowledge-card .knowledge-tile { width: auto; height: auto; background: transparent; }
+.pr-page .knowledge-hero + .knowledge-toolbar { margin-top: 0; }

@@ -3,14 +3,14 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, Query, Request, Response, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import ProjectContext, get_current_user, get_project_context, require_action
 from app.models.identity import AuditLog, User
-from app.modules.identity import preferences, schemas, service
+from app.modules.identity import preferences, resume, schemas, service
 from app.modules.identity.account import router as account_router
 from app.modules.identity.assistant import router as assistant_router
 from app.modules.identity.google_router import router as google_router
@@ -107,6 +107,15 @@ def list_projects(
     db: Session = Depends(get_db, scope="function"),
 ):
     return service.list_my_projects(db, user.id, deleted)
+
+
+@router.post("/projects/resume-targets", tags=["project"])
+def resume_targets(
+    targets: Annotated[list[resume.Target], Body(min_length=1, max_length=100)],
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db, scope="function"),
+):
+    return resume.resolve(db, user.id, targets)
 
 
 @router.delete("/projects/{project_id}", status_code=204, tags=["project"])

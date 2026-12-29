@@ -306,5 +306,6 @@
   "notice.empty": "暂时没有公告",
   "notice.unread": "未读",
   "notice.newer": "较新公告",
-  "notice.older": "较早公告"
+  "notice.older": "较早公告",
+  "resumeCanvas": "继续画布"
 }

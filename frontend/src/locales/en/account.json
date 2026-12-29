@@ -306,5 +306,6 @@
   "notice.empty": "No announcements yet",
   "notice.unread": "Unread",
   "notice.newer": "Newer",
-  "notice.older": "Older"
+  "notice.older": "Older",
+  "resumeCanvas": "Resume canvas"
 }
